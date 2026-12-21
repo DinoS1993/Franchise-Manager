@@ -11,6 +11,14 @@ import type {
 } from '../types/game';
 import { getLineupAverageRating, trainAthlete } from './athlete';
 import {
+  addSeasonPassXp,
+  createInitialPrep,
+  createInitialSeasonPass,
+  createInitialStaff,
+  createInitialSupplies,
+  generateLiveAuctions,
+} from './clubOps';
+import {
   ACADEMY_SCOUT_COOLDOWN_MS,
   checkSportUnlock,
   createInitialSponsor,
@@ -30,13 +38,16 @@ import {
   syncDailyState,
   syncEnergy,
 } from './retention';
-import { clamp, createRng, type Rng } from './rng';
+import { clamp, createId, createRng, type Rng } from './rng';
+import { getDefaultDetailedTactics } from './tactics';
 import { createInitialTransferMarket, generateTransferPool } from './transfers';
 
-export const FRANCHISE_SCHEMA_VERSION = 2;
+export const FRANCHISE_SCHEMA_VERSION = 3;
 export const STARTING_TREASURY = 1_800_000;
-export const STARTING_TOKENS = 50;
+export const STARTING_TOKENS = 60;
 export const STARTING_PRESTIGE = 100;
+export const DAILY_LEAGUE_COOLDOWN_MS = 24 * 60 * 60_000; // 1 League Fixture / Day (Top Eleven cadence)
+export const EXPRESS_MATCH_TOKEN_COST = 15; // Optional token skip for impatient managers
 
 export interface ClubPreset {
   id: string;
@@ -89,23 +100,57 @@ function deriveShortCode(name: string): string {
   return (parts[0] ?? 'FMC').slice(0, 3).toUpperCase();
 }
 
+function enrichDivision(div: SportDivisionState): SportDivisionState {
+  return {
+    ...div,
+    detailedTactics: div.detailedTactics ?? getDefaultDetailedTactics(div.sportId),
+    prep: div.prep ?? createInitialPrep(),
+    roster: div.roster.map((a, idx) => ({
+      ...a,
+      condition: a.condition ?? 92,
+      sharpness: a.sharpness ?? 78,
+      jerseyNumber: a.jerseyNumber ?? idx + 1,
+    })),
+  };
+}
+
 /**
- * Seamlessly upgrades v1 saved franchises (from localStorage or Firestore) to v2
- * with Club Tokens, Match Energy, Daily Quests, VIP, and PvP Record.
+ * Seamlessly migrates v1/v2 saved franchises to v3 (Total Manager) with zero data loss.
  */
 export function migrateFranchiseState(
   raw: FranchiseState,
   now: number = Date.now()
 ): FranchiseState {
+  const nextSports: Partial<Record<SportId, SportDivisionState>> = {};
+  for (const sid of raw.unlockedSports) {
+    if (raw.sports[sid]) {
+      nextSports[sid] = enrichDivision(raw.sports[sid]!);
+    }
+  }
+
+  const scoutLvl = raw.staff?.chief_scout?.level ?? 0;
   const migrated: FranchiseState = {
     ...raw,
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
     tokens: typeof raw.tokens === 'number' ? raw.tokens : STARTING_TOKENS,
+    ticketPriceTier: raw.ticketPriceTier ?? 'standard',
+    supplies: raw.supplies ?? createInitialSupplies(),
+    staff: raw.staff ?? createInitialStaff(),
+    seasonPass: raw.seasonPass ?? createInitialSeasonPass(),
+    trophies: raw.trophies ?? [],
     energy: raw.energy ?? createInitialEnergy(now),
     daily: raw.daily ?? createInitialDaily(now),
     vip: raw.vip ?? createInitialVip(),
     pvp: raw.pvp ?? createInitialPvpRecord(),
     devFastMode: typeof raw.devFastMode === 'boolean' ? raw.devFastMode : false,
+    sports: nextSports,
+    transferMarket: {
+      ...raw.transferMarket,
+      auctions:
+        raw.transferMarket.auctions && raw.transferMarket.auctions.length > 0
+          ? raw.transferMarket.auctions
+          : generateLiveAuctions(raw.unlockedSports, raw.prestige, scoutLvl, now),
+    },
   };
   return syncDailyState(syncEnergy(migrated, now), now);
 }
@@ -128,8 +173,11 @@ export function createNewFranchise(
   const sports: Partial<Record<SportId, SportDivisionState>> = {};
 
   for (const sportId of unlockedSports) {
-    sports[sportId] = createSportDivision(sportId, club, 1, rng);
+    sports[sportId] = enrichDivision(createSportDivision(sportId, club, 1, rng));
   }
+
+  const market = createInitialTransferMarket(unlockedSports, STARTING_PRESTIGE, now, rng);
+  market.auctions = generateLiveAuctions(unlockedSports, STARTING_PRESTIGE, 0, now, rng);
 
   const baseState: FranchiseState = {
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
@@ -137,6 +185,11 @@ export function createNewFranchise(
     treasury: STARTING_TREASURY,
     tokens: STARTING_TOKENS,
     prestige: STARTING_PRESTIGE,
+    ticketPriceTier: 'standard',
+    supplies: createInitialSupplies(),
+    staff: createInitialStaff(),
+    seasonPass: createInitialSeasonPass(),
+    trophies: [],
     energy: createInitialEnergy(now),
     daily: createInitialDaily(now),
     vip: createInitialVip(),
@@ -147,7 +200,7 @@ export function createNewFranchise(
     facilities: createInitialFacilities(),
     sponsor: createInitialSponsor(STARTING_PRESTIGE, now),
     sports,
-    transferMarket: createInitialTransferMarket(unlockedSports, STARTING_PRESTIGE, now, rng),
+    transferMarket: market,
     academy: {
       prospects: [],
       nextScoutingAt: now + ACADEMY_SCOUT_COOLDOWN_MS,
@@ -214,6 +267,10 @@ export function setDivisionTactic(
       [sportId]: {
         ...division,
         tactic,
+        detailedTactics: {
+          ...(division.detailedTactics ?? getDefaultDetailedTactics(sportId)),
+          mentality: tactic,
+        },
         teams: division.teams.map((t) => (t.isUser ? { ...t, tactic } : t)),
       },
     },
@@ -240,24 +297,34 @@ export function trainDivisionAthlete(
     return { ok: false, reason: res.reason, state };
   }
 
-  const nextRoster = division.roster.map((a) => (a.id === athleteId ? res.athlete! : a));
+  const fitnessLvl = state.staff?.fitness_coach?.level ?? 0;
+  const trainedWithCond = {
+    ...res.athlete,
+    condition: clamp((res.athlete.condition ?? 90) - Math.max(2, 6 - fitnessLvl), 25, 100),
+    sharpness: clamp((res.athlete.sharpness ?? 75) + 5, 40, 100),
+  };
+
+  const nextRoster = division.roster.map((a) => (a.id === athleteId ? trainedWithCond : a));
   const userRating = getLineupAverageRating(nextRoster, division.starterIds);
 
-  const nextState = recordQuestProgress(
-    {
-      ...state,
-      sports: {
-        ...state.sports,
-        [sportId]: {
-          ...division,
-          roster: nextRoster,
-          teams: division.teams.map((t) => (t.isUser ? { ...t, rating: userRating } : t)),
+  const nextState = addSeasonPassXp(
+    recordQuestProgress(
+      {
+        ...state,
+        sports: {
+          ...state.sports,
+          [sportId]: {
+            ...division,
+            roster: nextRoster,
+            teams: division.teams.map((t) => (t.isUser ? { ...t, rating: userRating } : t)),
+          },
         },
+        updatedAt: now,
       },
-      updatedAt: now,
-    },
-    'train',
-    1
+      'train',
+      1
+    ),
+    25
   );
 
   return {
@@ -281,7 +348,7 @@ export function unlockSportDivision(
   }
 
   const config = getSportConfig(sportId);
-  const newDivision = createSportDivision(sportId, resolved.club, 1, rng);
+  const newDivision = enrichDivision(createSportDivision(sportId, resolved.club, 1, rng));
   const nextUnlocked = [...resolved.unlockedSports, sportId];
   const nextPrestige = resolved.prestige + 25;
 
@@ -289,23 +356,26 @@ export function unlockSportDivision(
 
   return {
     ok: true,
-    state: {
-      ...resolved,
-      treasury: resolved.treasury - config.unlockRequirements.cost,
-      prestige: nextPrestige,
-      activeSportId: sportId,
-      unlockedSports: nextUnlocked,
-      sponsor: syncSponsorWithPrestige(resolved.sponsor, nextPrestige),
-      sports: {
-        ...resolved.sports,
-        [sportId]: newDivision,
+    state: addSeasonPassXp(
+      {
+        ...resolved,
+        treasury: resolved.treasury - config.unlockRequirements.cost,
+        prestige: nextPrestige,
+        activeSportId: sportId,
+        unlockedSports: nextUnlocked,
+        sponsor: syncSponsorWithPrestige(resolved.sponsor, nextPrestige),
+        sports: {
+          ...resolved.sports,
+          [sportId]: newDivision,
+        },
+        transferMarket: {
+          ...resolved.transferMarket,
+          targets: [...freshTargets, ...resolved.transferMarket.targets].slice(0, 18),
+        },
+        updatedAt: now,
       },
-      transferMarket: {
-        ...resolved.transferMarket,
-        targets: [...freshTargets, ...resolved.transferMarket.targets].slice(0, 18),
-      },
-      updatedAt: now,
-    },
+      120
+    ),
   };
 }
 
@@ -318,13 +388,26 @@ export interface PreparedLeagueMatch {
   awayTeam: LeagueTeam;
 }
 
+export function getNextLeagueFixtureWaitMs(
+  state: FranchiseState,
+  sportId: SportId,
+  now: number
+): number {
+  if (state.devFastMode) return 0;
+  const div = state.sports[sportId];
+  if (!div?.nextScheduledMatchAt) return 0;
+  return Math.max(0, div.nextScheduledMatchAt - now);
+}
+
 /**
- * Validates energy & fixture readiness for launching an interactive 3D League Match.
+ * Validates daily schedule window (1 league fixture/day in retention mode; bypassable
+ * with Express Token Ticket or Dev Fast Mode) and Match Energy.
  */
 export function prepareNextLeagueMatch(
   state: FranchiseState,
   sportId: SportId,
-  now: number
+  now: number,
+  useExpressTokens = false
 ): { ok: boolean; reason?: string; prepared?: PreparedLeagueMatch; state: FranchiseState } {
   const resolved = resolveCompletedUpgrades(state, now).state;
   const division = resolved.sports[sportId];
@@ -335,6 +418,28 @@ export function prepareNextLeagueMatch(
     return { ok: false, reason: 'Season complete! Start the next season first.', state: resolved };
   }
 
+  let working = resolved;
+  const waitMs = getNextLeagueFixtureWaitMs(working, sportId, now);
+  if (waitMs > 0) {
+    if (useExpressTokens) {
+      if (working.tokens < EXPRESS_MATCH_TOKEN_COST) {
+        return {
+          ok: false,
+          reason: `Need ${EXPRESS_MATCH_TOKEN_COST} Club Tokens to play ahead of the daily schedule.`,
+          state: working,
+        };
+      }
+      working = { ...working, tokens: working.tokens - EXPRESS_MATCH_TOKEN_COST };
+    } else {
+      return {
+        ok: false,
+        reason:
+          'Next League Match is scheduled tomorrow (1/day cadence). Train tactics, play Online PvP/Scrimmages, use 15 Tokens to advance early, or enable Dev Fast Mode in Settings.',
+        state: working,
+      };
+    }
+  }
+
   const roundFixtures = division.fixtures.filter(
     (f) => f.round === division.currentRound && !f.played
   );
@@ -343,10 +448,10 @@ export function prepareNextLeagueMatch(
     (f) => f.homeTeamId === userTeam?.id || f.awayTeamId === userTeam?.id
   );
   if (!userFixture || !userTeam) {
-    return { ok: false, reason: 'No fixture found for current round.', state: resolved };
+    return { ok: false, reason: 'No fixture found for current round.', state: working };
   }
 
-  const energyCheck = consumeMatchEnergy(resolved, 1, now);
+  const energyCheck = consumeMatchEnergy(working, 1, now);
   if (!energyCheck.ok) {
     return { ok: false, reason: energyCheck.reason, state: energyCheck.state };
   }
@@ -368,9 +473,6 @@ export function prepareNextLeagueMatch(
   };
 }
 
-/**
- * Commits a completed League MatchResult (whether from interactive 3D live coaching or quick sim).
- */
 export function commitLeagueMatchResult(
   state: FranchiseState,
   sportId: SportId,
@@ -413,25 +515,60 @@ export function commitLeagueMatchResult(
   const resultMoraleShift = userScore > oppScore ? 4 : userScore === oppScore ? 1 : -3;
   const recoveryBoost = Math.floor(medLabLvl * 0.8);
 
-  const nextRoster = division.roster.map((a) => ({
-    ...a,
-    morale: clamp(a.morale + resultMoraleShift + recoveryBoost, 40, 100),
-  }));
+  const nextRoster = division.roster.map((a) => {
+    const played = division.starterIds.includes(a.id);
+    const condDelta = played
+      ? a.specialAbility === 'iron_lungs'
+        ? -7
+        : -12
+      : 6;
+    return {
+      ...a,
+      morale: clamp(a.morale + resultMoraleShift + recoveryBoost, 40, 100),
+      condition: clamp((a.condition ?? 90) + condDelta, 25, 100),
+    };
+  });
 
   const maxRound = Math.max(...nextFixtures.map((f) => f.round));
   const seasonCompleted = division.currentRound >= maxRound;
 
+  // Decay training prep slightly after each match so daily prep stays meaningful
+  const prevPrep = division.prep ?? createInitialPrep();
+  const nextPrep = {
+    ...prevPrep,
+    attackBonus: Math.max(0, prevPrep.attackBonus - 2),
+    defenseBonus: Math.max(0, prevPrep.defenseBonus - 2),
+    controlBonus: Math.max(0, prevPrep.controlBonus - 2),
+    conditionBonus: Math.max(0, prevPrep.conditionBonus - 2),
+  };
+
   const updatedDivision: SportDivisionState = {
     ...division,
     currentRound: seasonCompleted ? division.currentRound : division.currentRound + 1,
+    nextScheduledMatchAt: seasonCompleted ? undefined : now + DAILY_LEAGUE_COOLDOWN_MS,
+    prep: nextPrep,
     roster: nextRoster,
     fixtures: nextFixtures,
     lastMatchResult: matchResult,
     pendingSeasonSummary: null,
   };
 
+  let nextTrophies = state.trophies ?? [];
   if (seasonCompleted) {
-    updatedDivision.pendingSeasonSummary = buildSeasonSummary(updatedDivision, now);
+    const summary = buildSeasonSummary(updatedDivision, now);
+    updatedDivision.pendingSeasonSummary = summary;
+    if (summary.userRank === 1) {
+      nextTrophies = [
+        {
+          id: createId('trp', rng),
+          title: `${getSportConfig(sportId).shortName} Tier ${division.divisionTier} Champion`,
+          sportId,
+          season: division.season,
+          wonAt: now,
+        },
+        ...nextTrophies,
+      ];
+    }
   }
 
   const nextTreasury = Math.max(0, state.treasury + matchResult.financials.netProfit);
@@ -445,6 +582,7 @@ export function commitLeagueMatchResult(
     ...state,
     treasury: nextTreasury,
     prestige: nextPrestige,
+    trophies: nextTrophies,
     sponsor: nextSponsor,
     sports: {
       ...state.sports,
@@ -458,21 +596,20 @@ export function commitLeagueMatchResult(
     updatedAt: now,
   };
 
-  return recordQuestProgress(committed, 'match', 1);
+  return addSeasonPassXp(recordQuestProgress(committed, 'match', 1), 75);
 }
 
 /**
  * Pure single-call match play (used by unit tests & quick matchday sim).
- * Bypasses energy check only when ignoreEnergy is passed (for deterministic 14-round unit tests).
  */
 export function playNextMatch(
   state: FranchiseState,
   sportId: SportId,
   now: number,
   seed?: number,
-  ignoreEnergy = true
+  ignoreConstraints = true
 ): { ok: boolean; reason?: string; match?: MatchResult; state: FranchiseState } {
-  const prepState = ignoreEnergy ? { ...state, devFastMode: true } : state;
+  const prepState = ignoreConstraints ? { ...state, devFastMode: true } : state;
   const prep = prepareNextLeagueMatch(prepState, sportId, now);
   if (!prep.ok || !prep.prepared) {
     return { ok: false, reason: prep.reason, state };
@@ -491,7 +628,7 @@ export function playNextMatch(
   });
 
   const nextState = commitLeagueMatchResult(
-    ignoreEnergy ? { ...prep.state, devFastMode: state.devFastMode } : prep.state,
+    ignoreConstraints ? { ...prep.state, devFastMode: state.devFastMode } : prep.state,
     sportId,
     prep.prepared.fixtureId,
     matchResult,

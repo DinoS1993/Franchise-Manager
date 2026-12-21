@@ -113,7 +113,7 @@ function pickActorName(
 export interface SimulateMatchParams {
   state: FranchiseState;
   sportId: SportId;
-  mode?: 'league' | 'pvp';
+  mode?: 'league' | 'pvp' | 'scrimmage';
   season: number;
   round: number;
   homeTeam: LeagueTeam;
@@ -145,14 +145,28 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
   const division = state.sports[sportId]!;
   const userIsHome = homeTeam.isUser;
   const activeStarterIds = overrideStarterIds ?? division.starterIds;
-  const activeTactic = overrideUserTactic ?? division.tactic;
+  const activeTactic = overrideUserTactic ?? division.detailedTactics?.mentality ?? division.tactic;
   const starters = division.roster.filter((a) => activeStarterIds.includes(a.id));
 
+  // Total Manager 3.0 modifiers: Training Prep (0–10%), Staff Tactician, Condition, Crowd Atmosphere
+  const prep = division.prep;
+  const tacticianLvl = state.staff?.tactician?.level ?? 0;
+  const avgCond =
+    starters.length > 0
+      ? starters.reduce((s, a) => s + (a.condition ?? 90), 0) / starters.length
+      : 90;
+  const condFactor = 0.88 + (avgCond / 100) * 0.14;
+  const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.03 : 1.0;
+
   const applyBoost = (str: TeamStrength, isUser: boolean): TeamStrength => {
-    if (!isUser || !liveBoost) return str;
-    const attack = str.attack + liveBoost.attackDelta;
-    const defense = str.defense + liveBoost.defenseDelta;
-    return { ...str, attack, defense, overall: (attack + defense + str.control) / 3 };
+    if (!isUser) return str;
+    const prepAtt = 1 + ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5) / 100;
+    const prepDef = 1 + ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100;
+    const prepCtrl = 1 + ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100;
+    const attack = str.attack * prepAtt * condFactor * lowTicketHomeBoost + (liveBoost?.attackDelta ?? 0);
+    const defense = str.defense * prepDef * condFactor * lowTicketHomeBoost + (liveBoost?.defenseDelta ?? 0);
+    const control = str.control * prepCtrl * condFactor;
+    return { ...str, attack, defense, control, overall: (attack + defense + control) / 3 };
   };
 
   const homeStrength = applyBoost(

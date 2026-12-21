@@ -17,12 +17,51 @@ export type FacilityId =
   | 'medical_lab';
 
 export type TacticStyle = 'attacking' | 'balanced' | 'defensive';
+export type PassingStyle = 'short' | 'mixed' | 'direct';
+export type PressingStyle = 'low' | 'medium' | 'high';
+export type FocusZone = 'center' | 'wings' | 'balanced';
 
 export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control';
-
 export type MatchFormat = 'timed_periods' | 'sets' | 'club_tie';
-
 export type StadiumThemeId = 'classic_night' | 'champions_gold' | 'cyber_arena';
+
+export type AthleteRarity = 'bronze' | 'silver' | 'gold' | 'elite' | 'world_class' | 'legend';
+
+export type SpecialAbilityId =
+  | 'clinical_finisher'
+  | 'playmaker'
+  | 'defensive_wall'
+  | 'clutch_shooter'
+  | 'set_piece_master'
+  | 'iron_lungs'
+  | 'shot_stopper';
+
+export interface DivisionTactics {
+  formation: string;
+  mentality: TacticStyle;
+  passing: PassingStyle;
+  pressing: PressingStyle;
+  focusZone: FocusZone;
+  captainId?: string;
+}
+
+export interface SubstitutionRules {
+  maxSubs: number | null; // null = unlimited rolling rotations
+  allowReEntry: boolean;
+  timeoutsPerMatch: number;
+  ruleSummary: string;
+}
+
+export interface FormationPreset {
+  id: string;
+  name: string;
+  description: string;
+  attackMod: number;
+  defenseMod: number;
+  controlMod: number;
+  /** Normalized 2D board coordinates (x: 0..100 left-to-right attack, y: 0..100 top-to-bottom) */
+  slots: { label: string; x: number; y: number }[];
+}
 
 export interface AttributeWeights {
   attack: number;
@@ -104,7 +143,7 @@ export interface SportConfig {
 }
 
 /**
- * Unified Athlete Schema across all sports.
+ * Unified Athlete Schema across all 8 sports.
  */
 export interface Athlete {
   id: string;
@@ -121,6 +160,10 @@ export interface Athlete {
   wage: number;
   morale: number;
   marketValue: number;
+  condition?: number; // 0–100% physical match fitness (Top Eleven Green Pack loop)
+  sharpness?: number; // 0–100% tactical match readiness
+  specialAbility?: SpecialAbilityId;
+  jerseyNumber?: number;
   lastTrainedAt?: number;
 }
 
@@ -139,13 +182,75 @@ export interface FacilityState {
   upgradeEndsAt: number | null;
 }
 
+export type SponsorContractStyle = 'steady' | 'performance' | 'contender';
+
 export interface SponsorState {
   tierIndex: number;
   name: string;
+  contractStyle?: SponsorContractStyle;
   payoutPerClaim: number;
+  winBonus?: number;
   nextClaimAt: number;
   matchesSinceClaim: number;
   matchesRequired: number;
+}
+
+export type StaffRoleId = 'tactician' | 'fitness_coach' | 'chief_scout' | 'commercial_dir' | 'youth_dir';
+
+export interface StaffMemberState {
+  role: StaffRoleId;
+  level: number; // 0 = vacant, 1–5 hired tiers
+  name: string;
+}
+
+export interface TrainingPrepState {
+  attackBonus: number; // 0–10%
+  defenseBonus: number; // 0–10%
+  controlBonus: number; // 0–10%
+  conditionBonus: number; // 0–10%
+  drillsRunToday: number;
+  lastDrillAt: number;
+}
+
+export interface SuppliesInventory {
+  restPacks: number; // Green packs: +15% Condition
+  moralePacks: number; // Blue packs: +15% Morale
+  medicalKits: number; // Red packs: Full Squad +10% Condition & Morale
+}
+
+export interface TransferAuctionItem {
+  id: string;
+  athlete: Athlete;
+  currentBid: number;
+  buyoutPrice: number;
+  highestBidder: 'none' | 'user' | string;
+  endsAt: number;
+  bidCount: number;
+}
+
+export interface ScoutMission {
+  id: string;
+  regionName: string;
+  sportId: SportId;
+  endsAt: number;
+  completed: boolean;
+  foundAthlete?: Athlete;
+}
+
+export interface SeasonPassState {
+  seasonNumber: number;
+  xp: number;
+  premiumUnlocked: boolean;
+  claimedFreeTiers: number[];
+  claimedPremiumTiers: number[];
+}
+
+export interface TrophyEntry {
+  id: string;
+  title: string;
+  sportId: SportId | 'club';
+  season: number;
+  wonAt: number;
 }
 
 export interface LeagueTeam {
@@ -190,7 +295,7 @@ export interface MatchFinancials {
 export interface MatchResult {
   id: string;
   sportId: SportId;
-  mode?: 'league' | 'pvp';
+  mode?: 'league' | 'pvp' | 'scrimmage';
   season: number;
   round: number;
   homeTeamId: string;
@@ -256,7 +361,10 @@ export interface SportDivisionState {
   season: number;
   divisionTier: number;
   currentRound: number;
+  nextScheduledMatchAt?: number; // 1 League Match / Day pacing (bypassable in Dev Fast Mode or with Match Ticket)
   tactic: TacticStyle;
+  detailedTactics?: DivisionTactics;
+  prep?: TrainingPrepState;
   roster: Athlete[];
   starterIds: string[];
   teams: LeagueTeam[];
@@ -276,6 +384,8 @@ export interface TransferTarget {
 
 export interface TransferMarketState {
   targets: TransferTarget[];
+  auctions?: TransferAuctionItem[];
+  scoutMission?: ScoutMission | null;
   nextRefreshAt: number;
 }
 
@@ -345,10 +455,6 @@ export interface PvpRecord {
   history: PvpMatchLog[];
 }
 
-/**
- * Compact public club profile stored in Firestore clubs_public/{uid}
- * for async Online PvP challenges, Global Leaderboard, and Ghost Leagues.
- */
 export interface PublicClubSnapshot {
   uid: string;
   clubName: string;
@@ -358,6 +464,8 @@ export interface PublicClubSnapshot {
   secondaryColor: string;
   prestige: number;
   pvpElo: number;
+  trophiesCount?: number;
+  dynastyTier?: string;
   unlockedSports: SportId[];
   sportRatings: Partial<
     Record<SportId, { rating: number; tactic: TacticStyle; starPlayer: string }>
@@ -371,13 +479,18 @@ export type RewardedAdType =
   | 'facility_speedup'
   | 'sponsor_double'
   | 'free_tokens'
-  | 'free_scout';
+  | 'free_scout'
+  | 'rest_pack_bundle';
 
 export type StoreSkuId =
+  | 'vip_chairman_monthly'
+  | 'season_pass_premium'
+  | 'star_signing_pack'
+  | 'wonderkid_pack'
+  | 'supplies_mega_kit'
   | 'tokens_starter'
   | 'tokens_director'
   | 'tokens_president'
-  | 'vip_chairman_monthly'
   | 'bundle_campus_starter'
   | 'pack_energy_medical'
   | 'theme_champions_gold'
@@ -389,6 +502,11 @@ export interface FranchiseState {
   treasury: number;
   tokens: number;
   prestige: number;
+  ticketPriceTier?: 'low' | 'standard' | 'premium';
+  supplies?: SuppliesInventory;
+  staff?: Record<StaffRoleId, StaffMemberState>;
+  seasonPass?: SeasonPassState;
+  trophies?: TrophyEntry[];
   energy: EnergyState;
   daily: DailyState;
   vip: VipState;

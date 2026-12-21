@@ -1,6 +1,21 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getSportConfig } from '../data/sports';
 import {
+  applySupplyToAthlete,
+  claimScoutMissionAthlete,
+  claimSeasonPassReward,
+  launchRegionalScoutMission,
+  placeAuctionBid,
+  resolveExpiredAuctions,
+  runTeamTrainingDrill,
+  setClubTicketPrice,
+  setSponsorContractStyle,
+  unlockAthleteSpecialAbility,
+  updateDivisionDetailedTactics,
+  upgradeStaffRole,
+  type TrainingDrillType,
+} from '../engine/clubOps';
+import {
   claimSponsorPayout,
   promoteYouthProspect,
   scoutYouthAcademy,
@@ -38,6 +53,7 @@ import {
   claimDailyLoginReward,
   claimDailyQuest,
   consumeMatchEnergy,
+  recordQuestProgress,
   syncDailyState,
   syncEnergy,
 } from '../engine/retention';
@@ -54,13 +70,16 @@ import {
   type StorageMode,
 } from '../services/storage';
 import type {
+  DivisionTactics,
   FacilityId,
   FranchiseState,
   LeagueTeam,
   MatchResult,
   PublicClubSnapshot,
   RewardedAdType,
+  SponsorContractStyle,
   SportId,
+  StaffRoleId,
   StoreSkuId,
   TacticStyle,
 } from '../types/game';
@@ -73,7 +92,7 @@ export interface ToastMessage {
 }
 
 export interface ActiveMatchSession {
-  mode: 'league' | 'pvp' | 'replay';
+  mode: 'league' | 'pvp' | 'scrimmage' | 'replay';
   sportId: SportId;
   fixtureId?: string;
   pvpOpponent?: PublicClubSnapshot;
@@ -128,9 +147,25 @@ export interface GameContextValue {
   sellOrRelease: (sportId: SportId, athleteId: string, mode: 'sell' | 'release') => void;
   swapPlayers: (sportId: SportId, playerAId: string, playerBId: string) => void;
   setTactic: (sportId: SportId, tactic: TacticStyle) => void;
+  updateDetailedTactics: (sportId: SportId, patch: Partial<DivisionTactics>) => void;
+  runTeamDrill: (sportId: SportId, drill: TrainingDrillType) => void;
+  useSupply: (
+    sportId: SportId,
+    athleteId: string | 'all',
+    supply: 'restPacks' | 'moralePacks' | 'medicalKits'
+  ) => void;
+  unlockAbility: (sportId: SportId, athleteId: string) => void;
+  hireOrUpgradeStaff: (role: StaffRoleId) => void;
+  setTicketTier: (tier: 'low' | 'standard' | 'premium') => void;
+  setSponsorStyle: (style: SponsorContractStyle) => void;
+  bidOnAuction: (auctionId: string, buyout?: boolean) => void;
+  startScoutMission: (regionId: string, sportId: SportId) => void;
+  claimScoutReport: () => void;
+  claimPassTier: (tier: number, track: 'free' | 'premium') => void;
   trainPlayer: (sportId: SportId, athleteId: string) => void;
   unlockSport: (sportId: SportId) => void;
-  playMatch: (sportId: SportId) => void;
+  playMatch: (sportId: SportId, useExpressTokens?: boolean) => void;
+  playScrimmage: (sportId: SportId) => void;
   playMatchday: () => void;
   challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
   refreshOnlineClubs: () => Promise<void>;
@@ -173,7 +208,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+    }, 4000);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -184,9 +219,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (next: FranchiseState) => {
       const uid = user?.uid;
       if (!uid) return;
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-      }
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(async () => {
         setSaving(true);
         try {
@@ -220,7 +253,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user?.uid]);
 
-  // Initial 1-read bootstrap
   useEffect(() => {
     let active = true;
     (async () => {
@@ -234,7 +266,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const ts = Date.now();
           const migrated = migrateFranchiseState(saved, ts);
           const { state: upgraded } = resolveCompletedUpgrades(migrated, ts);
-          const refreshed = refreshTransferMarketIfDue(upgraded, ts);
+          const { state: auctioned } = resolveExpiredAuctions(upgraded, ts);
+          const refreshed = refreshTransferMarketIfDue(auctioned, ts);
           setFranchise(refreshed);
         }
         const clubs = await adapterRef.current.fetchOnlineClubs(authUser.uid);
@@ -250,19 +283,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [pushToast]);
 
-  // Dynamic club primary/secondary CSS variables
   useEffect(() => {
     const root = document.documentElement;
     if (franchise) {
       root.style.setProperty('--club-primary', franchise.club.primaryColor);
       root.style.setProperty('--club-secondary', franchise.club.secondaryColor);
-    } else {
-      root.style.setProperty('--club-primary', '#0EA5E9');
-      root.style.setProperty('--club-secondary', '#F59E0B');
     }
   }, [franchise?.club.primaryColor, franchise?.club.secondaryColor, franchise]);
 
-  // 1-second live timer loop for facility countdowns, energy regen & market refresh
   useEffect(() => {
     const id = window.setInterval(() => {
       const ts = Date.now();
@@ -272,27 +300,28 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const afterEnergy = syncDailyState(syncEnergy(current, ts), ts);
       const { state: afterUpgrades, completed } = resolveCompletedUpgrades(afterEnergy, ts);
-      const afterMarket = refreshTransferMarketIfDue(afterUpgrades, ts);
+      const { state: afterAuctions, wonNames } = resolveExpiredAuctions(afterUpgrades, ts);
+      const afterMarket = refreshTransferMarketIfDue(afterAuctions, ts);
 
       if (completed.length > 0) {
         const names = completed.map((fid) => FACILITY_SPECS[fid].shortName).join(', ');
-        pushToast(
-          `Construction complete: ${names} upgraded! (+${completed.length * 15} Prestige)`,
-          'success'
-        );
+        pushToast(`Construction complete: ${names} upgraded! (+${completed.length * 15} Prestige)`, 'success');
+      }
+      if (wonNames.length > 0) {
+        pushToast(`AUCTION WON! ${wonNames.join(', ')} joined your squad!`, 'success');
+      }
+      if (completed.length > 0 || wonNames.length > 0) {
         commitFranchise(afterMarket);
       } else if (afterMarket !== current) {
         setFranchise(afterMarket);
       }
     }, 1000);
-
     return () => window.clearInterval(id);
   }, [commitFranchise, pushToast]);
 
   const createClub = useCallback(
     (input: CreateClubInput) => {
-      const ts = Date.now();
-      const fresh = createNewFranchise(input, ts);
+      const fresh = createNewFranchise(input, Date.now());
       commitFranchise(fresh);
       pushToast(`${fresh.club.name} founded! Welcome to Franchise HQ.`, 'success');
     },
@@ -300,9 +329,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const resetClub = useCallback(async () => {
-    if (user?.uid) {
-      await adapterRef.current.deleteFranchise(user.uid);
-    }
+    if (user?.uid) await adapterRef.current.deleteFranchise(user.uid);
     setActiveMatchSession(null);
     setFranchise(null);
     pushToast('Club reset. Ready to found a new franchise.', 'info');
@@ -311,8 +338,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const setActiveSport = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
-      if (!current || !current.unlockedSports.includes(sportId)) return;
-      if (current.activeSportId === sportId) return;
+      if (!current || !current.unlockedSports.includes(sportId) || current.activeSportId === sportId) return;
       commitFranchise({ ...current, activeSportId: sportId, updatedAt: Date.now() });
     },
     [commitFranchise]
@@ -325,8 +351,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     commitFranchise({ ...current, devFastMode: nextVal, updatedAt: Date.now() });
     pushToast(
       nextVal
-        ? 'Dev Fast Mode ON: 15s builds & unlimited Match Energy.'
-        : 'Retention Pacing restored: real-time build timers & Energy active.',
+        ? 'Dev Fast Mode ON: 15s builds, unlimited energy & instant daily fixtures.'
+        : 'Retention Mode ON: 1 League Match/Day, real timers & Match Energy active.',
       'info'
     );
   }, [commitFranchise, pushToast]);
@@ -336,10 +362,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = startFacilityUpgrade(current, facilityId, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Upgrade unavailable.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Upgrade unavailable.', 'error');
       commitFranchise(res.state);
       pushToast(`Construction started: ${FACILITY_SPECS[facilityId].shortName}`, 'success');
     },
@@ -354,15 +377,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const rem = getFacilityRemainingMs(current.facilities[facilityId], ts);
       const tokenCost = getInstantFinishTokenCost(rem);
       const res = speedUpFacilityUpgrade(current, facilityId, rem + 5000, tokenCost, ts);
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Could not finish construction.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Could not finish construction.', 'error');
       commitFranchise(res.state);
-      pushToast(
-        `${FACILITY_SPECS[facilityId].shortName} finished instantly! (-${tokenCost} Tokens)`,
-        'success'
-      );
+      pushToast(`${FACILITY_SPECS[facilityId].shortName} finished instantly! (-${tokenCost} Tokens)`, 'success');
     },
     [commitFranchise, pushToast]
   );
@@ -371,10 +388,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const current = franchiseRef.current;
     if (!current) return;
     const res = claimSponsorPayout(current, Date.now());
-    if (!res.ok) {
-      pushToast(res.reason ?? 'Sponsor not ready.', 'error');
-      return;
-    }
+    if (!res.ok) return pushToast(res.reason ?? 'Sponsor not ready.', 'error');
     commitFranchise(res.state);
     pushToast(`Sponsor payout collected: +${formatCurrency(res.amount ?? 0, true)}`, 'success');
   }, [commitFranchise, pushToast]);
@@ -383,15 +397,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const current = franchiseRef.current;
     if (!current) return;
     const res = claimDailyLoginReward(current, Date.now());
-    if (!res.ok) {
-      pushToast(res.reason ?? 'Already claimed today.', 'info');
-      return;
-    }
+    if (!res.ok) return pushToast(res.reason ?? 'Already claimed today.', 'info');
     commitFranchise(res.state);
-    pushToast(
-      `Day ${res.state.daily.streak} Bonus: +${formatCurrency(res.cash ?? 0, true)} & +${res.tokens} Tokens!`,
-      'success'
-    );
+    pushToast(`Day ${res.state.daily.streak} Gift: +${formatCurrency(res.cash ?? 0, true)}, +${res.tokens} Tokens & +2 Rest Packs!`, 'success');
   }, [commitFranchise, pushToast]);
 
   const claimQuest = useCallback(
@@ -399,15 +407,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = claimDailyQuest(current, questId, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Quest not ready.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Quest not ready.', 'error');
       commitFranchise(res.state);
-      pushToast(
-        `Quest claimed: +${formatCurrency(res.quest?.rewardCash ?? 0, true)} & +${res.quest?.rewardTokens ?? 0} Tokens!`,
-        'success'
-      );
+      pushToast(`Quest claimed: +${formatCurrency(res.quest?.rewardCash ?? 0, true)}, +${res.quest?.rewardTokens ?? 0} Tokens & +80 Pass XP!`, 'success');
     },
     [commitFranchise, pushToast]
   );
@@ -416,10 +418,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const current = franchiseRef.current;
     if (!current) return;
     const res = scoutYouthAcademy(current, Date.now());
-    if (!res.ok) {
-      pushToast(res.reason ?? 'Scouts are busy.', 'error');
-      return;
-    }
+    if (!res.ok) return pushToast(res.reason ?? 'Scouts are busy.', 'error');
     commitFranchise(res.state);
     pushToast('New multi-sport Youth Academy prospects scouted!', 'success');
   }, [commitFranchise, pushToast]);
@@ -429,10 +428,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = promoteYouthProspect(current, prospectId, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Cannot sign prospect.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot sign prospect.', 'error');
       commitFranchise(res.state);
       pushToast('Youth prospect promoted to the senior squad!', 'success');
     },
@@ -444,10 +440,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = buyTransferTarget(current, targetId, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Transfer failed.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Transfer failed.', 'error');
       commitFranchise(res.state);
       pushToast('Transfer completed! New signing joined the roster.', 'success');
     },
@@ -458,10 +451,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const current = franchiseRef.current;
     if (!current) return;
     const res = forceRefreshTransferMarket(current, Date.now());
-    if (!res.ok) {
-      pushToast(res.reason ?? 'Could not refresh market.', 'error');
-      return;
-    }
+    if (!res.ok) return pushToast(res.reason ?? 'Could not refresh market.', 'error');
     commitFranchise(res.state);
     pushToast('Transfer pool refreshed with fresh targets.', 'info');
   }, [commitFranchise, pushToast]);
@@ -471,17 +461,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = sellOrReleaseAthlete(current, sportId, athleteId, mode, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Action blocked.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Action blocked.', 'error');
       commitFranchise(res.state);
-      pushToast(
-        mode === 'sell'
-          ? `Player sold for ${formatCurrency(res.proceeds ?? 0, true)}.`
-          : 'Player released from contract.',
-        'info'
-      );
+      pushToast(mode === 'sell' ? `Player sold for ${formatCurrency(res.proceeds ?? 0, true)}.` : 'Player released.', 'info');
     },
     [commitFranchise, pushToast]
   );
@@ -508,15 +490,141 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise]
   );
 
+  const updateDetailedTactics = useCallback(
+    (sportId: SportId, patch: Partial<DivisionTactics>) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      commitFranchise(updateDivisionDetailedTactics(current, sportId, patch, Date.now()));
+    },
+    [commitFranchise]
+  );
+
+  const runTeamDrill = useCallback(
+    (sportId: SportId, drill: TrainingDrillType) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = runTeamTrainingDrill(current, sportId, drill, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Drill unavailable.', 'error');
+      commitFranchise(recordQuestProgress(res.state, 'train', 1));
+      pushToast(res.summary ?? 'Team drill complete!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const useSupply = useCallback(
+    (sportId: SportId, athleteId: string | 'all', supply: 'restPacks' | 'moralePacks' | 'medicalKits') => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = applySupplyToAthlete(current, sportId, athleteId, supply, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Out of supplies.', 'error');
+      commitFranchise(res.state);
+      pushToast(
+        supply === 'restPacks'
+          ? 'Green Rest Pack applied (+18% Condition)!'
+          : supply === 'moralePacks'
+            ? 'Blue Morale Booster applied (+18% Morale)!'
+            : 'Red Medical Kit applied across full squad!',
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const unlockAbility = useCallback(
+    (sportId: SportId, athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = unlockAthleteSpecialAbility(current, sportId, athleteId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot unlock ability.', 'error');
+      commitFranchise(res.state);
+      pushToast('Special Ability mastered (-20 Tokens)!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const hireOrUpgradeStaff = useCallback(
+    (role: StaffRoleId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = upgradeStaffRole(current, role, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot hire staff.', 'error');
+      commitFranchise(res.state);
+      pushToast('Club Executive Staff upgraded! (+12 Prestige)', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const setTicketTier = useCallback(
+    (tier: 'low' | 'standard' | 'premium') => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      commitFranchise(setClubTicketPrice(current, tier, Date.now()));
+      pushToast(`Ticket pricing set to ${tier.toUpperCase()}.`, 'info');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const setSponsorStyle = useCallback(
+    (style: SponsorContractStyle) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      commitFranchise(setSponsorContractStyle(current, style, Date.now()));
+      pushToast(`Sponsor contract updated to ${style.toUpperCase()} bonus structure.`, 'info');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const bidOnAuction = useCallback(
+    (auctionId: string, buyout = false) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = placeAuctionBid(current, auctionId, buyout, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Bid rejected.', 'error');
+      commitFranchise(res.state);
+      pushToast(res.summary ?? 'Bid placed!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const startScoutMission = useCallback(
+    (regionId: string, sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = launchRegionalScoutMission(current, regionId, sportId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Scout unavailable.', 'error');
+      commitFranchise(res.state);
+      pushToast('Chief Scout dispatched on regional assignment!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const claimScoutReport = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const res = claimScoutMissionAthlete(current, Date.now());
+    if (!res.ok) return pushToast(res.reason ?? 'Report not ready.', 'error');
+    commitFranchise(res.state);
+    pushToast(res.summary ?? 'Scouted player signed!', 'success');
+  }, [commitFranchise, pushToast]);
+
+  const claimPassTier = useCallback(
+    (tier: number, track: 'free' | 'premium') => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = claimSeasonPassReward(current, tier, track, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Reward locked.', 'error');
+      commitFranchise(res.state);
+      pushToast(res.summary ?? 'Season Pass reward claimed!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
   const trainPlayer = useCallback(
     (sportId: SportId, athleteId: string) => {
       const current = franchiseRef.current;
       if (!current) return;
       const res = trainDivisionAthlete(current, sportId, athleteId, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Cannot train yet.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot train yet.', 'error');
       commitFranchise(res.state);
       pushToast(`Training complete: ${(res.improvedStats ?? []).join(', ')}`, 'success');
     },
@@ -528,23 +636,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = unlockSportDivision(current, sportId, Date.now(), undefined, onlineClubs);
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Requirements not met.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Requirements not met.', 'error');
       commitFranchise(res.state);
       pushToast(`${getSportConfig(sportId).name} founded! (+25 Prestige)`, 'success');
     },
     [commitFranchise, pushToast, onlineClubs]
   );
 
-  // Launch interactive 3D live match (consumes Energy on kickoff; commits score on Full Time!)
   const playMatch = useCallback(
-    (sportId: SportId) => {
+    (sportId: SportId, useExpressTokens = false) => {
       const current = franchiseRef.current;
       if (!current) return;
       const ts = Date.now();
-      const prep = prepareNextLeagueMatch(current, sportId, ts);
+      const prep = prepareNextLeagueMatch(current, sportId, ts, useExpressTokens);
       if (!prep.ok || !prep.prepared) {
         pushToast(prep.reason ?? 'Cannot start fixture.', 'error');
         return;
@@ -560,7 +664,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: prep.prepared.awayTeam,
         now: ts,
       });
-
       setActiveMatchSession({
         mode: 'league',
         sportId,
@@ -574,21 +677,49 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const playScrimmage = useCallback(
+    (sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const div = current.sports[sportId];
+      if (!div) return;
+      const ts = Date.now();
+      const userTeam = div.teams.find((t) => t.isUser)!;
+      const sparringOpp = div.teams.find((t) => !t.isUser) ?? div.teams[1];
+      const match = simulateMatch({
+        state: current,
+        sportId,
+        mode: 'scrimmage',
+        season: div.season,
+        round: 0,
+        homeTeam: userTeam,
+        awayTeam: sparringOpp,
+        now: ts,
+      });
+      setActiveMatchSession({
+        mode: 'scrimmage',
+        sportId,
+        homeTeam: userTeam,
+        awayTeam: sparringOpp,
+        match,
+        committed: false,
+      });
+    },
+    []
+  );
+
   const challengeOnlineClub = useCallback(
     (opponent: PublicClubSnapshot, sportId: SportId) => {
       const current = franchiseRef.current;
       if (!current) return;
       const division = current.sports[sportId];
       if (!division) {
-        pushToast(`Unlock ${getSportConfig(sportId).shortName} first to challenge in this sport.`, 'error');
+        pushToast(`Unlock ${getSportConfig(sportId).shortName} first.`, 'error');
         return;
       }
       const ts = Date.now();
       const energyRes = consumeMatchEnergy(current, 1, ts);
-      if (!energyRes.ok) {
-        pushToast(energyRes.reason ?? 'Not enough Match Energy.', 'error');
-        return;
-      }
+      if (!energyRes.ok) return pushToast(energyRes.reason ?? 'Not enough Match Energy.', 'error');
       commitFranchise(energyRes.state);
 
       const userTeam = division.teams.find((t) => t.isUser)!;
@@ -603,7 +734,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: oppTeam,
         now: ts,
       });
-
       setActiveMatchSession({
         mode: 'pvp',
         sportId,
@@ -618,16 +748,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const recalculateLiveMatch = useCallback(
-    (opts: {
-      tactic: TacticStyle;
-      starterIds: string[];
-      attackDelta: number;
-      defenseDelta: number;
-    }): MatchResult | null => {
+    (opts: { tactic: TacticStyle; starterIds: string[]; attackDelta: number; defenseDelta: number }): MatchResult | null => {
       const current = franchiseRef.current;
       const sess = sessionRef.current;
       if (!current || !sess || sess.committed || sess.mode === 'replay') return null;
-
       return simulateMatch({
         state: current,
         sportId: sess.sportId,
@@ -653,22 +777,28 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const ts = Date.now();
       if (sess.mode === 'league' && sess.fixtureId) {
-        const next = commitLeagueMatchResult(
-          current,
-          sess.sportId,
-          sess.fixtureId,
-          finalMatch,
-          ts
-        );
-        commitFranchise(next);
+        commitFranchise(commitLeagueMatchResult(current, sess.sportId, sess.fixtureId, finalMatch, ts));
       } else if (sess.mode === 'pvp' && sess.pvpOpponent) {
-        const next = applyPvpMatchResult(current, sess.pvpOpponent, finalMatch, ts);
+        commitFranchise(applyPvpMatchResult(current, sess.pvpOpponent, finalMatch, ts));
+      } else if (sess.mode === 'scrimmage') {
+        // Scrimmage gives tactical sharpness + quest progress + Pass XP with zero league risk!
+        const next = recordQuestProgress(
+          {
+            ...current,
+            treasury: current.treasury + 25_000,
+            seasonPass: {
+              ...(current.seasonPass ?? { seasonNumber: 1, xp: 0, premiumUnlocked: false, claimedFreeTiers: [], claimedPremiumTiers: [] }),
+              xp: (current.seasonPass?.xp ?? 0) + 35,
+            },
+            updatedAt: ts,
+          },
+          'match',
+          1
+        );
         commitFranchise(next);
       }
 
-      setActiveMatchSession((prev) =>
-        prev ? { ...prev, match: finalMatch, committed: true } : null
-      );
+      setActiveMatchSession((prev) => (prev ? { ...prev, match: finalMatch, committed: true } : null));
     },
     [commitFranchise]
   );
@@ -703,7 +833,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const closeActiveMatch = useCallback(() => {
     const sess = sessionRef.current;
     if (sess && !sess.committed && sess.mode !== 'replay') {
-      // Ensure unfinished live match still commits cleanly if manager leaves early
       finalizeLiveMatch(sess.match);
     }
     setActiveMatchSession(null);
@@ -714,15 +843,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!current) return;
     const { results, state } = playFullClubMatchday(current, Date.now());
     if (results.length === 0) {
-      pushToast('Need Match Energy or start next season first.', 'error');
+      pushToast('Daily fixtures are on cooldown (play PvP/Scrimmage, use Express Tokens, or toggle Dev Fast Mode).', 'info');
       return;
     }
     commitFranchise(state);
     const preferred = results.find((r) => r.sportId === state.activeSportId) ?? results[0];
     openMatchReplay(preferred);
-    if (results.length > 1) {
-      pushToast(`Played ${results.length} fixtures across your active divisions!`, 'success');
-    }
   }, [commitFranchise, pushToast, openMatchReplay]);
 
   const advanceSeason = useCallback(
@@ -730,24 +856,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const res = startNextSeason(current, sportId, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Season not ready.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Season not ready.', 'error');
       commitFranchise(res.state);
-      const nextSeasonNum = res.state.sports[sportId]?.season ?? 2;
-      pushToast(`${getSportConfig(sportId).shortName} Season ${nextSeasonNum} is live!`, 'success');
+      pushToast(`${getSportConfig(sportId).shortName} Season ${res.state.sports[sportId]?.season ?? 2} is live!`, 'success');
     },
     [commitFranchise, pushToast]
   );
 
   const triggerRewardedAd = useCallback(
-    (
-      rewardType: RewardedAdType,
-      title: string,
-      rewardLabel: string,
-      targetFacilityId?: FacilityId
-    ) => {
+    (rewardType: RewardedAdType, title: string, rewardLabel: string, targetFacilityId?: FacilityId) => {
       const current = franchiseRef.current;
       if (!current) return;
       if (current.daily.adsWatchedToday >= current.daily.maxAdsPerDay) {
@@ -762,34 +879,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const completeRewardedAd = useCallback(() => {
     const current = franchiseRef.current;
     if (!current || !pendingAd) return;
-    const res = applyRewardedAdGrant(
-      current,
-      pendingAd.rewardType,
-      Date.now(),
-      pendingAd.targetFacilityId
-    );
+    const res = applyRewardedAdGrant(current, pendingAd.rewardType, Date.now(), pendingAd.targetFacilityId);
     setPendingAd(null);
-    if (!res.ok) {
-      pushToast(res.reason ?? 'Reward could not be claimed.', 'error');
-      return;
-    }
+    if (!res.ok) return pushToast(res.reason ?? 'Reward could not be claimed.', 'error');
     commitFranchise(res.state);
     pushToast(res.summary ?? 'Reward credited!', 'success');
   }, [commitFranchise, pendingAd, pushToast]);
 
-  const cancelRewardedAd = useCallback(() => {
-    setPendingAd(null);
-  }, []);
+  const cancelRewardedAd = useCallback(() => setPendingAd(null), []);
 
   const purchaseStoreSku = useCallback(
     (sku: StoreSkuId) => {
       const current = franchiseRef.current;
       if (!current) return;
       const res = applyStorePurchase(current, sku, Date.now());
-      if (!res.ok) {
-        pushToast(res.reason ?? 'Purchase unavailable.', 'error');
-        return;
-      }
+      if (!res.ok) return pushToast(res.reason ?? 'Purchase unavailable.', 'error');
       commitFranchise(res.state);
       pushToast(res.summary ?? 'Purchase complete!', 'success');
     },
@@ -805,11 +909,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const signedIn = await adapterRef.current.signInWithGoogle();
       setUser(signedIn);
       const cloudSave = await adapterRef.current.loadFranchise(signedIn.uid);
-      if (cloudSave) {
-        setFranchise(migrateFranchiseState(cloudSave, Date.now()));
-      } else if (franchiseRef.current) {
-        await adapterRef.current.saveFranchise(signedIn.uid, franchiseRef.current);
-      }
+      if (cloudSave) setFranchise(migrateFranchiseState(cloudSave, Date.now()));
+      else if (franchiseRef.current) await adapterRef.current.saveFranchise(signedIn.uid, franchiseRef.current);
       pushToast(`Signed in as ${signedIn.displayName ?? signedIn.email ?? 'Manager'}`, 'success');
     } catch {
       pushToast('Google Sign-In was cancelled or failed.', 'error');
@@ -850,9 +951,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sellOrRelease,
       swapPlayers,
       setTactic,
+      updateDetailedTactics,
+      runTeamDrill,
+      useSupply,
+      unlockAbility,
+      hireOrUpgradeStaff,
+      setTicketTier,
+      setSponsorStyle,
+      bidOnAuction,
+      startScoutMission,
+      claimScoutReport,
+      claimPassTier,
       trainPlayer,
       unlockSport,
       playMatch,
+      playScrimmage,
       playMatchday,
       challengeOnlineClub,
       refreshOnlineClubs,
@@ -864,49 +977,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       signInGoogle,
     }),
     [
-      loading,
-      saving,
-      user,
-      franchise,
-      now,
-      toasts,
-      activeMatchSession,
-      onlineClubs,
-      loadingOnlineClubs,
-      pendingAd,
-      dismissToast,
-      openMatchReplay,
-      closeActiveMatch,
-      recalculateLiveMatch,
-      finalizeLiveMatch,
-      createClub,
-      resetClub,
-      setActiveSport,
-      toggleDevFastMode,
-      startUpgrade,
-      instantFinishUpgrade,
-      claimSponsor,
-      claimDailyLogin,
-      claimQuest,
-      scoutAcademy,
-      promoteProspect,
-      buyTarget,
-      forceRefreshMarket,
-      sellOrRelease,
-      swapPlayers,
-      setTactic,
-      trainPlayer,
-      unlockSport,
-      playMatch,
-      playMatchday,
-      challengeOnlineClub,
-      refreshOnlineClubs,
-      advanceSeason,
-      triggerRewardedAd,
-      completeRewardedAd,
-      cancelRewardedAd,
-      purchaseStoreSku,
-      signInGoogle,
+      loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
+      loadingOnlineClubs, pendingAd, dismissToast, openMatchReplay, closeActiveMatch,
+      recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
+      toggleDevFastMode, startUpgrade, instantFinishUpgrade, claimSponsor, claimDailyLogin,
+      claimQuest, scoutAcademy, promoteProspect, buyTarget, forceRefreshMarket, sellOrRelease,
+      swapPlayers, setTactic, updateDetailedTactics, runTeamDrill, useSupply, unlockAbility,
+      hireOrUpgradeStaff, setTicketTier, setSponsorStyle, bidOnAuction, startScoutMission,
+      claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playScrimmage,
+      playMatchday, challengeOnlineClub, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
+      completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
   );
 

@@ -149,21 +149,34 @@ export function calculateMatchFinancials(
   const venueLevel = Math.max(1, venue?.level ?? 1);
 
   const baseCapacity = getVenueBaseCapacity(config.venueFacilityId, venueLevel);
-  const prestigeFill = clamp(0.58 + state.prestige / 1400 + (opponentRating - 55) * 0.008, 0.55, 0.99);
+  const priceTier = state.ticketPriceTier ?? 'standard';
+  const fillMod = priceTier === 'low' ? 0.14 : priceTier === 'premium' ? -0.14 : 0;
+  const priceMod = priceTier === 'low' ? 0.8 : priceTier === 'premium' ? 1.28 : 1.0;
+
+  const prestigeFill = clamp(
+    0.58 + state.prestige / 1400 + (opponentRating - 55) * 0.008 + fillMod,
+    0.45,
+    0.99
+  );
   const attendance = Math.round(baseCapacity * prestigeFill);
 
   const ticketMultiplier = getVenueTicketMultiplier(venueLevel);
+  const commercialLvl = state.staff?.commercial_dir?.level ?? 0;
+  const commercialMod = 1 + commercialLvl * 0.12;
   const baseTicketPrice =
-    config.venueFacilityId === 'stadium'
+    (config.venueFacilityId === 'stadium'
       ? 16
       : config.venueFacilityId === 'arena'
         ? 22
-        : 24;
+        : 24) * priceMod;
 
   // Home earns full ticket gate; Away earns 35% TV/broadcast pool share
-  const rawRevenue = attendance * baseTicketPrice * ticketMultiplier * (isHome ? 1 : 0.35);
+  const rawRevenue =
+    attendance * baseTicketPrice * ticketMultiplier * commercialMod * (isHome ? 1 : 0.35);
   const winGateBonus = outcome === 'win' ? 1.12 : outcome === 'draw' ? 1.03 : 0.94;
-  const ticketIncome = Math.round((rawRevenue * winGateBonus) / 500) * 500;
+  const sponsorWinCash = outcome === 'win' ? (state.sponsor.winBonus ?? 0) : 0;
+  const ticketIncome =
+    Math.round((rawRevenue * winGateBonus) / 500) * 500 + sponsorWinCash;
 
   const wageCost = (division?.roster ?? []).reduce((sum, a) => sum + a.wage, 0);
   const netProfit = ticketIncome - wageCost;
