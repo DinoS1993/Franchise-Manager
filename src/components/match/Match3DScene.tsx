@@ -567,7 +567,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     camera.position.set(0, dims.length * 0.64, dims.width * 1.24);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -597,8 +597,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     );
     sunLight.position.set(18, 42, 24);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
     sunLight.shadow.camera.left = -halfLen - 8;
     sunLight.shadow.camera.right = halfLen + 8;
     sunLight.shadow.camera.top = halfWid + 8;
@@ -1208,28 +1208,184 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     scene.add(ball);
 
     const carrierRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.65, 0.88, 28),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      new THREE.RingGeometry(0.65, 0.9, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.82 })
     );
     carrierRing.rotation.x = -Math.PI / 2;
     carrierRing.position.y = 0.06;
     scene.add(carrierRing);
 
-    const goalFlash = new THREE.PointLight(0x38bdf8, 0, 70);
+    // Expanding 3D Impact Shockwave Ring (Gold on Goal/Bucket, Cyan on Save/Tackle!)
+    const impactRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+    });
+    const impactRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.15, 32), impactRingMat);
+    impactRing.rotation.x = -Math.PI / 2;
+    impactRing.position.y = 0.09;
+    scene.add(impactRing);
+
+    // 3D Glowing Ball Trajectory Trail so shots & lofted passes pop clearly!
+    const TRAIL_LEN = 26;
+    const trailPositions = new Float32Array(TRAIL_LEN * 3);
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+    const trailMat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const ballTrailLine = new THREE.Line(trailGeo, trailMat);
+    ballTrailLine.frustumCulled = false;
+    scene.add(ballTrailLine);
+
+    const goalFlash = new THREE.PointLight(0x38bdf8, 0, 75);
     goalFlash.position.set(0, 12, 0);
     scene.add(goalFlash);
 
-    const ballTarget = new THREE.Vector3(0, dims.ballRadius, 0);
     const camTarget = new THREE.Vector3();
     const lookTarget = new THREE.Vector3(0, 0.8, 0);
+    const desiredLook = new THREE.Vector3();
 
-    let passIdx = 0;
+    const easeOutCubic = (u: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
+    const easeInOut = (u: number) => {
+      const c = Math.max(0, Math.min(1, u));
+      return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+    };
+    const lerpAngle = (current: number, target: number, alpha: number) => {
+      let diff = target - current;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      return current + diff * alpha;
+    };
+
+    interface ActivePlay3D {
+      id: string;
+      kind: 'score' | 'defense';
+      attackHome: boolean;
+      startSimMs: number;
+      passer: SimPlayer;
+      shooter: SimPlayer;
+      defender: SimPlayer;
+      shotX: number;
+      shotZ: number;
+      goalX: number;
+      goalZ: number;
+      clearX: number;
+      clearZ: number;
+      passStartX: number;
+      passStartZ: number;
+    }
+
+    const homeOutfield = homePlayers.filter((p) => !p.isGk);
+    const awayOutfield = awayPlayers.filter((p) => !p.isGk);
+    const homeGk = homePlayers.find((p) => p.isGk) ?? homePlayers[0];
+    const awayGk = awayPlayers.find((p) => p.isGk) ?? awayPlayers[0];
+
+    let activePlay: ActivePlay3D | null = null;
+    let attackingHome = true;
+    let carrier: SimPlayer = homeOutfield[0] ?? allPlayers[0];
+    let buildFromX = 0;
+    let buildFromZ = 0;
+    let buildPassStartMs = 0;
+    let buildPassDurMs = 700;
+    let nextBuildPassMs = 1100;
+
     let simTimeMs = 0;
-    let lastPassSwitchSimMs = 0;
     let lastEventIdSeen = '';
-    let eventPulseSimMs = -99_999;
     let prevFrameMs = performance.now();
     let rafId = 0;
+
+    const resetTrailAt = (x: number, y: number, z: number) => {
+      for (let i = 0; i < TRAIL_LEN; i++) {
+        trailPositions[i * 3] = x;
+        trailPositions[i * 3 + 1] = y;
+        trailPositions[i * 3 + 2] = z;
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+    };
+    resetTrailAt(0, dims.ballRadius, 0);
+
+    const pushTrailPoint = (x: number, y: number, z: number) => {
+      for (let i = 0; i < TRAIL_LEN - 1; i++) {
+        trailPositions[i * 3] = trailPositions[(i + 1) * 3];
+        trailPositions[i * 3 + 1] = trailPositions[(i + 1) * 3 + 1];
+        trailPositions[i * 3 + 2] = trailPositions[(i + 1) * 3 + 2];
+      }
+      const last = (TRAIL_LEN - 1) * 3;
+      trailPositions[last] = x;
+      trailPositions[last + 1] = y;
+      trailPositions[last + 2] = z;
+      trailGeo.attributes.position.needsUpdate = true;
+    };
+
+    const startPlayForEvent = (ev: MatchEvent) => {
+      const isDefense = ev.type === 'defense';
+      const isScore = ev.type === 'score';
+      const attHome =
+        ev.team === 'neutral'
+          ? attackingHome
+          : isDefense
+            ? ev.team === 'away'
+            : ev.team === 'home';
+      attackingHome = attHome;
+
+      const attPool = attHome ? (homeOutfield.length ? homeOutfield : homePlayers) : (awayOutfield.length ? awayOutfield : awayPlayers);
+      const defPool = attHome ? (awayOutfield.length ? awayOutfield : awayPlayers) : (homeOutfield.length ? homeOutfield : homePlayers);
+      const sortedAtt = [...attPool].sort((a, b) =>
+        attHome ? b.baseX - a.baseX : a.baseX - b.baseX
+      );
+      const shooter = sortedAtt[0] ?? attPool[0];
+      const passer = sortedAtt[Math.min(2, sortedAtt.length - 1)] ?? attPool[0];
+      const defender = !dims.hasHoops && !dims.hasNetCenter ? (attHome ? awayGk : homeGk) : defPool[0];
+
+      const dir = attHome ? 1 : -1;
+      const laneSeed = (ev.id.charCodeAt(ev.id.length - 1) % 3) - 1; // -1, 0, 1
+      const goalX = dir * (halfLen - 0.85);
+      const goalZ = laneSeed * Math.min(2.2, halfWid * 0.24);
+      const shotX = dims.hasNetCenter
+        ? dir * -Math.min(4.2, halfLen * 0.28)
+        : dir * (halfLen * 0.62);
+      const shotZ = laneSeed * (halfWid * 0.36);
+      const clearX = dir * (halfLen * 0.22);
+      const clearZ = -laneSeed * (halfWid * 0.42);
+
+      if (isScore || isDefense) {
+        activePlay = {
+          id: ev.id,
+          kind: isScore ? 'score' : 'defense',
+          attackHome: attHome,
+          startSimMs: simTimeMs,
+          passer,
+          shooter,
+          defender,
+          shotX,
+          shotZ,
+          goalX,
+          goalZ,
+          clearX,
+          clearZ,
+          passStartX: ball.position.x,
+          passStartZ: ball.position.z,
+        };
+        carrier = passer;
+        resetTrailAt(ball.position.x, ball.position.y, ball.position.z);
+      } else {
+        activePlay = null;
+        // Start clean same-team passing sequence
+        const nextRec = attPool[Math.floor((simTimeMs * 0.013) % Math.max(1, attPool.length))];
+        if (nextRec) {
+          buildFromX = ball.position.x;
+          buildFromZ = ball.position.z;
+          buildPassStartMs = simTimeMs;
+          buildPassDurMs = 680;
+          carrier = nextRec;
+          nextBuildPassMs = simTimeMs + 1450;
+        }
+      }
+    };
 
     const animate = (timeMs: number) => {
       rafId = window.requestAnimationFrame(animate);
@@ -1239,74 +1395,24 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       if (cur.latestEvent && cur.latestEvent.id !== lastEventIdSeen) {
         lastEventIdSeen = cur.latestEvent.id;
-        eventPulseSimMs = simTimeMs;
+        startPlayForEvent(cur.latestEvent);
       }
 
-      const ev = cur.latestEvent;
-      const sinceEv = (simTimeMs - eventPulseSimMs) / 1000;
-      const isScorePulse = cur.isPlaying && ev?.type === 'score' && sinceEv < 2.4;
+      const play = activePlay;
+      const elapsedSec = play ? (simTimeMs - play.startSimMs) / 1000 : 0;
+      const isScorePulse = Boolean(cur.isPlaying && play?.kind === 'score' && elapsedSec >= 2.25 && elapsedSec < 4.0);
 
       // Strictly freeze ALL animations, player movement, ball physics, LED boards & crowd when paused
       if (cur.isPlaying) {
         simTimeMs += dt * 1000;
         const t = simTimeMs * 0.001;
+        const el = play ? (simTimeMs - play.startSimMs) / 1000 : 0;
 
-        ledTex.offset.x = (t * 0.04) % 1;
+        ledTex.offset.x = (t * 0.035) % 1;
 
-        // Realistic Passing Chains, Event-Driven Shots & Clean Defensive Tackles
-        if (ev && ev.team !== 'neutral' && sinceEv < 2.4) {
-          const dir = ev.team === 'home' ? 1 : -1;
-          if (ev.type === 'score') {
-            const arc = Math.sin(Math.min(1, sinceEv / 0.85) * Math.PI);
-            ballTarget.set(
-              dir * (halfLen - 0.9),
-              dims.hasHoops ? 3.25 + arc * 2.1 : dims.hasNetCenter ? 2.5 + arc * 2.4 : 1.1 + arc * 2.6,
-              Math.sin(t * 2) * 1.1
-            );
-            goalFlash.intensity = Math.max(0, (2.4 - sinceEv) * 4.5);
-            goalFlash.color.set(ev.team === 'home' ? homeColor : awayColor);
-          } else {
-            const teamPool = ev.team === 'home' ? homePlayers : awayPlayers;
-            const holder = teamPool[Math.floor(t) % teamPool.length];
-            if (sinceEv < 0.35 && holder && ev.type === 'defense' && !holder.isGk) {
-              holder.lockedState = 'tackle';
-              holder.actionLockUntilMs = simTimeMs + 680;
-            }
-            ballTarget.set(
-              holder.root.position.x + dir * 1.2,
-              dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.1 + Math.abs(Math.sin(t * 6)) * 0.9 : dims.ballRadius,
-              holder.root.position.z
-            );
-            goalFlash.intensity *= 0.88;
-          }
-        } else {
-          goalFlash.intensity *= 0.9;
-          if (simTimeMs - lastPassSwitchSimMs > 1650) {
-            lastPassSwitchSimMs = simTimeMs;
-            passIdx = (passIdx + 1) % allPlayers.length;
-          }
-          const targetPlayer = allPlayers[passIdx];
-          const passArc = Math.abs(Math.sin(t * 2.6)) * (dims.hasNetCenter ? 3.8 : dims.hasHoops ? 1.8 : 0.7);
-          ballTarget.set(
-            targetPlayer.root.position.x,
-            dims.isIce ? dims.ballRadius : dims.ballRadius + passArc,
-            targetPlayer.root.position.z
-          );
-        }
-
-        ball.position.lerp(ballTarget, 0.1);
-        ball.rotation.x += 0.12;
-        ball.rotation.z += 0.08;
-
-        let nearest = allPlayers[0];
-        let bestDist = Infinity;
-        for (const p of allPlayers) {
-          const d = Math.hypot(ball.position.x - p.root.position.x, ball.position.z - p.root.position.z);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = p;
-          }
-        }
+        const moveAlpha = 1 - Math.exp(-3.6 * dt);
+        const sprintAlpha = 1 - Math.exp(-5.8 * dt);
+        const rotAlpha = 1 - Math.exp(-9.5 * dt);
 
         const tacticShift =
           cur.userTactic === 'attacking'
@@ -1315,59 +1421,110 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               ? -halfLen * 0.13
               : 0;
 
+        // 1. Move players smoothly with dt-independent damping & role choreography
         for (const p of allPlayers) {
           const isUserPlayer = p.isHome === userIsHome;
-          const shift = isUserPlayer ? (p.isHome ? tacticShift : -tacticShift) : 0;
-          const pull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.09 : 0.3;
-          let tx = p.baseX + shift * (p.isGk ? 0.15 : 1) + (ball.position.x - p.baseX) * pull + Math.sin(t * 1.4 + p.phase) * (p.isGk ? 0.35 : 1.2);
-          const tz = p.baseZ + (ball.position.z - p.baseZ) * (p.isGk ? 0.2 : 0.26) + Math.cos(t * 1.3 + p.phase) * (p.isGk ? 0.45 : 0.95);
+          const dir = p.isHome ? 1 : -1;
+          const shift = isUserPlayer ? tacticShift * dir : 0;
+          const attPush = p.isHome === attackingHome ? halfLen * 0.14 * dir : -halfLen * 0.08 * dir;
+          const pull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.1 : 0.28;
+
+          let tx =
+            p.baseX +
+            shift * (p.isGk ? 0.15 : 1) +
+            (p.isGk ? 0 : attPush) +
+            (ball.position.x - p.baseX) * pull +
+            Math.sin(t * 1.15 + p.phase) * (p.isGk ? 0.25 : 0.9);
+          let tz =
+            p.baseZ +
+            (ball.position.z - p.baseZ) * (p.isGk ? 0.22 : 0.26) +
+            Math.cos(t * 1.05 + p.phase) * (p.isGk ? 0.35 : 0.8);
+
+          let useSprint = false;
+          if (play) {
+            if (p === play.shooter) {
+              useSprint = true;
+              if (el < 1.65) {
+                tx = play.shotX;
+                tz = play.shotZ;
+              } else if (play.kind === 'score' && el > 2.4) {
+                // Scorer wheels away to celebrate
+                tx = play.shotX + (play.attackHome ? 2.4 : -2.4);
+                tz = play.shotZ + (play.shotZ >= 0 ? 2.6 : -2.6);
+              } else {
+                tx = play.shotX + (play.attackHome ? 1.1 : -1.1);
+                tz = play.shotZ;
+              }
+            } else if (p === play.defender) {
+              useSprint = true;
+              if (p.isGk) {
+                tx = play.attackHome ? halfLen - 1.6 : -(halfLen - 1.6);
+                tz = el >= 1.55 ? play.goalZ : play.shotZ * 0.45;
+              } else {
+                tx = play.shotX + (play.attackHome ? 1.6 : -1.6);
+                tz = play.shotZ;
+              }
+            } else if (p === play.passer && el < 1.0) {
+              tx = (p.baseX + play.shotX) * 0.55;
+              tz = (p.baseZ + play.shotZ) * 0.55;
+            }
+          }
 
           if (dims.hasNetCenter) {
-            tx = p.isHome ? Math.min(-1.5, tx) : Math.max(1.5, tx);
+            tx = p.isHome ? Math.min(-1.5, Math.max(-halfLen + 1.4, tx)) : Math.max(1.5, Math.min(halfLen - 1.4, tx));
           } else {
             tx = Math.max(-halfLen + 1.4, Math.min(halfLen - 1.4, tx));
           }
+          tz = Math.max(-halfWid + 1.2, Math.min(halfWid - 1.2, tz));
 
-          const nx = p.root.position.x + (tx - p.root.position.x) * 0.065;
-          const nz = p.root.position.z + (Math.max(-halfWid + 1.2, Math.min(halfWid - 1.2, tz)) - p.root.position.z) * 0.065;
+          const k = useSprint ? sprintAlpha : moveAlpha;
+          const nx = p.root.position.x + (tx - p.root.position.x) * k;
+          const nz = p.root.position.z + (tz - p.root.position.z) * k;
           const vx = nx - p.prevX;
           const vz = nz - p.prevZ;
-          const speedMag = Math.hypot(vx, vz);
+          const speedPerSec = Math.hypot(vx, vz) / dt;
 
           p.root.position.x = nx;
           p.root.position.z = nz;
-          p.root.position.y = 0; // Always strictly grounded on turf — zero vertical bouncing!
+          p.root.position.y = 0; // Strictly grounded on turf!
           p.prevX = nx;
           p.prevZ = nz;
 
-          const faceX = speedMag > 0.015 ? vx : ball.position.x - nx;
-          const faceZ = speedMag > 0.015 ? vz : ball.position.z - nz;
-          const isCarrier = p === nearest && bestDist < 2.2;
-          const oppClosing =
-            !isCarrier &&
-            p.isHome !== nearest.isHome &&
+          // Smooth shortest-angle facing (zero 180-degree snap jerks!)
+          const faceX = speedPerSec > 0.7 ? vx : ball.position.x - nx;
+          const faceZ = speedPerSec > 0.7 ? vz : ball.position.z - nz;
+          const desiredYaw = Math.atan2(faceX, faceZ);
+          p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
+
+          // Trigger clean Tackle animation during defense plays or close challenges
+          if (
+            play?.kind === 'defense' &&
+            el >= 1.65 &&
+            el <= 2.35 &&
+            p === play.defender &&
             !p.isGk &&
-            Math.hypot(nearest.root.position.x - nx, nearest.root.position.z - nz) < 2.1;
-          if (oppClosing && p.actionLockUntilMs < simTimeMs - 3200) {
+            p.actionLockUntilMs < simTimeMs - 1200
+          ) {
             p.lockedState = 'tackle';
             p.actionLockUntilMs = simTimeMs + 680;
           }
           const isTackling = p.actionLockUntilMs > simTimeMs && p.lockedState === 'tackle';
 
-          p.root.rotation.y = Math.atan2(faceX, faceZ);
-
           // Clean Running + Tackle Only State Machine
           if (p.mixer) {
             if (isTackling && p.actionPools.tackle && p.actionPools.tackle.length > 0) {
-              switchPlayerAnim(p, 'tackle', 1.1);
+              switchPlayerAnim(p, 'tackle', 1.05);
             } else {
-              const runTempo = speedMag < 0.02 ? 0.16 : Math.max(0.55, Math.min(1.65, speedMag * 16));
+              const runTempo =
+                speedPerSec < 0.65
+                  ? 0.14
+                  : Math.max(0.55, Math.min(1.55, speedPerSec * 0.24));
               switchPlayerAnim(p, 'run', runTempo);
             }
             p.mixer.update(dt);
           } else {
-            const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedMag * 7.5 + 0.12);
-            const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
+            const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedPerSec * 0.12 + 0.08);
+            const swing = Math.sin(t * 9.5 + p.phase) * strideAmp;
             p.leftLeg.rotation.x = swing;
             p.rightLeg.rotation.x = -swing;
             p.leftArm.rotation.x = -swing * 0.85;
@@ -1375,8 +1532,134 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           }
         }
 
-        carrierRing.position.x = nearest.root.position.x;
-        carrierRing.position.z = nearest.root.position.z;
+        // 2. Choreograph 3D Ball Flight (Pass -> Drive -> Parabolic Shot -> Goal / Save!)
+        let bx = ball.position.x;
+        let by = ball.position.y;
+        let bz = ball.position.z;
+
+        if (play) {
+          if (el < 0.95) {
+            // Phase 1: Crisp lofted through-pass from passer to striker
+            const u = easeInOut(el / 0.95);
+            const sx = play.passer.root.position.x;
+            const sz = play.passer.root.position.z;
+            const tx = play.shooter.root.position.x;
+            const tz = play.shooter.root.position.z;
+            bx = sx + (tx - sx) * u;
+            bz = sz + (tz - sz) * u;
+            by = dims.ballRadius + Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.8 : 1.1);
+            carrier = u > 0.7 ? play.shooter : play.passer;
+            trailMat.color.setHex(0x38bdf8);
+            goalFlash.intensity *= Math.exp(-4 * dt);
+            impactRingMat.opacity = 0;
+          } else if (el < 1.62) {
+            // Phase 2: Striker dribbles cleanly into shooting window
+            const dir = play.attackHome ? 1 : -1;
+            const tx = play.shooter.root.position.x + dir * 0.95;
+            const tz = play.shooter.root.position.z;
+            const bAlpha = 1 - Math.exp(-12 * dt);
+            bx += (tx - bx) * bAlpha;
+            bz += (tz - bz) * bAlpha;
+            by = dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 8)) * 1.15 : dims.ballRadius;
+            carrier = play.shooter;
+            trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
+            impactRingMat.opacity = 0;
+          } else if (el < 2.38) {
+            // Phase 3: THE SHOT! Smooth, high-arc golden/cyan shot toward goal/hoop!
+            const u = easeOutCubic((el - 1.62) / 0.76);
+            const stopX =
+              play.kind === 'defense'
+                ? play.attackHome
+                  ? halfLen - 2.3
+                  : -(halfLen - 2.3)
+                : play.goalX;
+            bx = play.shotX + (stopX - play.shotX) * u;
+            bz = play.shotZ + (play.goalZ - play.shotZ) * u;
+            const peak = dims.hasHoops ? 4.4 : dims.hasNetCenter ? 4.2 : 2.35;
+            const endY = dims.hasHoops ? 3.1 : dims.isIce ? dims.ballRadius : 1.25;
+            by = dims.ballRadius + (endY - dims.ballRadius) * u + Math.sin(u * Math.PI) * peak;
+            trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
+            impactRingMat.opacity = 0;
+          } else if (play.kind === 'score') {
+            // Goal impact + settle in net!
+            const settle = 1 - Math.exp(-6 * dt);
+            bx += (play.goalX - bx) * settle;
+            bz += (play.goalZ - bz) * settle;
+            by += (dims.ballRadius - by) * settle;
+            const age = el - 2.38;
+            goalFlash.intensity = Math.max(0, (1.8 - age) * 4.2);
+            goalFlash.color.set(play.attackHome ? homeColor : awayColor);
+            impactRing.position.set(play.goalX, 0.09, play.goalZ);
+            impactRingMat.color.setHex(0xfacc15);
+            const s = 1 + age * 4.5;
+            impactRing.scale.set(s, s, 1);
+            impactRingMat.opacity = Math.max(0, 0.9 - age * 0.65);
+          } else {
+            // Defense Save / Clearance rebound away from goal!
+            const age = el - 2.38;
+            const u = easeOutCubic(Math.min(1, age / 0.95));
+            const startX = play.attackHome ? halfLen - 2.3 : -(halfLen - 2.3);
+            bx = startX + (play.clearX - startX) * u;
+            bz = play.goalZ + (play.clearZ - play.goalZ) * u;
+            by = dims.ballRadius + Math.sin(u * Math.PI) * 2.1;
+            carrier = play.defender;
+            impactRing.position.set(startX, 0.09, play.goalZ);
+            impactRingMat.color.setHex(0x38bdf8);
+            const s = 1 + age * 3.8;
+            impactRing.scale.set(s, s, 1);
+            impactRingMat.opacity = Math.max(0, 0.85 - age * 0.7);
+            goalFlash.intensity *= Math.exp(-4 * dt);
+          }
+        } else {
+          // Clean same-team passing buildup (never teleports across opposing teams!)
+          goalFlash.intensity *= Math.exp(-4 * dt);
+          impactRingMat.opacity = 0;
+          trailMat.color.setHex(0x38bdf8);
+
+          if (simTimeMs >= nextBuildPassMs) {
+            const teamPool = attackingHome
+              ? (homeOutfield.length ? homeOutfield : homePlayers)
+              : (awayOutfield.length ? awayOutfield : awayPlayers);
+            const others = teamPool.filter((p) => p !== carrier);
+            const chosen =
+              others[Math.floor(Math.abs(Math.sin(t * 4.7) * 991)) % Math.max(1, others.length)] ??
+              teamPool[0];
+            if (chosen) {
+              buildFromX = bx;
+              buildFromZ = bz;
+              buildPassStartMs = simTimeMs;
+              buildPassDurMs = 680;
+              carrier = chosen;
+              nextBuildPassMs = simTimeMs + 1450;
+            }
+          }
+
+          const u = Math.min(1, (simTimeMs - buildPassStartMs) / buildPassDurMs);
+          if (u < 1) {
+            const e = easeInOut(u);
+            bx = buildFromX + (carrier.root.position.x - buildFromX) * e;
+            bz = buildFromZ + (carrier.root.position.z - buildFromZ) * e;
+            by =
+              dims.ballRadius +
+              (dims.isIce ? 0 : Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.7 : 0.75));
+          } else {
+            const follow = 1 - Math.exp(-10 * dt);
+            const dir = carrier.isHome ? 1 : -1;
+            bx += (carrier.root.position.x + dir * 0.85 - bx) * follow;
+            bz += (carrier.root.position.z - bz) * follow;
+            by += ((dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 7)) * 0.95 : dims.ballRadius) - by) * follow;
+          }
+        }
+
+        const ballDx = bx - ball.position.x;
+        const ballDz = bz - ball.position.z;
+        ball.position.set(bx, by, bz);
+        ball.rotation.x += ballDz * 1.4;
+        ball.rotation.z -= ballDx * 1.4;
+        pushTrailPoint(bx, by, bz);
+
+        carrierRing.position.x = carrier.root.position.x;
+        carrierRing.position.z = carrier.root.position.z;
 
         if (isScorePulse) {
           for (let i = 0; i < fanMeta.length; i++) {
@@ -1389,6 +1672,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         }
       }
 
+      // Smooth dt-independent camera tracking (works cleanly even while paused if switching camera mode)
+      const camAlpha = 1 - Math.exp(-3.4 * dt);
+      const lookAlpha = 1 - Math.exp(-4.6 * dt);
       if (cur.cameraMode === 'tactical') {
         camTarget.set(ball.position.x * 0.16, dims.length * 1.05, dims.width * 0.66);
       } else if (cur.cameraMode === 'endzone') {
@@ -1397,8 +1683,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         const zoom = isScorePulse ? 0.86 : 1.0;
         camTarget.set(ball.position.x * 0.36, dims.length * 0.6 * zoom, dims.width * 1.22 * zoom);
       }
-      camera.position.lerp(camTarget, 0.055);
-      lookTarget.lerp(new THREE.Vector3(ball.position.x * 0.38, 0.9, ball.position.z * 0.22), 0.08);
+      camera.position.lerp(camTarget, camAlpha);
+      desiredLook.set(ball.position.x * 0.38, 0.9, ball.position.z * 0.22);
+      lookTarget.lerp(desiredLook, lookAlpha);
       camera.lookAt(lookTarget);
 
       renderer.render(scene, camera);
@@ -1424,6 +1711,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       ledTex.dispose();
       ballTex.dispose();
       envTex.dispose();
+      trailGeo.dispose();
+      trailMat.dispose();
+      impactRingMat.dispose();
       renderer.dispose();
     };
   }, [sportId, homeColor, awayColor, userIsHome, userFormation, theme, modelUrl]);

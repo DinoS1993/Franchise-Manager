@@ -152,11 +152,27 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             : config.id === 'volleyball'
               ? 'POINT!'
               : 'GOAL!!';
-      setBannerAlert(`${label} ${latestEvent.actorName ?? ''}`);
-      const t = window.setTimeout(() => setBannerAlert(null), 2200);
-      return () => window.clearTimeout(t);
+      const impactDelayMs = speed <= 1 ? 1550 : 200;
+      const showTimer = window.setTimeout(() => {
+        setBannerAlert(`${label} ${latestEvent.actorName ?? ''}`);
+      }, impactDelayMs);
+      const clearTimer = window.setTimeout(() => setBannerAlert(null), impactDelayMs + 2200);
+      return () => {
+        window.clearTimeout(showTimer);
+        window.clearTimeout(clearTimer);
+      };
     }
-  }, [latestEvent?.id, latestEvent?.type, latestEvent?.actorName, config.id]);
+    if (latestEvent?.type === 'defense' && speed <= 1) {
+      const showTimer = window.setTimeout(() => {
+        setBannerAlert(`BIG SAVE / STOP · ${latestEvent.actorName ?? ''}`);
+      }, 1550);
+      const clearTimer = window.setTimeout(() => setBannerAlert(null), 3400);
+      return () => {
+        window.clearTimeout(showTimer);
+        window.clearTimeout(clearTimer);
+      };
+    }
+  }, [latestEvent?.id, latestEvent?.type, latestEvent?.actorName, config.id, speed]);
 
   useEffect(() => {
     if (isFinished && !finalizedRef.current && !isReplay) {
@@ -465,11 +481,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   userIsHome={match.userIsHome}
                   userTactic={liveTactic}
                   userFormation={liveFormation}
-                  userStarters={
-                    division
-                      ? division.roster.filter((a) => liveStarterIds.includes(a.id))
-                      : []
-                  }
+                  userStarters={activeStarters}
                   latestEvent={latestEvent}
                   isPlaying={playing && !isFinished}
                   isFinished={isFinished}

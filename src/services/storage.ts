@@ -110,6 +110,8 @@ function toUserInfo(user: User): AuthUserInfo {
  */
 export class FirestoreStorageAdapter implements StorageAdapter {
   public readonly mode: StorageMode = 'firebase';
+  private lastPublicSignature: string | null = null;
+  private cachedOnlineClubs: { fetchedAt: number; clubs: PublicClubSnapshot[] } | null = null;
 
   async init(): Promise<AuthUserInfo> {
     const bundle = getFirebaseBundle();
@@ -138,7 +140,16 @@ export class FirestoreStorageAdapter implements StorageAdapter {
 
     const snap = await getDoc(doc(bundle.db, 'franchises', uid));
     if (!snap.exists()) return null;
-    return snap.data() as FranchiseState;
+    const data = snap.data() as FranchiseState;
+    // Seed public signature from loaded state so first minor save doesn't rewrite unchanged clubs_public
+    try {
+      const pub = stripUndefined(buildPublicClubSnapshot(uid, data));
+      const { updatedAt: _omit, ...stable } = pub;
+      this.lastPublicSignature = JSON.stringify(stable);
+    } catch {
+      // Ignore
+    }
+    return data;
   }
 
   async saveFranchise(uid: string, state: FranchiseState): Promise<void> {
@@ -154,10 +165,15 @@ export class FirestoreStorageAdapter implements StorageAdapter {
 
     await setDoc(doc(bundle.db, 'franchises', uid), clean);
 
-    // Best-effort sync of lightweight public club card for Online PvP & Leaderboard
+    // Smart dirty-check: only write clubs_public/{uid} when public club stats actually changed!
     try {
       const pub = stripUndefined(buildPublicClubSnapshot(uid, clean));
-      await setDoc(doc(bundle.db, 'clubs_public', uid), pub);
+      const { updatedAt: _omit, ...stable } = pub;
+      const sig = JSON.stringify(stable);
+      if (sig !== this.lastPublicSignature) {
+        await setDoc(doc(bundle.db, 'clubs_public', uid), pub);
+        this.lastPublicSignature = sig;
+      }
     } catch {
       // Ignore if rules for clubs_public are not published yet
     }
@@ -167,6 +183,7 @@ export class FirestoreStorageAdapter implements StorageAdapter {
     const bundle = getFirebaseBundle();
     if (!bundle) return;
     await deleteDoc(doc(bundle.db, 'franchises', uid));
+    this.lastPublicSignature = null;
     try {
       await deleteDoc(doc(bundle.db, 'clubs_public', uid));
     } catch {
@@ -178,11 +195,16 @@ export class FirestoreStorageAdapter implements StorageAdapter {
     const bundle = getFirebaseBundle();
     if (!bundle) return [...SEED_ONLINE_CLUBS];
 
+    // 5-minute client cache prevents repeated 25-read bursts when switching tabs
+    if (this.cachedOnlineClubs && Date.now() - this.cachedOnlineClubs.fetchedAt < 300_000) {
+      return this.cachedOnlineClubs.clubs;
+    }
+
     try {
       const q = query(
         collection(bundle.db, 'clubs_public'),
         orderBy('pvpElo', 'desc'),
-        limit(25)
+        limit(20)
       );
       const snap = await getDocs(q);
       const liveClubs: PublicClubSnapshot[] = [];
@@ -199,6 +221,7 @@ export class FirestoreStorageAdapter implements StorageAdapter {
         if (merged.length >= 12) break;
         merged.push(seed);
       }
+      this.cachedOnlineClubs = { fetchedAt: Date.now(), clubs: merged };
       return merged;
     } catch {
       return [...SEED_ONLINE_CLUBS];

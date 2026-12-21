@@ -264,6 +264,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdrop = useMemo(() => getSportVenueBackdrop(sportId), [sportId]);
 
+  const startersRef = useRef(userStarters);
+  startersRef.current = userStarters;
+
   const stateRef = useRef({
     userTactic,
     latestEvent,
@@ -302,12 +305,23 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     canvas.width = W;
     canvas.height = H;
 
+    // Pre-render static pitch/court ONCE onto an offscreen canvas for rock-solid 60fps!
+    const pitchCache = document.createElement('canvas');
+    pitchCache.width = W;
+    pitchCache.height = H;
+    const pitchCtx = pitchCache.getContext('2d');
+    if (pitchCtx) {
+      drawSportSurface(pitchCtx, sportId, W, H, homeColor);
+    }
+
     const pad = 34;
     const fw = W - pad * 2;
     const fh = H - pad * 2;
     const perSide = getPlayersPerSide(sportId);
     const formation = getFormationPreset(sportId, userFormation);
     const slots = formation.slots;
+    const hasGk = sportId !== 'basketball' && sportId !== 'volleyball' && sportId !== 'tennis';
+    const hasNetCenter = sportId === 'volleyball' || sportId === 'tennis';
 
     const dots: SimDot[] = [];
     for (let side = 0; side < 2; side++) {
@@ -319,7 +333,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         const fracY = slot ? slot.y / 100 : (i + 1) / (perSide + 1);
         const bx = isHome ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
         const by = pad + fh * (0.1 + fracY * 0.8);
-        const athlete = isUserSide ? userStarters[i] : undefined;
+        const athlete = isUserSide ? startersRef.current[i] : undefined;
         dots.push({
           x: bx,
           y: by,
@@ -336,125 +350,402 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       }
     }
 
-    const ball = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, trail: [] as { x: number; y: number }[] };
-    let carrierIdx = 0;
-    let lastPassSwitchSimMs = 0;
-    let simTimeMs = 0;
+    const getTeamOutfield = (isHome: boolean) =>
+      dots
+        .map((d, idx) => ({ d, idx }))
+        .filter((o) => o.d.isHome === isHome && (!hasGk || o.idx % perSide !== 0));
+    const getTeamGkIdx = (isHome: boolean) => (isHome ? 0 : perSide);
+
+    interface ActivePlay {
+      id: string;
+      kind: 'score' | 'defense' | 'build';
+      attackHome: boolean;
+      startSim: number;
+      passerIdx: number;
+      shooterIdx: number;
+      defenderIdx: number;
+      goalX: number;
+      goalY: number;
+      shotOriginX: number;
+      shotOriginY: number;
+      passOriginX: number;
+      passOriginY: number;
+      clearX: number;
+      clearY: number;
+      callout: string;
+      calloutColor: string;
+    }
+
+    const ball = {
+      x: W / 2,
+      y: H / 2,
+      z: 0, // loft height above turf for realistic pass & shot arcs
+      trail: [] as { x: number; y: number; z: number }[],
+    };
+
+    let activePlay: ActivePlay | null = null;
+    let lastEventIdSeen = '';
+    let simTime = 0;
     let prevTs = performance.now();
+    let carrierIdx = Math.min(perSide - 1, 2);
+    let nextBuildPassAt = 0.8;
+    let buildFromX = W / 2;
+    let buildFromY = H / 2;
+    let buildPassStart = 0;
+    let buildPassDur = 0.75;
+    let attackingHome = true;
     let rafId = 0;
+
+    const easeOutCubic = (u: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
+    const easeInOut = (u: number) => {
+      const c = Math.max(0, Math.min(1, u));
+      return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+    };
+
+    const startPlayForEvent = (ev: MatchEvent) => {
+      // For 'defense', ev.team is the defending team, so the OTHER side is attacking into their box!
+      const isDefense = ev.type === 'defense';
+      const isScore = ev.type === 'score';
+      const attHome =
+        ev.team === 'neutral'
+          ? attackingHome
+          : isDefense
+            ? ev.team === 'away'
+            : ev.team === 'home';
+      attackingHome = attHome;
+
+      const attPool = getTeamOutfield(attHome);
+      const defPool = getTeamOutfield(!attHome);
+      const sortedAtt = [...attPool].sort((a, b) =>
+        attHome ? b.d.baseX - a.d.baseX : a.d.baseX - b.d.baseX
+      );
+      const shooterObj = sortedAtt[0] ?? attPool[0];
+      const passerObj = sortedAtt[Math.min(2, sortedAtt.length - 1)] ?? attPool[0];
+      const defObj = hasGk
+        ? { d: dots[getTeamGkIdx(!attHome)], idx: getTeamGkIdx(!attHome) }
+        : defPool[0] ?? { d: dots[0], idx: 0 };
+
+      const dir = attHome ? 1 : -1;
+      const goalX = attHome ? W - pad - 6 : pad + 6;
+      const goalOffset = ((ev.id.charCodeAt(ev.id.length - 1) % 3) - 1) * 26;
+      const goalY = H / 2 + goalOffset;
+      const shotOriginX = hasNetCenter
+        ? attHome
+          ? W / 2 - fw * 0.14
+          : W / 2 + fw * 0.14
+        : attHome
+          ? W - pad - fw * 0.2
+          : pad + fw * 0.2;
+      const shotOriginY = H / 2 + goalOffset * 1.4;
+      const clearX = attHome ? W - pad - fw * 0.38 : pad + fw * 0.38;
+      const clearY = H / 2 - goalOffset * 1.6;
+
+      if (isScore || isDefense) {
+        activePlay = {
+          id: ev.id,
+          kind: isScore ? 'score' : 'defense',
+          attackHome: attHome,
+          startSim: simTime,
+          passerIdx: passerObj.idx,
+          shooterIdx: shooterObj.idx,
+          defenderIdx: defObj.idx,
+          goalX,
+          goalY,
+          shotOriginX,
+          shotOriginY,
+          passOriginX: ball.x,
+          passOriginY: ball.y,
+          clearX,
+          clearY,
+          callout: isScore
+            ? sportId === 'basketball'
+              ? 'BUCKET!'
+              : sportId === 'volleyball'
+                ? 'SPIKE POINT!'
+                : 'GOAL!'
+            : hasGk
+              ? 'BIG SAVE!'
+              : 'BLOCKED!',
+          calloutColor: isScore ? '#FACC15' : '#38BDF8',
+        };
+        carrierIdx = passerObj.idx;
+      } else {
+        activePlay = null;
+        // Start clean same-team passing move
+        const nextReceiver = attPool[Math.floor((simTime * 13) % Math.max(1, attPool.length))];
+        if (nextReceiver) {
+          buildFromX = ball.x;
+          buildFromY = ball.y;
+          buildPassStart = simTime;
+          buildPassDur = 0.72;
+          carrierIdx = nextReceiver.idx;
+          nextBuildPassAt = simTime + 1.35;
+        }
+      }
+      // Subtle push of carrier forward
+      if (dir && activePlay) {
+        ball.trail = [];
+      }
+    };
 
     const renderFrame = (nowTs: number) => {
       rafId = requestAnimationFrame(renderFrame);
-      const dtMs = Math.min(50, Math.max(1, nowTs - prevTs));
+      const dt = Math.min(0.05, Math.max(0.001, (nowTs - prevTs) / 1000));
       prevTs = nowTs;
       const st = stateRef.current;
-      if (st.isPlaying) {
-        simTimeMs += dtMs;
+
+      // Keep starter labels/condition fresh without tearing down the canvas loop
+      for (let i = 0; i < perSide; i++) {
+        const ath = startersRef.current[i];
+        if (!ath) continue;
+        const dotIdx = userIsHome ? i : perSide + i;
+        if (dots[dotIdx]) {
+          dots[dotIdx].jersey = ath.jerseyNumber ?? i + 1;
+          dots[dotIdx].name = ath.name.split(' ').slice(-1)[0];
+          dots[dotIdx].condition = ath.condition ?? 90;
+        }
       }
-      const t = simTimeMs / 1000;
+
       const ev = st.latestEvent;
-      const pulseAge = (nowTs - st.eventPulseAt) / 1000;
+      if (ev && ev.id !== lastEventIdSeen) {
+        lastEventIdSeen = ev.id;
+        startPlayForEvent(ev);
+      }
 
-      drawSportSurface(ctx, sportId, W, H, homeColor);
-
-      const attackingHome = ev?.team === 'home' ? true : ev?.team === 'away' ? false : Math.sin(t * 0.35) > 0;
-      const isGoalPulse = st.isPlaying && ev?.type === 'score' && pulseAge < 2.2;
-      const tacticShift = st.userTactic === 'attacking' ? 44 : st.userTactic === 'defensive' ? -38 : 0;
-
-      // Choose ball target & advance ball ONLY while playing
       if (st.isPlaying) {
-        if (isGoalPulse) {
-          ball.tx = ev.team === 'home' ? W - pad - 8 : pad + 8;
-          ball.ty = H / 2 + Math.sin(t * 14) * 14;
-        } else {
-          if (simTimeMs - lastPassSwitchSimMs > 1300) {
-            lastPassSwitchSimMs = simTimeMs;
-            const teamIndices = dots
-              .map((d, idx) => ({ d, idx }))
-              .filter((o) => o.d.isHome === attackingHome && o.idx % perSide !== 0);
-            if (teamIndices.length > 0) {
-              carrierIdx = teamIndices[Math.floor(Math.abs(Math.sin(t * 3.7) * 99)) % teamIndices.length].idx;
-            }
-          }
-          const carrier = dots[carrierIdx];
-          if (carrier) {
-            ball.tx = carrier.x + (carrier.isHome ? 12 : -12);
-            ball.ty = carrier.y;
-          }
-        }
-
-        ball.x += (ball.tx - ball.x) * 0.14;
-        ball.y += (ball.ty - ball.y) * 0.14;
-        ball.trail.push({ x: ball.x, y: ball.y });
-        if (ball.trail.length > 18) ball.trail.shift();
+        simTime += dt;
       }
 
-      // Draw glowing passing / shot trail
-      if (ball.trail.length > 2) {
-        for (let i = 1; i < ball.trail.length; i++) {
-          const alpha = (i / ball.trail.length) * (isGoalPulse ? 0.85 : 0.45);
-          ctx.strokeStyle = isGoalPulse
-            ? `rgba(251, 191, 36, ${alpha})`
-            : `rgba(56, 189, 248, ${alpha})`;
-          ctx.lineWidth = (i / ball.trail.length) * (isGoalPulse ? 6 : 3.5);
-          ctx.beginPath();
-          ctx.moveTo(ball.trail[i - 1].x, ball.trail[i - 1].y);
-          ctx.lineTo(ball.trail[i].x, ball.trail[i].y);
-          ctx.stroke();
-        }
-      }
+      // 1. Blit cached static pitch surface (ultra-fast!)
+      ctx.drawImage(pitchCache, 0, 0);
 
-      // Move and draw athletes as sleek FM broadcast tactical discs
+      const tacticShift = st.userTactic === 'attacking' ? 48 : st.userTactic === 'defensive' ? -42 : 0;
+      const play = activePlay;
+      const elapsed = play ? simTime - play.startSim : 0;
+      const isShotPhase = Boolean(play && elapsed >= 1.55 && elapsed <= 2.45);
+      const isImpactPhase = Boolean(play && elapsed > 2.35 && elapsed <= 3.9);
+
+      // 2. Choreograph players smoothly with dt-independent exponential damping
+      const moveAlpha = 1 - Math.exp(-3.8 * dt);
+      const sprintAlpha = 1 - Math.exp(-6.2 * dt);
+
       dots.forEach((d, idx) => {
         const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
-        const isGk = idx % perSide === 0 && sportId !== 'basketball' && sportId !== 'volleyball' && sportId !== 'tennis';
+        const isGk = hasGk && idx % perSide === 0;
         const dir = d.isHome ? 1 : -1;
-        const ballBias = isGk ? 0.08 : 0.28;
         const tac = isUserSide ? tacticShift * dir : 0;
-        const attPush = d.isHome === attackingHome ? 38 * dir : -22 * dir;
+        const attPush = d.isHome === attackingHome ? 52 * dir : -28 * dir;
 
-        const targetX = Math.max(
-          pad + 16,
-          Math.min(
-            W - pad - 16,
-            d.baseX + tac + (isGk ? 0 : attPush) + (ball.x - W / 2) * ballBias + Math.sin(t * 1.4 + d.phase) * 14
-          )
-        );
-        const targetY = Math.max(
-          pad + 16,
-          Math.min(H - pad - 16, d.baseY + (ball.y - H / 2) * (isGk ? 0.18 : 0.25) + Math.cos(t * 1.2 + d.phase) * 12)
-        );
+        let targetX =
+          d.baseX +
+          tac +
+          (isGk ? 0 : attPush) +
+          (ball.x - W / 2) * (isGk ? 0.06 : 0.3) +
+          Math.sin(simTime * 1.1 + d.phase) * (isGk ? 4 : 11);
+        let targetY =
+          d.baseY +
+          (ball.y - H / 2) * (isGk ? 0.22 : 0.26) +
+          Math.cos(simTime * 0.95 + d.phase) * (isGk ? 8 : 10);
+
+        // Role-specific choreography during Score / Save chances so the user clearly sees the play unfold!
+        let useSprint = false;
+        if (play) {
+          if (idx === play.shooterIdx) {
+            useSprint = true;
+            if (elapsed < 1.6) {
+              targetX = play.shotOriginX;
+              targetY = play.shotOriginY;
+            } else if (play.kind === 'score' && elapsed > 2.4) {
+              // Celebrate near the corner of the box
+              targetX = play.shotOriginX + (play.attackHome ? 28 : -28);
+              targetY = play.shotOriginY + (play.shotOriginY > H / 2 ? 26 : -26);
+            } else {
+              targetX = play.shotOriginX + (play.attackHome ? 12 : -12);
+              targetY = play.shotOriginY;
+            }
+          } else if (idx === play.defenderIdx) {
+            useSprint = true;
+            if (isGk) {
+              // GK shifts across goalmouth and dives toward the shot!
+              targetX = play.attackHome ? W - pad - 18 : pad + 18;
+              targetY = elapsed >= 1.55 ? play.goalY : H / 2 + (play.shotOriginY - H / 2) * 0.35;
+            } else {
+              targetX = play.shotOriginX + (play.attackHome ? 22 : -22);
+              targetY = play.shotOriginY;
+            }
+          } else if (idx === play.passerIdx && elapsed < 1.0) {
+            targetX = (d.baseX + play.shotOriginX) * 0.52;
+            targetY = (d.baseY + play.shotOriginY) * 0.52;
+          }
+        }
+
+        if (hasNetCenter) {
+          targetX = d.isHome
+            ? Math.max(pad + 18, Math.min(W / 2 - 22, targetX))
+            : Math.max(W / 2 + 22, Math.min(W - pad - 18, targetX));
+        } else {
+          targetX = Math.max(pad + 16, Math.min(W - pad - 16, targetX));
+        }
+        targetY = Math.max(pad + 16, Math.min(H - pad - 16, targetY));
 
         if (st.isPlaying) {
           const prevX = d.x;
           const prevY = d.y;
-          d.x += (targetX - d.x) * 0.065;
-          d.y += (targetY - d.y) * 0.065;
+          const k = useSprint ? sprintAlpha : moveAlpha;
+          d.x += (targetX - d.x) * k;
+          d.y += (targetY - d.y) * k;
           d.vx = d.x - prevX;
           d.vy = d.y - prevY;
         }
+      });
 
-        const isCarrier = idx === carrierIdx && !isGoalPulse;
+      // 3. Choreograph ball flight with smooth Bezier/parabolic loft
+      if (st.isPlaying) {
+        if (play) {
+          const shooter = dots[play.shooterIdx];
+          const passer = dots[play.passerIdx];
+          if (elapsed < 0.95) {
+            // Phase 1: Crisp through-pass from passer to striker
+            const u = easeInOut(elapsed / 0.95);
+            const sx = passer ? passer.x : play.passOriginX;
+            const sy = passer ? passer.y : play.passOriginY;
+            const tx = shooter ? shooter.x : play.shotOriginX;
+            const ty = shooter ? shooter.y : play.shotOriginY;
+            ball.x = sx + (tx - sx) * u;
+            ball.y = sy + (ty - sy) * u;
+            ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 22 : 10);
+            carrierIdx = u > 0.72 ? play.shooterIdx : play.passerIdx;
+          } else if (elapsed < 1.6) {
+            // Phase 2: Striker controls & drives into shooting zone
+            const tx = (shooter?.x ?? play.shotOriginX) + (play.attackHome ? 11 : -11);
+            const ty = shooter?.y ?? play.shotOriginY;
+            const bAlpha = 1 - Math.exp(-12 * dt);
+            ball.x += (tx - ball.x) * bAlpha;
+            ball.y += (ty - ball.y) * bAlpha;
+            ball.z = Math.abs(Math.sin(elapsed * 8)) * (sportId === 'basketball' ? 8 : 2);
+            carrierIdx = play.shooterIdx;
+          } else if (elapsed < 2.38) {
+            // Phase 3: THE SHOT! Smooth, unmissable flight toward the corner of the goal/hoop!
+            const u = easeOutCubic((elapsed - 1.6) / 0.78);
+            const fromX = play.shotOriginX;
+            const fromY = play.shotOriginY;
+            const endX =
+              play.kind === 'defense'
+                ? play.attackHome
+                  ? W - pad - 24
+                  : pad + 24
+                : play.goalX;
+            const endY = play.goalY;
+            ball.x = fromX + (endX - fromX) * u;
+            ball.y = fromY + (endY - fromY) * u;
+            ball.z = Math.sin(u * Math.PI) * (sportId === 'basketball' || hasNetCenter ? 26 : 16);
+          } else if (play.kind === 'score') {
+            // Ball settles cleanly inside the net!
+            const settle = 1 - Math.exp(-7 * dt);
+            ball.x += (play.goalX - ball.x) * settle;
+            ball.y += (play.goalY - ball.y) * settle;
+            ball.z *= 0.85;
+          } else {
+            // Defense: GK parry / defender clearance rebound away from goal!
+            const u = easeOutCubic(Math.min(1, (elapsed - 2.38) / 0.95));
+            const startX = play.attackHome ? W - pad - 24 : pad + 24;
+            ball.x = startX + (play.clearX - startX) * u;
+            ball.y = play.goalY + (play.clearY - play.goalY) * u;
+            ball.z = Math.sin(u * Math.PI) * 14;
+            carrierIdx = play.defenderIdx;
+          }
+        } else {
+          // Clean same-team passing progression between events
+          if (simTime >= nextBuildPassAt) {
+            const teamPool = getTeamOutfield(attackingHome);
+            const others = teamPool.filter((o) => o.idx !== carrierIdx);
+            const chosen =
+              others[Math.floor(Math.abs(Math.sin(simTime * 5.3) * 997)) % Math.max(1, others.length)] ??
+              teamPool[0];
+            if (chosen) {
+              buildFromX = ball.x;
+              buildFromY = ball.y;
+              buildPassStart = simTime;
+              buildPassDur = 0.68;
+              carrierIdx = chosen.idx;
+              nextBuildPassAt = simTime + 1.45;
+            }
+          }
+          const receiver = dots[carrierIdx];
+          if (receiver) {
+            const u = Math.min(1, (simTime - buildPassStart) / buildPassDur);
+            if (u < 1) {
+              const e = easeInOut(u);
+              ball.x = buildFromX + (receiver.x - buildFromX) * e;
+              ball.y = buildFromY + (receiver.y - buildFromY) * e;
+              ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 20 : 8);
+            } else {
+              const follow = 1 - Math.exp(-10 * dt);
+              ball.x += (receiver.x + (receiver.isHome ? 10 : -10) - ball.x) * follow;
+              ball.y += (receiver.y - ball.y) * follow;
+              ball.z *= 0.82;
+            }
+          }
+        }
+
+        ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+        if (ball.trail.length > 22) ball.trail.shift();
+      }
+
+      // 4. Draw subtle targeting lane during shot windup/flight so chances are 100% readable
+      if (play && elapsed >= 1.15 && elapsed <= 2.45) {
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle =
+          play.kind === 'score' ? 'rgba(250, 204, 21, 0.55)' : 'rgba(56, 189, 248, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(play.shotOriginX, play.shotOriginY);
+        ctx.lineTo(play.goalX, play.goalY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 5. Draw glowing curved ball trail
+      if (ball.trail.length > 2) {
+        for (let i = 1; i < ball.trail.length; i++) {
+          const frac = i / ball.trail.length;
+          const alpha = frac * (isShotPhase || isImpactPhase ? 0.9 : 0.45);
+          ctx.strokeStyle =
+            play?.kind === 'score' && elapsed > 1.5
+              ? `rgba(251, 191, 36, ${alpha})`
+              : play?.kind === 'defense' && elapsed > 1.5
+                ? `rgba(56, 189, 248, ${alpha})`
+                : `rgba(125, 211, 252, ${alpha})`;
+          ctx.lineWidth = frac * (isShotPhase ? 6.5 : 3.5);
+          ctx.beginPath();
+          ctx.moveTo(ball.trail[i - 1].x, ball.trail[i - 1].y - ball.trail[i - 1].z);
+          ctx.lineTo(ball.trail[i].x, ball.trail[i].y - ball.trail[i].z);
+          ctx.stroke();
+        }
+      }
+
+      // 6. Draw sleek FM broadcast tactical athlete discs
+      dots.forEach((d, idx) => {
+        const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
+        const isCarrier = idx === carrierIdx && !isShotPhase;
         const col = d.isHome ? homeColor : awayColor;
 
-        // Soft broadcast shadow
         ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
         ctx.beginPath();
         ctx.ellipse(d.x, d.y + 8, 12, 6, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Possession pulse ring
         if (isCarrier) {
           ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(d.x, d.y, 17 + Math.sin(t * 9) * 2.5, 0, Math.PI * 2);
+          ctx.arc(d.x, d.y, 17 + Math.sin(simTime * 7) * 2.2, 0, Math.PI * 2);
           ctx.stroke();
         }
 
-        // Direction chevron
         const speed = Math.hypot(d.vx, d.vy);
-        if (speed > 0.15) {
+        if (speed > 0.12) {
           const ang = Math.atan2(d.vy, d.vx);
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
@@ -462,14 +753,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           ctx.fill();
         }
 
-        // Outer condition ring
         ctx.strokeStyle = d.condition > 75 ? '#34D399' : d.condition > 55 ? '#FBBF24' : '#FB7185';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(d.x, d.y, 13, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * d.condition) / 100);
         ctx.stroke();
 
-        // Main broadcast jersey disc
         const discGrad = ctx.createRadialGradient(d.x - 3, d.y - 4, 2, d.x, d.y, 12);
         discGrad.addColorStop(0, '#FFFFFF');
         discGrad.addColorStop(0.28, col);
@@ -479,14 +768,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ctx.arc(d.x, d.y, 11.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Crisp jersey number
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(d.jersey), d.x, d.y + 0.5);
 
-        // Nameplate for active carrier or user starters
         if (isCarrier || (isUserSide && perSide <= 7)) {
           ctx.font = '600 9px system-ui, sans-serif';
           const tw = ctx.measureText(d.name).width + 8;
@@ -497,10 +784,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         }
       });
 
-      // Draw crisp glowing ball / puck
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      // 7. Draw lofted ball with separated ground shadow so aerial passes/shots pop!
+      const ballDrawY = ball.y - ball.z;
+      const ballScale = 1 + ball.z * 0.022;
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
-      ctx.arc(ball.x + 2, ball.y + 4, 6, 0, Math.PI * 2);
+      ctx.ellipse(ball.x + 2, ball.y + 4, Math.max(4, 6.5 - ball.z * 0.08), 3.6, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle =
@@ -511,27 +800,52 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             : sportId === 'ice_hockey'
               ? '#0F172A'
               : '#FFFFFF';
-      ctx.strokeStyle = isGoalPulse ? '#FACC15' : '#020617';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isShotPhase || isImpactPhase ? '#FACC15' : '#020617';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(ball.x, ball.y, 6, 0, Math.PI * 2);
+      ctx.arc(ball.x, ballDrawY, 6.2 * ballScale, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Goal shockwave ripple
-      if (isGoalPulse) {
-        const ringR = 14 + pulseAge * 45;
-        ctx.strokeStyle = `rgba(251, 191, 36, ${Math.max(0, 1 - pulseAge / 2.2)})`;
-        ctx.lineWidth = 3;
+      // 8. Impact Shockwave & On-Pitch Broadcast Callout ("GOAL!" / "BIG SAVE!" / "SHOT!")
+      if (play && isImpactPhase) {
+        const impactAge = elapsed - 2.35;
+        const ringR = 14 + impactAge * 42;
+        const fade = Math.max(0, 1 - impactAge / 1.55);
+        ctx.strokeStyle =
+          play.kind === 'score'
+            ? `rgba(251, 191, 36, ${fade})`
+            : `rgba(56, 189, 248, ${fade})`;
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.arc(ball.x, ball.y, ringR, 0, Math.PI * 2);
+        ctx.arc(play.goalX, play.goalY, ringR, 0, Math.PI * 2);
         ctx.stroke();
+
+        // Crisp floating callout pill near the action
+        const pillX = Math.max(110, Math.min(W - 110, play.goalX + (play.attackHome ? -72 : 72)));
+        const pillY = Math.max(46, Math.min(H - 46, play.goalY - 28));
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, fade * 1.4);
+        ctx.font = '800 13px system-ui, sans-serif';
+        const labelW = ctx.measureText(play.callout).width + 20;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+        ctx.strokeStyle = play.calloutColor;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(pillX - labelW / 2, pillY - 13, labelW, 26, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = play.calloutColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(play.callout, pillX, pillY);
+        ctx.restore();
       }
     };
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [sportId, homeColor, awayColor, homeTeamName, awayTeamName, userIsHome, userFormation, userStarters]);
+  }, [sportId, homeColor, awayColor, homeTeamName, awayTeamName, userIsHome, userFormation]);
 
   const showHighlightCard = latestEvent?.type === 'score' && !isFinished;
 

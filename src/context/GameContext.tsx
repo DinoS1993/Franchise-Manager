@@ -240,24 +240,59 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const pendingSaveRef = useRef<{ uid: string; state: FranchiseState } | null>(null);
+
+  const flushPendingSave = useCallback(async () => {
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setSaving(true);
+    try {
+      await adapterRef.current.saveFranchise(pending.uid, pending.state);
+    } catch {
+      pushToast('Could not sync franchise save.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }, [pushToast]);
+
   const persistState = useCallback(
     (next: FranchiseState) => {
       const uid = user?.uid;
       if (!uid) return;
+      pendingSaveRef.current = { uid, state: next };
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = window.setTimeout(async () => {
-        setSaving(true);
-        try {
-          await adapterRef.current.saveFranchise(uid, next);
-        } catch {
-          pushToast('Could not sync franchise save.', 'error');
-        } finally {
-          setSaving(false);
-        }
-      }, 350);
+      // Local mode saves immediately (300ms); Firebase batches rapid taps into 1 write per 4.5s
+      // (and flushes immediately on tab hide/close so zero progress is ever lost!)
+      const debounceMs = adapterRef.current.mode === 'firebase' ? 4500 : 300;
+      saveTimerRef.current = window.setTimeout(() => {
+        void flushPendingSave();
+      }, debounceMs);
     },
-    [user?.uid, pushToast]
+    [user?.uid, flushPendingSave]
   );
+
+  // Flush any queued cloud save immediately when switching apps/tabs or closing browser
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingSave();
+      }
+    };
+    const onPageHide = () => {
+      void flushPendingSave();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [flushPendingSave]);
 
   const commitFranchise = useCallback(
     (next: FranchiseState) => {
@@ -295,8 +330,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const refreshed = refreshTransferMarketIfDue(auctioned, ts);
           setFranchise(refreshed);
         }
-        const clubs = await adapterRef.current.fetchOnlineClubs(authUser.uid);
-        if (active) setOnlineClubs(clubs);
+        // Only load online clubs eagerly in local mode; Firebase fetches lazily when PvP tab opens (saves 20 reads/open!)
+        if (adapterRef.current.mode === 'local') {
+          const clubs = await adapterRef.current.fetchOnlineClubs(authUser.uid);
+          if (active) setOnlineClubs(clubs);
+        }
       } catch {
         pushToast('Started in local offline mode.', 'info');
       } finally {

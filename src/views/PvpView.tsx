@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Globe2, RefreshCw, Shield, Swords, Trophy, UserCheck } from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
@@ -18,6 +18,10 @@ export const PvpView: React.FC = () => {
   } = useGame();
 
   const [sportId, setSportId] = useState<SportId>(franchise?.activeSportId ?? 'football');
+
+  useEffect(() => {
+    void refreshOnlineClubs();
+  }, [refreshOnlineClubs]);
 
   const leaderboard = useMemo(() => {
     if (!franchise) return [];
