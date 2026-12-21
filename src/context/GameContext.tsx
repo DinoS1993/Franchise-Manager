@@ -57,6 +57,7 @@ import { startNextSeason } from '../engine/league';
 import { simulateMatch } from '../engine/matchSimulator';
 import {
   applyPvpMatchResult,
+  claimPvpRankReward,
   SEED_ONLINE_CLUBS,
   snapshotToLeagueTeam,
 } from '../engine/pvp';
@@ -198,6 +199,8 @@ export interface GameContextValue {
   playScrimmage: (sportId: SportId) => void;
   playMatchday: () => void;
   challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
+  challengeClubByCode: (codeOrQuery: string, sportId: SportId) => Promise<boolean>;
+  claimPvpRank: (rankId: string) => void;
   refreshOnlineClubs: () => Promise<void>;
   advanceSeason: (sportId: SportId) => void;
   triggerRewardedAd: (
@@ -389,11 +392,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const createClub = useCallback(
     (input: CreateClubInput) => {
-      const fresh = createNewFranchise(input, Date.now());
+      const fresh = createNewFranchise(input, Date.now(), undefined, onlineClubs);
       commitFranchise(fresh);
       pushToast(`${fresh.club.name} founded! Welcome to Franchise HQ.`, 'success');
     },
-    [commitFranchise, pushToast]
+    [commitFranchise, pushToast, onlineClubs]
   );
 
   const resetClub = useCallback(async () => {
@@ -1064,16 +1067,67 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     openMatchReplay(preferred);
   }, [commitFranchise, pushToast, openMatchReplay]);
 
+  const challengeClubByCode = useCallback(
+    async (codeOrQuery: string, sportId: SportId): Promise<boolean> => {
+      const trimmed = codeOrQuery.trim();
+      if (!trimmed) {
+        pushToast('Enter a Friend Club Code or club name.', 'info');
+        return false;
+      }
+      const found = await adapterRef.current.lookupOnlineClub(trimmed, user?.uid ?? 'me');
+      if (!found) {
+        pushToast(`No club found matching "${trimmed}".`, 'error');
+        return false;
+      }
+      if (!found.sportRatings[sportId]) {
+        pushToast(
+          `${found.clubName} hasn't unlocked ${getSportConfig(sportId).shortName} yet.`,
+          'info'
+        );
+        return false;
+      }
+      setOnlineClubs((prev) =>
+        prev.some((c) => c.uid === found.uid) ? prev : [found, ...prev]
+      );
+      challengeOnlineClub(found, sportId);
+      return true;
+    },
+    [user?.uid, challengeOnlineClub, pushToast]
+  );
+
+  const claimPvpRank = useCallback(
+    (rankId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = claimPvpRankReward(current, rankId, Date.now());
+      if (!res.ok || !res.tier) {
+        pushToast(res.reason ?? 'Rank reward unavailable.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `${res.tier.name} milestone claimed! +${formatCurrency(res.tier.rewardCash, true)} · +${res.tier.rewardTokens} Tokens · +${res.tier.rewardPrestige} Prestige`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
   const advanceSeason = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
       if (!current) return;
-      const res = startNextSeason(current, sportId, Date.now());
+      const res = startNextSeason(current, sportId, Date.now(), undefined, onlineClubs);
       if (!res.ok) return pushToast(res.reason ?? 'Season not ready.', 'error');
       commitFranchise(res.state);
-      pushToast(`${getSportConfig(sportId).shortName} Season ${res.state.sports[sportId]?.season ?? 2} is live!`, 'success');
+      const liveCount =
+        res.state.sports[sportId]?.teams.filter((t) => t.isOnlineGhost).length ?? 0;
+      pushToast(
+        `${getSportConfig(sportId).shortName} Season ${res.state.sports[sportId]?.season ?? 2} is live!${liveCount > 0 ? ` (${liveCount} Live Clubs joined)` : ''}`,
+        'success'
+      );
     },
-    [commitFranchise, pushToast]
+    [commitFranchise, pushToast, onlineClubs]
   );
 
   const triggerRewardedAd = useCallback(
@@ -1191,6 +1245,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       playScrimmage,
       playMatchday,
       challengeOnlineClub,
+      challengeClubByCode,
+      claimPvpRank,
       refreshOnlineClubs,
       advanceSeason,
       triggerRewardedAd,
@@ -1210,7 +1266,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
-      playMatchday, challengeOnlineClub, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
+      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
   );

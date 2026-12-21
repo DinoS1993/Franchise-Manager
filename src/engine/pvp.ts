@@ -240,6 +240,7 @@ export function applyPvpMatchResult(
       wins: state.pvp.wins + (outcome === 'win' ? 1 : 0),
       draws: state.pvp.draws + (outcome === 'draw' ? 1 : 0),
       losses: state.pvp.losses + (outcome === 'loss' ? 1 : 0),
+      claimedRankIds: state.pvp.claimedRankIds ?? [],
       history: [logEntry, ...state.pvp.history].slice(0, 15),
     },
     totalMatchesPlayed: state.totalMatchesPlayed + 1,
@@ -247,4 +248,144 @@ export function applyPvpMatchResult(
   };
 
   return recordQuestProgress(recordQuestProgress(updated, 'pvp', 1), 'match', 1);
+}
+
+export interface PvpRankTier {
+  id: string;
+  name: string;
+  minElo: number;
+  accentClass: string;
+  rewardCash: number;
+  rewardTokens: number;
+  rewardPrestige: number;
+}
+
+export const PVP_RANK_TIERS: PvpRankTier[] = [
+  {
+    id: 'bronze',
+    name: 'Bronze League',
+    minElo: 0,
+    accentClass: 'text-orange-300 bg-orange-500/15 border-orange-500/35',
+    rewardCash: 0,
+    rewardTokens: 0,
+    rewardPrestige: 0,
+  },
+  {
+    id: 'silver',
+    name: 'Silver League',
+    minElo: 1050,
+    accentClass: 'text-slate-200 bg-slate-400/20 border-slate-400/40',
+    rewardCash: 120_000,
+    rewardTokens: 15,
+    rewardPrestige: 25,
+  },
+  {
+    id: 'gold',
+    name: 'Gold League',
+    minElo: 1150,
+    accentClass: 'text-amber-300 bg-amber-500/20 border-amber-400/45',
+    rewardCash: 250_000,
+    rewardTokens: 25,
+    rewardPrestige: 45,
+  },
+  {
+    id: 'platinum',
+    name: 'Platinum League',
+    minElo: 1275,
+    accentClass: 'text-cyan-300 bg-cyan-500/20 border-cyan-400/45',
+    rewardCash: 420_000,
+    rewardTokens: 40,
+    rewardPrestige: 75,
+  },
+  {
+    id: 'elite',
+    name: 'Elite Division',
+    minElo: 1425,
+    accentClass: 'text-emerald-300 bg-emerald-500/20 border-emerald-400/45',
+    rewardCash: 650_000,
+    rewardTokens: 60,
+    rewardPrestige: 120,
+  },
+  {
+    id: 'champions',
+    name: 'Champions Division',
+    minElo: 1600,
+    accentClass: 'text-yellow-200 bg-yellow-400/25 border-yellow-300/60',
+    rewardCash: 1_000_000,
+    rewardTokens: 100,
+    rewardPrestige: 200,
+  },
+];
+
+export function getPvpRankProgress(elo: number): {
+  current: PvpRankTier;
+  next: PvpRankTier | null;
+  progressPct: number;
+} {
+  let current = PVP_RANK_TIERS[0];
+  let next: PvpRankTier | null = null;
+  for (let i = 0; i < PVP_RANK_TIERS.length; i++) {
+    if (elo >= PVP_RANK_TIERS[i].minElo) {
+      current = PVP_RANK_TIERS[i];
+      next = PVP_RANK_TIERS[i + 1] ?? null;
+    }
+  }
+  const progressPct = next
+    ? Math.max(
+        0,
+        Math.min(100, Math.round(((elo - current.minElo) / Math.max(1, next.minElo - current.minElo)) * 100))
+      )
+    : 100;
+  return { current, next, progressPct };
+}
+
+export function claimPvpRankReward(
+  state: FranchiseState,
+  rankId: string,
+  now: number
+): { ok: boolean; reason?: string; state: FranchiseState; tier?: PvpRankTier } {
+  const tier = PVP_RANK_TIERS.find((t) => t.id === rankId);
+  if (!tier || tier.minElo === 0) {
+    return { ok: false, reason: 'No milestone reward for this rank.', state };
+  }
+  if (state.pvp.elo < tier.minElo) {
+    return { ok: false, reason: `Reach ${tier.minElo} ELO to unlock ${tier.name} reward.`, state };
+  }
+  const claimed = state.pvp.claimedRankIds ?? [];
+  if (claimed.includes(rankId)) {
+    return { ok: false, reason: 'Rank reward already claimed.', state };
+  }
+
+  const nextPrestige = state.prestige + tier.rewardPrestige;
+  return {
+    ok: true,
+    tier,
+    state: {
+      ...state,
+      treasury: state.treasury + tier.rewardCash,
+      tokens: state.tokens + tier.rewardTokens,
+      prestige: nextPrestige,
+      sponsor: syncSponsorWithPrestige(state.sponsor, nextPrestige),
+      pvp: {
+        ...state.pvp,
+        claimedRankIds: [...claimed, rankId],
+      },
+      updatedAt: now,
+    },
+  };
+}
+
+export function findClubByCodeOrName(
+  clubs: PublicClubSnapshot[],
+  queryStr: string
+): PublicClubSnapshot | null {
+  const q = queryStr.trim().toLowerCase();
+  if (!q) return null;
+  return (
+    clubs.find((c) => c.uid.toLowerCase() === q) ??
+    clubs.find((c) => c.uid.toLowerCase().startsWith(q)) ??
+    clubs.find((c) => c.shortCode.toLowerCase() === q) ??
+    clubs.find((c) => c.clubName.toLowerCase().includes(q)) ??
+    null
+  );
 }

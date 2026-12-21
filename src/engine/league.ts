@@ -53,9 +53,22 @@ export function createLeagueTeams(
     primaryColor: club.primaryColor,
   };
 
-  // Pull up to 5 real online player ghost rosters from clubs_public if available
+  const tierBase = 58 + (divisionTier - 1) * 4;
+
+  // Pull up to 5 real online player ghost rosters from clubs_public matched near this division's OVR.
+  // Any remaining slots (up to 11 rivals) seamlessly backfill with balanced AI clubs so leagues never stall.
   const matchingGhosts: LeagueTeam[] = onlineGhosts
-    .filter((g) => !g.isBot && g.clubName !== club.name && g.sportRatings[sportId])
+    .filter((g) => {
+      if (g.isBot || g.clubName === club.name) return false;
+      const meta = g.sportRatings[sportId];
+      if (!meta) return false;
+      return Math.abs(meta.rating - tierBase) <= 12;
+    })
+    .sort(
+      (a, b) =>
+        Math.abs(a.sportRatings[sportId]!.rating - tierBase) -
+        Math.abs(b.sportRatings[sportId]!.rating - tierBase)
+    )
     .slice(0, 5)
     .map((g) => ({
       id: `ghost_${sportId}_${g.uid}`,
@@ -77,7 +90,6 @@ export function createLeagueTeams(
     'Olympia Metro',
   ];
   const allAiNames = [...config.aiTeamNames, ...extraRivals];
-  const tierBase = 58 + (divisionTier - 1) * 4;
   const ratingSpread = [-4, -3, -2, -1, -1, 0, 0, 1, 2, 3, 4];
   const neededAi = Math.max(0, 11 - matchingGhosts.length);
 
@@ -142,11 +154,12 @@ export function createSportDivision(
   sportId: SportId,
   club: ClubIdentity,
   divisionTier = 1,
-  rng: Rng = createRng()
+  rng: Rng = createRng(),
+  onlineGhosts: PublicClubSnapshot[] = []
 ): SportDivisionState {
   const { roster, starterIds } = generateStarterRoster(sportId, (divisionTier - 1) * 2, rng);
   const userRating = getLineupAverageRating(roster, starterIds);
-  const teams = createLeagueTeams(sportId, club, divisionTier, userRating, rng);
+  const teams = createLeagueTeams(sportId, club, divisionTier, userRating, rng, onlineGhosts);
   const fixtures = generateDoubleRoundRobinSchedule(teams, rng);
 
   return {
@@ -527,7 +540,8 @@ export function startNextSeason(
   state: FranchiseState,
   sportId: SportId,
   now: number,
-  rng: Rng = createRng()
+  rng: Rng = createRng(),
+  onlineGhosts: PublicClubSnapshot[] = []
 ): { ok: boolean; reason?: string; state: FranchiseState } {
   const division = state.sports[sportId];
   if (!division || !division.pendingSeasonSummary) {
@@ -548,7 +562,7 @@ export function startNextSeason(
         ? Math.max(1, division.divisionTier - 1)
         : division.divisionTier;
   const userRating = getLineupAverageRating(developedRoster, division.starterIds);
-  const nextTeams = createLeagueTeams(sportId, state.club, nextTier, userRating, rng);
+  const nextTeams = createLeagueTeams(sportId, state.club, nextTier, userRating, rng, onlineGhosts);
   const nextFixtures = generateDoubleRoundRobinSchedule(nextTeams, rng);
 
   const nextDivision: SportDivisionState = {

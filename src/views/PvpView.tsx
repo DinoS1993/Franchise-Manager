@@ -1,13 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Globe2, RefreshCw, Shield, Swords, Trophy, UserCheck } from 'lucide-react';
+import {
+  Award,
+  Check,
+  Copy,
+  Crown,
+  Gift,
+  Globe2,
+  RefreshCw,
+  Search,
+  Shield,
+  Swords,
+  Trophy,
+  UserCheck,
+} from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { predictMatchProbability } from '../engine/matchSimulator';
-import { buildPublicClubSnapshot, snapshotToLeagueTeam } from '../engine/pvp';
+import {
+  buildPublicClubSnapshot,
+  getPvpRankProgress,
+  PVP_RANK_TIERS,
+  snapshotToLeagueTeam,
+} from '../engine/pvp';
 import type { SportId } from '../types/game';
 import { ClubShield } from '../components/shared/ClubShield';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
+import { formatCurrency } from '../utils/format';
 
 export const PvpView: React.FC = () => {
   const {
@@ -17,9 +36,14 @@ export const PvpView: React.FC = () => {
     loadingOnlineClubs,
     refreshOnlineClubs,
     challengeOnlineClub,
+    challengeClubByCode,
+    claimPvpRank,
   } = useGame();
 
   const [sportId, setSportId] = useState<SportId>(franchise?.activeSportId ?? 'football');
+  const [friendQuery, setFriendQuery] = useState('');
+  const [searchingFriend, setSearchingFriend] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     void refreshOnlineClubs();
@@ -37,6 +61,26 @@ export const PvpView: React.FC = () => {
   const division = franchise.sports[sportId];
   const userTeam = division?.teams.find((t) => t.isUser);
   const opponentsForSport = onlineClubs.filter((c) => Boolean(c.sportRatings[sportId]));
+  const rankProgress = getPvpRankProgress(franchise.pvp.elo);
+  const claimedRanks = franchise.pvp.claimedRankIds ?? [];
+  const myClubCode = user?.uid ?? 'local-demo-manager';
+
+  const handleCopyCode = () => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(myClubCode);
+    }
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  const handleChallengeCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!friendQuery.trim() || searchingFriend) return;
+    setSearchingFriend(true);
+    const ok = await challengeClubByCode(friendQuery, sportId);
+    setSearchingFriend(false);
+    if (ok) setFriendQuery('');
+  };
 
   return (
     <div className="space-y-4">
@@ -46,7 +90,7 @@ export const PvpView: React.FC = () => {
             Async Online Multiplayer · Firebase Spark clubs_public
           </p>
           <h2 className="font-display text-2xl font-extrabold uppercase text-white">
-            Global PvP Arena & Leaderboard
+            Global PvP Arena &amp; Leaderboard
           </h2>
         </div>
 
@@ -70,6 +114,109 @@ export const PvpView: React.FC = () => {
             <span>Sync Clubs</span>
           </button>
         </div>
+      </div>
+
+      {/* PvP Ranked Division Progress & Direct Friend Challenge */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.35fr_1fr]">
+        <section className="surface-card space-y-2.5 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-extrabold uppercase ${rankProgress.current.accentClass}`}
+              >
+                <Crown className="h-3.5 w-3.5" />
+                {rankProgress.current.name}
+              </span>
+              <span className="text-xs text-slate-400">
+                {rankProgress.next
+                  ? `${rankProgress.next.minElo - franchise.pvp.elo} ELO to ${rankProgress.next.name}`
+                  : 'Maximum PvP Tier Reached!'}
+              </span>
+            </div>
+            <span className="font-mono-num text-xs font-bold text-sky-300">
+              {rankProgress.progressPct}%
+            </span>
+          </div>
+
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-amber-300 transition-all duration-300"
+              style={{ width: `${rankProgress.progressPct}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {PVP_RANK_TIERS.filter((t) => t.minElo > 0).map((tier) => {
+              const reached = franchise.pvp.elo >= tier.minElo;
+              const claimed = claimedRanks.includes(tier.id);
+              const claimable = reached && !claimed;
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  disabled={!claimable}
+                  onClick={() => claimPvpRank(tier.id)}
+                  title={`Reward: ${formatCurrency(tier.rewardCash, true)} + ${tier.rewardTokens} Tokens + ${tier.rewardPrestige} Prestige`}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                    claimable
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                      : claimed
+                        ? 'border-slate-800 bg-slate-900/70 text-slate-500'
+                        : 'border-slate-800/80 bg-slate-950/60 text-slate-400'
+                  }`}
+                >
+                  {claimed ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Gift className={`h-3 w-3 ${claimable ? 'text-emerald-300' : 'text-slate-500'}`} />
+                  )}
+                  <span>
+                    {tier.name.split(' ')[0]} ({tier.minElo})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="surface-card space-y-2.5 rounded-2xl p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              Direct Friend Challenge
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono-num text-[10px] font-bold text-slate-300 hover:border-sky-400 hover:text-white"
+              title="Copy your Club Code to share with friends"
+            >
+              {copiedCode ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              <span>{copiedCode ? 'Copied!' : `My Code: ${myClubCode.slice(0, 8)}`}</span>
+            </button>
+          </div>
+          <form onSubmit={(e) => void handleChallengeCode(e)} className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={friendQuery}
+                onChange={(e) => setFriendQuery(e.target.value)}
+                placeholder="Paste Friend Club Code or Name..."
+                className="w-full rounded-xl border border-slate-700 bg-slate-950/90 py-2 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searchingFriend || !friendQuery.trim()}
+              className="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+            >
+              {searchingFriend ? '...' : 'Challenge'}
+            </button>
+          </form>
+          <p className="text-[10px] text-slate-500">
+            Searches live online clubs &amp; global rivals for {activeConfig.shortName} (1 Energy).
+          </p>
+        </section>
       </div>
 
       <SportPills

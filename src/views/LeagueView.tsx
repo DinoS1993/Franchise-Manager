@@ -393,9 +393,26 @@ export const LeagueView: React.FC = () => {
           <section className="surface-card overflow-hidden rounded-2xl">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
               <div>
-                <h3 className="font-display text-lg font-bold uppercase text-white">
-                  {teamCount}-Club Standings
-                </h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-display text-lg font-bold uppercase text-white">
+                    {teamCount}-Club Standings
+                  </h3>
+                  {(() => {
+                    const liveRivals = division.teams.filter((t) => !t.isUser && t.isOnlineGhost).length;
+                    const aiRivals = Math.max(0, teamCount - 1 - liveRivals);
+                    return (
+                      <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 ring-1 ring-white/10">
+                        {liveRivals > 0 ? (
+                          <>
+                            <span className="text-emerald-300">{liveRivals} Live</span> · {aiRivals} AI
+                          </>
+                        ) : (
+                          <span>{aiRivals} AI Rivals · Auto-fills Live Players</span>
+                        )}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <p className="text-[10px] text-slate-400">
                   Tap any rival club for Scout Dossier, H2H record &amp; live Win %
                 </p>

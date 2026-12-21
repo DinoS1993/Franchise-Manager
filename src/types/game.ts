@@ -609,6 +609,7 @@ export interface PvpRecord {
   wins: number;
   draws: number;
   losses: number;
+  claimedRankIds?: string[];
   history: PvpMatchLog[];
 }
 

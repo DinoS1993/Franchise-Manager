@@ -17,7 +17,7 @@ import {
   query,
   setDoc,
 } from 'firebase/firestore';
-import { buildPublicClubSnapshot, SEED_ONLINE_CLUBS } from '../engine/pvp';
+import { buildPublicClubSnapshot, findClubByCodeOrName, SEED_ONLINE_CLUBS } from '../engine/pvp';
 import type { FranchiseState, PublicClubSnapshot } from '../types/game';
 import { getFirebaseBundle, isFirebaseConfigured } from './firebase';
 
@@ -37,6 +37,7 @@ export interface StorageAdapter {
   saveFranchise(uid: string, state: FranchiseState): Promise<void>;
   deleteFranchise(uid: string): Promise<void>;
   fetchOnlineClubs(excludeUid: string): Promise<PublicClubSnapshot[]>;
+  lookupOnlineClub(codeOrQuery: string, excludeUid: string): Promise<PublicClubSnapshot | null>;
   signInWithGoogle?: () => Promise<AuthUserInfo>;
 }
 
@@ -91,6 +92,10 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async fetchOnlineClubs(_excludeUid: string): Promise<PublicClubSnapshot[]> {
     return [...SEED_ONLINE_CLUBS];
+  }
+
+  async lookupOnlineClub(codeOrQuery: string, _excludeUid: string): Promise<PublicClubSnapshot | null> {
+    return findClubByCodeOrName(SEED_ONLINE_CLUBS, codeOrQuery);
   }
 }
 
@@ -225,6 +230,32 @@ export class FirestoreStorageAdapter implements StorageAdapter {
       return merged;
     } catch {
       return [...SEED_ONLINE_CLUBS];
+    }
+  }
+
+  async lookupOnlineClub(codeOrQuery: string, excludeUid: string): Promise<PublicClubSnapshot | null> {
+    const trimmed = codeOrQuery.trim();
+    if (!trimmed) return null;
+
+    // 1) Check already-cached clubs first (0 extra Firestore reads!)
+    const cachedList = this.cachedOnlineClubs?.clubs ?? SEED_ONLINE_CLUBS;
+    const localHit = findClubByCodeOrName(
+      cachedList.filter((c) => c.uid !== excludeUid),
+      trimmed
+    );
+    if (localHit) return localHit;
+
+    // 2) Direct Firestore single-doc read by exact Friend UID (1 Spark read)
+    const bundle = getFirebaseBundle();
+    if (!bundle || trimmed === excludeUid) return null;
+    try {
+      const snap = await getDoc(doc(bundle.db, 'clubs_public', trimmed));
+      if (!snap.exists()) return null;
+      const data = snap.data() as PublicClubSnapshot;
+      if (!data?.uid || data.uid === excludeUid) return null;
+      return { ...data, isBot: false };
+    } catch {
+      return null;
     }
   }
 

@@ -225,7 +225,8 @@ export function migrateFranchiseState(
 export function createNewFranchise(
   input: CreateClubInput,
   now: number = Date.now(),
-  rng: Rng = createRng()
+  rng: Rng = createRng(),
+  onlineGhosts: PublicClubSnapshot[] = []
 ): FranchiseState {
   const club: ClubIdentity = {
     name: input.name.trim() || 'Franchise United',
@@ -241,7 +242,7 @@ export function createNewFranchise(
   const sports: Partial<Record<SportId, SportDivisionState>> = {};
 
   for (const sportId of unlockedSports) {
-    sports[sportId] = enrichDivision(createSportDivision(sportId, club, 1, rng));
+    sports[sportId] = enrichDivision(createSportDivision(sportId, club, 1, rng, onlineGhosts));
   }
 
   const market = createInitialTransferMarket(unlockedSports, STARTING_PRESTIGE, now, rng);
@@ -412,7 +413,7 @@ export function unlockSportDivision(
   sportId: SportId,
   now: number,
   rng: Rng = createRng(),
-  _onlineGhosts: PublicClubSnapshot[] = []
+  onlineGhosts: PublicClubSnapshot[] = []
 ): { ok: boolean; reason?: string; state: FranchiseState } {
   const resolved = resolveCompletedUpgrades(state, now).state;
   const check = checkSportUnlock(resolved, sportId, now);
@@ -421,7 +422,9 @@ export function unlockSportDivision(
   }
 
   const config = getSportConfig(sportId);
-  const newDivision = enrichDivision(createSportDivision(sportId, resolved.club, 1, rng));
+  const newDivision = enrichDivision(
+    createSportDivision(sportId, resolved.club, 1, rng, onlineGhosts)
+  );
   const nextUnlocked = [...resolved.unlockedSports, sportId];
   const nextPrestige = resolved.prestige + 25;
 
