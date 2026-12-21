@@ -1,0 +1,92 @@
+{
+  "id": "water_polo",
+  "name": "Men's Water Polo",
+  "shortName": "Water Polo",
+  "gender": "men",
+  "tagline": "Relentless 7v7 Olympic aquatic combat",
+  "accentColor": "#38BDF8",
+  "venueFacilityId": "aquatic_center",
+  "unlockedByDefault": false,
+  "unlockRequirements": {
+    "prestige": 480,
+    "cost": 1050000,
+    "facilityId": "aquatic_center",
+    "facilityLevel": 1
+  },
+  "positions": [
+    {
+      "code": "GK",
+      "label": "Goalkeeper",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.05, "defense": 0.48, "physical": 0.25, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "CF",
+      "label": "Center Forward",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.36, "defense": 0.14, "physical": 0.38, "tacticalIQ": 0.12 }
+    },
+    {
+      "code": "CD",
+      "label": "Center Defender",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.14, "defense": 0.42, "physical": 0.32, "tacticalIQ": 0.12 }
+    },
+    {
+      "code": "DR",
+      "label": "Driver / Wing",
+      "starterSlots": 4,
+      "benchSlots": 1,
+      "weights": { "attack": 0.34, "defense": 0.22, "physical": 0.24, "tacticalIQ": 0.2 }
+    }
+  ],
+  "starterCount": 7,
+  "benchSize": 4,
+  "maxSquadSize": 16,
+  "matchFormat": "timed_periods",
+  "periods": 4,
+  "periodDurationMinutes": 8,
+  "periodLabel": "Q",
+  "allowDraws": false,
+  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "scoringModel": {
+    "eventsPerPeriod": 10,
+    "baseScoreChance": 0.52,
+    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "Swim-off sprint! {home} win the first possession in the Aquatic Center against {away}."
+    ],
+    "score": [
+      "SKIP SHOT GOAL! {actor} bounces a laser off the water past the keeper for {team}!",
+      "POWER-PLAY GOAL! {actor} hammers the man-up finish at the far post for {team}!",
+      "BACKHAND SCREAMER! {actor} turns at 2 meters and rifles it in for {team}!"
+    ],
+    "defense": [
+      "Two-hand elevation block! {team}'s keeper tips {opponent}'s perimeter rocket over the bar!",
+      "Clean steal by {actor} triggers a full-pool counter-attack for {team}."
+    ],
+    "highlight": [
+      "Exclusion drawn at the 2-meter line — {team} set up their 6-on-5 umbrella."
+    ],
+    "periodEnd": [
+      "End of Quarter {period}! Players catch their breath along the pool deck."
+    ],
+    "fullTime": [
+      "Final horn at the Aquatic Center! {home} {homeScore}–{awayScore} {away}."
+    ]
+  },
+  "aiTeamNames": [
+    "Pro Recco Mare",
+    "VK Novi Jadran",
+    "FTC Aquatica",
+    "CN Barceloneta Pro",
+    "VK Jug Riviera",
+    "Olympiacos Wave",
+    "Brescia Triton"
+  ]
+}

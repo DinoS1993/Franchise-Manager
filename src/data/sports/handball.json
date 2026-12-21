@@ -1,0 +1,96 @@
+{
+  "id": "handball",
+  "name": "Men's Handball",
+  "shortName": "Handball",
+  "gender": "men",
+  "tagline": "High-tempo 7v7 European arena power",
+  "accentColor": "#06B6D4",
+  "venueFacilityId": "arena",
+  "unlockedByDefault": false,
+  "unlockRequirements": {
+    "prestige": 360,
+    "cost": 850000,
+    "facilityId": "arena",
+    "facilityLevel": 2
+  },
+  "positions": [
+    {
+      "code": "GK",
+      "label": "Goalkeeper",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.05, "defense": 0.48, "physical": 0.25, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "WING",
+      "label": "Winger",
+      "starterSlots": 2,
+      "benchSlots": 1,
+      "weights": { "attack": 0.38, "defense": 0.18, "physical": 0.24, "tacticalIQ": 0.2 }
+    },
+    {
+      "code": "BACK",
+      "label": "Backcourt",
+      "starterSlots": 3,
+      "benchSlots": 1,
+      "weights": { "attack": 0.36, "defense": 0.22, "physical": 0.22, "tacticalIQ": 0.2 }
+    },
+    {
+      "code": "PIV",
+      "label": "Line Player (Pivot)",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.3, "defense": 0.26, "physical": 0.32, "tacticalIQ": 0.12 }
+    }
+  ],
+  "starterCount": 7,
+  "benchSize": 4,
+  "maxSquadSize": 16,
+  "matchFormat": "timed_periods",
+  "periods": 2,
+  "periodDurationMinutes": 30,
+  "periodLabel": "Half",
+  "allowDraws": true,
+  "pointsSystem": { "win": 2, "draw": 1, "loss": 0 },
+  "scoringModel": {
+    "eventsPerPeriod": 18,
+    "baseScoreChance": 0.72,
+    "scoreOptions": [
+      { "label": "Goal", "points": 1, "weight": 0.35 },
+      { "label": "Back-to-Back Goals", "points": 2, "weight": 0.5 },
+      { "label": "3-0 Fast-Break Run", "points": 3, "weight": 0.15 }
+    ]
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "Throw-off! {home} launch the opening attack against {away} in a thunderous handball arena."
+    ],
+    "score": [
+      "ROCKET FROM 9 METERS! {actor} unleashes a jump shot into the top stanchion for {team}!",
+      "FAST BREAK GOAL! {actor} flies in from the wing and lobs the keeper for {team}!",
+      "PIVOT FINISH! {actor} spins off the 6-meter line and buries it for {team}!"
+    ],
+    "defense": [
+      "HUGE SPLIT SAVE! {team}'s goalkeeper denies {opponent} from point-blank range!",
+      "6-0 wall holds strong — {actor} forces a passive-play turnover from {opponent}."
+    ],
+    "highlight": [
+      "Kempa alley-oop attempt draws gasps from the Indoor Arena crowd!"
+    ],
+    "periodEnd": [
+      "Half-time horn! Rapid transitions and physical defending define the opening 30 minutes."
+    ],
+    "fullTime": [
+      "Final siren! {home} {homeScore}–{awayScore} {away} in a breathless handball clash."
+    ]
+  },
+  "aiTeamNames": [
+    "THW Nordhaven",
+    "HC Veszpremia",
+    "SG Flensberg",
+    "RK Balkan Pro",
+    "Aalborg Crest",
+    "Kielce Arena",
+    "PSG Metro HB"
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "id": "volleyball",
+  "name": "Men's Volleyball",
+  "shortName": "Volleyball",
+  "gender": "men",
+  "tagline": "Best-of-5 explosive net & rally division",
+  "accentColor": "#EAB308",
+  "venueFacilityId": "arena",
+  "unlockedByDefault": false,
+  "unlockRequirements": {
+    "prestige": 260,
+    "cost": 700000,
+    "facilityId": "arena",
+    "facilityLevel": 2
+  },
+  "positions": [
+    {
+      "code": "S",
+      "label": "Setter",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.18, "defense": 0.22, "physical": 0.18, "tacticalIQ": 0.42 }
+    },
+    {
+      "code": "OH",
+      "label": "Outside Hitter",
+      "starterSlots": 2,
+      "benchSlots": 1,
+      "weights": { "attack": 0.38, "defense": 0.22, "physical": 0.24, "tacticalIQ": 0.16 }
+    },
+    {
+      "code": "MB",
+      "label": "Middle Blocker",
+      "starterSlots": 2,
+      "benchSlots": 1,
+      "weights": { "attack": 0.24, "defense": 0.38, "physical": 0.26, "tacticalIQ": 0.12 }
+    },
+    {
+      "code": "OPP",
+      "label": "Opposite / Libero",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.34, "defense": 0.26, "physical": 0.24, "tacticalIQ": 0.16 }
+    }
+  ],
+  "starterCount": 6,
+  "benchSize": 4,
+  "maxSquadSize": 14,
+  "matchFormat": "sets",
+  "periods": 5,
+  "periodDurationMinutes": 20,
+  "periodLabel": "Set",
+  "allowDraws": false,
+  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "scoringModel": {
+    "setsToWin": 3,
+    "pointsPerSet": 25,
+    "decidingSetPoints": 15,
+    "winBy": 2
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "First serve is up! {home} and {away} square off across the net in a Best-of-5 showdown."
+    ],
+    "score": [
+      "THUNDEROUS SPIKE! {actor} hammers a cross-court kill down the line for {team}!",
+      "SERVICE ACE! {actor} paints the back corner with a 120 km/h jump serve for {team}!",
+      "MONSTER ROOF BLOCK! {actor} shuts the door at the net to put {team} ahead!"
+    ],
+    "defense": [
+      "Sensational pancake dig keeps the rally alive as {team} transition to counter!",
+      "Triple block forces {opponent} wide — clutch defensive discipline from {team}."
+    ],
+    "highlight": [
+      "Back-row pipe attack by {actor} catches {opponent}'s blockers completely flat-footed!"
+    ],
+    "periodEnd": [
+      "Set {period} goes to {team}! The arena erupts as the teams switch sides."
+    ],
+    "fullTime": [
+      "Match point converted! {home} {homeScore}–{awayScore} {away} in sets."
+    ]
+  },
+  "aiTeamNames": [
+    "VC Trentino Nova",
+    "Zaksa Horizon",
+    "OK Vojvodina Pro",
+    "Lube Adriatica",
+    "Berlin Thunder VC",
+    "Perugia Crest",
+    "Zenit Polaris"
+  ]
+}

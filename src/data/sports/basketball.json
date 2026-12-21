@@ -1,0 +1,106 @@
+{
+  "id": "basketball",
+  "name": "Men's Basketball",
+  "shortName": "Basketball",
+  "gender": "men",
+  "tagline": "Fast-paced 5v5 indoor arena hardwood",
+  "accentColor": "#F97316",
+  "venueFacilityId": "arena",
+  "unlockedByDefault": true,
+  "unlockRequirements": {
+    "prestige": 0,
+    "cost": 0
+  },
+  "positions": [
+    {
+      "code": "PG",
+      "label": "Point Guard",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.34, "defense": 0.18, "physical": 0.16, "tacticalIQ": 0.32 }
+    },
+    {
+      "code": "SG",
+      "label": "Shooting Guard",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.4, "defense": 0.2, "physical": 0.2, "tacticalIQ": 0.2 }
+    },
+    {
+      "code": "SF",
+      "label": "Small Forward",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.32, "defense": 0.26, "physical": 0.24, "tacticalIQ": 0.18 }
+    },
+    {
+      "code": "PF",
+      "label": "Power Forward",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.26, "defense": 0.3, "physical": 0.28, "tacticalIQ": 0.16 }
+    },
+    {
+      "code": "C",
+      "label": "Center",
+      "starterSlots": 1,
+      "benchSlots": 0,
+      "weights": { "attack": 0.22, "defense": 0.36, "physical": 0.3, "tacticalIQ": 0.12 }
+    }
+  ],
+  "starterCount": 5,
+  "benchSize": 4,
+  "maxSquadSize": 15,
+  "matchFormat": "timed_periods",
+  "periods": 4,
+  "periodDurationMinutes": 10,
+  "periodLabel": "Q",
+  "allowDraws": false,
+  "pointsSystem": { "win": 2, "draw": 0, "loss": 1 },
+  "scoringModel": {
+    "eventsPerPeriod": 16,
+    "baseScoreChance": 0.72,
+    "scoreOptions": [
+      { "label": "2PT", "points": 2, "weight": 0.3 },
+      { "label": "3PT", "points": 3, "weight": 0.3 },
+      { "label": "4-pt Burst", "points": 4, "weight": 0.22 },
+      { "label": "5-pt Run", "points": 5, "weight": 0.18 }
+    ]
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "Tip-off! {home} control the opening jump against {away} inside a buzzing Indoor Arena.",
+      "The horn sounds and the ball goes up — {home} vs {away} is live on the hardwood!"
+    ],
+    "score": [
+      "SPLASH! {actor} drills a clutch {scoreLabel} (+{points}) for {team}!",
+      "BUCKET! {actor} attacks the rim and converts the {scoreLabel} (+{points}) for {team}!",
+      "NOTHING BUT NET! {actor} punishes the switch with a smooth {scoreLabel} (+{points}) for {team}!",
+      "AND-ONE ENERGY! {actor} scores (+{points}, {scoreLabel}) off a crisp pick-and-roll for {team}!"
+    ],
+    "defense": [
+      "REJECTED AT THE RIM! {actor} swat-blocks {opponent}'s drive into the second row!",
+      "Active hands! {team} force a shot-clock violation with airtight perimeter switching.",
+      "Clean steal by {actor} sparks a transition break for {team}."
+    ],
+    "highlight": [
+      "{team} move the ball around the arc with crisp Euro-style spacing.",
+      "Timeout called by {opponent} after a sizzling scoring run by {team}."
+    ],
+    "periodEnd": [
+      "End of Q{period}! Coaches huddle their five around the clipboard."
+    ],
+    "fullTime": [
+      "Final buzzer! {home} {homeScore}–{awayScore} {away} in an electric arena battle."
+    ]
+  },
+  "aiTeamNames": [
+    "BC Partenope",
+    "KK Jadranski",
+    "Alba Vitoria",
+    "Virtus Rhine",
+    "BC Olympos",
+    "Maccabi Crest",
+    "CSKA Meridian"
+  ]
+}

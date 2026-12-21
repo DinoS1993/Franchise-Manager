@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// Franchise Manager — Strict Firebase Spark ($0) Security Rules
+// Single-document Clash-of-Clans architecture: franchises/{uid}
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /franchises/{uid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function isValidFranchise(data) {
+        return data.keys().hasAll([
+            'schemaVersion',
+            'club',
+            'treasury',
+            'prestige',
+            'facilities',
+            'sponsor',
+            'sports',
+            'transferMarket',
+            'academy',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.schemaVersion is int
+          && data.schemaVersion >= 1
+          && data.club is map
+          && data.club.name is string
+          && data.club.name.size() >= 2
+          && data.club.name.size() <= 40
+          && data.club.city is string
+          && data.club.city.size() >= 2
+          && data.club.city.size() <= 40
+          && data.treasury is number
+          && data.treasury >= 0
+          && data.prestige is number
+          && data.prestige >= 0
+          && data.createdAt is int
+          && data.createdAt > 0
+          && data.updatedAt is int
+          && data.updatedAt >= data.createdAt
+          && data.facilities is map
+          && data.sports is map
+          && data.sports.size() >= 1
+          && data.sports.size() <= 16;
+      }
+
+      allow read: if isOwner();
+
+      allow create: if isOwner()
+        && isValidFranchise(request.resource.data);
+
+      allow update: if isOwner()
+        && isValidFranchise(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt >= resource.data.updatedAt;
+
+      allow delete: if isOwner();
+    }
+
+    // Deny all other collections by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

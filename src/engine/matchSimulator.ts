@@ -1,0 +1,716 @@
+import { getSportConfig } from '../data/sports';
+import type {
+  Athlete,
+  FranchiseState,
+  LeagueTeam,
+  MatchEvent,
+  MatchPeriodScore,
+  MatchResult,
+  SportConfig,
+  SportId,
+  TacticStyle,
+} from '../types/game';
+import { calculateMatchFinancials } from './economy';
+import { clamp, createId, createRng, type Rng } from './rng';
+
+interface TeamStrength {
+  attack: number;
+  defense: number;
+  control: number;
+  overall: number;
+  paceModifier: number;
+}
+
+const TACTIC_MODIFIERS: Record<
+  TacticStyle,
+  { attack: number; defense: number; pace: number }
+> = {
+  attacking: { attack: 1.09, defense: 0.93, pace: 1.12 },
+  balanced: { attack: 1.02, defense: 1.02, pace: 1.0 },
+  defensive: { attack: 0.92, defense: 1.1, pace: 0.89 },
+};
+
+function getTacticCounterBonus(mine: TacticStyle, opp: TacticStyle): number {
+  if (mine === 'attacking' && opp === 'balanced') return 1.03;
+  if (mine === 'balanced' && opp === 'defensive') return 1.03;
+  if (mine === 'defensive' && opp === 'attacking') return 1.03;
+  return 1.0;
+}
+
+function computeUserStrength(
+  roster: Athlete[],
+  starterIds: string[],
+  tactic: TacticStyle,
+  oppTactic: TacticStyle,
+  isHome: boolean
+): TeamStrength {
+  const starters = roster.filter((a) => starterIds.includes(a.id));
+  const pool = starters.length > 0 ? starters : roster;
+
+  const avg = (fn: (a: Athlete) => number) =>
+    pool.length > 0 ? pool.reduce((s, a) => s + fn(a), 0) / pool.length : 58;
+
+  const moraleFactor = 0.92 + (avg((a) => a.morale) / 100) * 0.14;
+  const homeFactor = isHome ? 1.04 : 1.0;
+  const mod = TACTIC_MODIFIERS[tactic];
+  const counter = getTacticCounterBonus(tactic, oppTactic);
+
+  const attack = avg((a) => a.attack) * mod.attack * moraleFactor * homeFactor * counter;
+  const defense = avg((a) => a.defense) * mod.defense * moraleFactor * homeFactor * counter;
+  const control =
+    (avg((a) => a.tacticalIQ) * 0.55 + avg((a) => a.physical) * 0.45) * moraleFactor * homeFactor;
+  const overall = (attack + defense + control) / 3;
+
+  return { attack, defense, control, overall, paceModifier: mod.pace };
+}
+
+function computeAiStrength(team: LeagueTeam, oppTactic: TacticStyle, isHome: boolean): TeamStrength {
+  const mod = TACTIC_MODIFIERS[team.tactic];
+  const homeFactor = isHome ? 1.04 : 1.0;
+  const counter = getTacticCounterBonus(team.tactic, oppTactic);
+  const base = team.rating;
+
+  const attack = base * mod.attack * homeFactor * counter;
+  const defense = base * mod.defense * homeFactor * counter;
+  const control = base * homeFactor;
+
+  return {
+    attack,
+    defense,
+    control,
+    overall: (attack + defense + control) / 3,
+    paceModifier: mod.pace,
+  };
+}
+
+function formatTemplate(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
+    vars[key] !== undefined ? String(vars[key]) : `{${key}}`
+  );
+}
+
+const AI_ACTOR_POOL = [
+  'Kovalev', 'Mendes', 'Dragic', 'Alonso', 'Babic', 'Conti', 'Lind', 'Ramos',
+  'Novak', 'Tadic', 'Varela', 'Ferrer', 'Keller', 'Sato', 'Moreau', 'Sosa',
+];
+
+function pickActorName(
+  isUserSide: boolean,
+  starters: Athlete[],
+  role: 'attack' | 'defense',
+  rng: Rng
+): string {
+  if (!isUserSide || starters.length === 0) {
+    return rng.pick(AI_ACTOR_POOL);
+  }
+  const weighted = starters.map((a) => ({
+    athlete: a,
+    weight: Math.max(10, role === 'attack' ? a.attack * 1.4 - a.defense * 0.3 : a.defense * 1.3),
+  }));
+  return rng.weightedPick(weighted).athlete.name;
+}
+
+export interface SimulateMatchParams {
+  state: FranchiseState;
+  sportId: SportId;
+  season: number;
+  round: number;
+  homeTeam: LeagueTeam;
+  awayTeam: LeagueTeam;
+  now: number;
+  seed?: number;
+}
+
+export function simulateMatch(params: SimulateMatchParams): MatchResult {
+  const { state, sportId, season, round, homeTeam, awayTeam, now, seed } = params;
+  const rng = createRng(seed);
+  const config = getSportConfig(sportId);
+  const division = state.sports[sportId]!;
+  const userIsHome = homeTeam.isUser;
+  const starters = division.roster.filter((a) => division.starterIds.includes(a.id));
+
+  const homeStrength = homeTeam.isUser
+    ? computeUserStrength(division.roster, division.starterIds, division.tactic, awayTeam.tactic, true)
+    : computeAiStrength(homeTeam, division.tactic, true);
+
+  const awayStrength = awayTeam.isUser
+    ? computeUserStrength(division.roster, division.starterIds, division.tactic, homeTeam.tactic, false)
+    : computeAiStrength(awayTeam, division.tactic, false);
+
+  let resultCore: {
+    homeScore: number;
+    awayScore: number;
+    overtime?: boolean;
+    periodScores: MatchPeriodScore[];
+    events: MatchEvent[];
+    scorerCounts: Map<string, { team: 'home' | 'away'; points: number }>;
+  };
+
+  if (config.matchFormat === 'sets') {
+    resultCore = simulateSetsMatch(
+      config,
+      homeTeam,
+      awayTeam,
+      homeStrength,
+      awayStrength,
+      userIsHome,
+      starters,
+      rng
+    );
+  } else if (config.matchFormat === 'club_tie') {
+    resultCore = simulateClubTieMatch(
+      config,
+      homeTeam,
+      awayTeam,
+      homeStrength,
+      awayStrength,
+      userIsHome,
+      starters,
+      rng
+    );
+  } else {
+    resultCore = simulateTimedPeriodsMatch(
+      config,
+      homeTeam,
+      awayTeam,
+      homeStrength,
+      awayStrength,
+      userIsHome,
+      starters,
+      rng
+    );
+  }
+
+  const userScore = userIsHome ? resultCore.homeScore : resultCore.awayScore;
+  const oppScore = userIsHome ? resultCore.awayScore : resultCore.homeScore;
+  const outcome: 'win' | 'draw' | 'loss' =
+    userScore > oppScore ? 'win' : userScore === oppScore ? 'draw' : 'loss';
+
+  const opponent = userIsHome ? awayTeam : homeTeam;
+  const financials = calculateMatchFinancials(state, sportId, userIsHome, outcome, opponent.rating);
+
+  const unitLabel =
+    config.matchFormat === 'sets'
+      ? 'pts'
+      : config.matchFormat === 'club_tie'
+        ? 'rubbers'
+        : config.id === 'basketball'
+          ? 'pts'
+          : 'goals';
+
+  const topPerformers = Array.from(resultCore.scorerCounts.entries())
+    .sort((a, b) => b[1].points - a[1].points)
+    .slice(0, 3)
+    .map(([name, info]) => ({
+      name,
+      team: info.team,
+      contribution: `${info.points} ${unitLabel}`,
+    }));
+
+  return {
+    id: createId('match', rng),
+    sportId,
+    season,
+    round,
+    homeTeamId: homeTeam.id,
+    homeTeamName: homeTeam.name,
+    awayTeamId: awayTeam.id,
+    awayTeamName: awayTeam.name,
+    userIsHome,
+    homeScore: resultCore.homeScore,
+    awayScore: resultCore.awayScore,
+    overtime: resultCore.overtime,
+    periodScores: resultCore.periodScores,
+    events: resultCore.events,
+    topPerformers,
+    financials,
+    playedAt: now,
+  };
+}
+
+function simulateTimedPeriodsMatch(
+  config: SportConfig,
+  homeTeam: LeagueTeam,
+  awayTeam: LeagueTeam,
+  homeStrength: TeamStrength,
+  awayStrength: TeamStrength,
+  userIsHome: boolean,
+  starters: Athlete[],
+  rng: Rng
+) {
+  const events: MatchEvent[] = [];
+  const periodScores: MatchPeriodScore[] = [];
+  const scorerCounts = new Map<string, { team: 'home' | 'away'; points: number }>();
+
+  let homeScore = 0;
+  let awayScore = 0;
+
+  events.push({
+    id: createId('ev', rng),
+    clock: '00:00',
+    period: 1,
+    team: 'neutral',
+    type: 'kickoff',
+    homeScore: 0,
+    awayScore: 0,
+    text: formatTemplate(rng.pick(config.commentaryTemplates.kickoff), {
+      home: homeTeam.name,
+      away: awayTeam.name,
+    }),
+  });
+
+  const baseEvents = config.scoringModel.eventsPerPeriod ?? 6;
+  const baseChance = config.scoringModel.baseScoreChance ?? 0.35;
+  const scoreOptions = config.scoringModel.scoreOptions ?? [{ label: 'Goal', points: 1, weight: 1 }];
+  const avgPace = (homeStrength.paceModifier + awayStrength.paceModifier) / 2;
+
+  for (let p = 1; p <= config.periods; p++) {
+    let pHome = 0;
+    let pAway = 0;
+    const count = Math.max(3, Math.round(baseEvents * avgPace));
+    const minutes = Array.from({ length: count }, (_, idx) =>
+      Math.max(
+        1,
+        Math.min(
+          config.periodDurationMinutes,
+          Math.round(((idx + 0.5) / count) * config.periodDurationMinutes + rng.int(-1, 1))
+        )
+      )
+    ).sort((a, b) => a - b);
+
+    for (let e = 0; e < count; e++) {
+      const minute = minutes[e];
+      const absMin = (p - 1) * config.periodDurationMinutes + minute;
+      const clock =
+        config.periodLabel === 'Half' ? `${absMin}'` : `${config.periodLabel}${p} ${minute}'`;
+
+      const homePossessionProb = clamp(
+        0.5 + (homeStrength.control - awayStrength.control) * 0.008,
+        0.34,
+        0.66
+      );
+      const isHomeAttack = rng.chance(homePossessionProb);
+      const att = isHomeAttack ? homeStrength.attack : awayStrength.attack;
+      const def = isHomeAttack ? awayStrength.defense : homeStrength.defense;
+      const teamName = isHomeAttack ? homeTeam.name : awayTeam.name;
+      const oppName = isHomeAttack ? awayTeam.name : homeTeam.name;
+      const teamSide: 'home' | 'away' = isHomeAttack ? 'home' : 'away';
+      const isUserAttacking = (isHomeAttack && userIsHome) || (!isHomeAttack && !userIsHome);
+
+      const scoreProb = clamp(baseChance + (att - def) * 0.009, 0.08, 0.85);
+      if (rng.chance(scoreProb)) {
+        const option = rng.weightedPick(scoreOptions);
+        const actor = pickActorName(isUserAttacking, starters, 'attack', rng);
+        if (isHomeAttack) {
+          homeScore += option.points;
+          pHome += option.points;
+        } else {
+          awayScore += option.points;
+          pAway += option.points;
+        }
+
+        const prev = scorerCounts.get(actor);
+        scorerCounts.set(actor, {
+          team: teamSide,
+          points: (prev?.points ?? 0) + option.points,
+        });
+
+        events.push({
+          id: createId('ev', rng),
+          clock,
+          period: p,
+          team: teamSide,
+          type: 'score',
+          actorName: actor,
+          points: option.points,
+          homeScore,
+          awayScore,
+          text: formatTemplate(rng.pick(config.commentaryTemplates.score), {
+            actor,
+            team: teamName,
+            opponent: oppName,
+            points: option.points,
+            scoreLabel: option.label,
+          }),
+        });
+      } else if (rng.chance(0.42)) {
+        const defenderSide: 'home' | 'away' = isHomeAttack ? 'away' : 'home';
+        const isUserDefending = !isUserAttacking;
+        const actor = pickActorName(isUserDefending, starters, 'defense', rng);
+        events.push({
+          id: createId('ev', rng),
+          clock,
+          period: p,
+          team: defenderSide,
+          type: 'defense',
+          actorName: actor,
+          homeScore,
+          awayScore,
+          text: formatTemplate(rng.pick(config.commentaryTemplates.defense), {
+            actor,
+            team: oppName,
+            opponent: teamName,
+          }),
+        });
+      } else if (rng.chance(0.28)) {
+        const actor = pickActorName(isUserAttacking, starters, 'attack', rng);
+        events.push({
+          id: createId('ev', rng),
+          clock,
+          period: p,
+          team: teamSide,
+          type: 'highlight',
+          actorName: actor,
+          homeScore,
+          awayScore,
+          text: formatTemplate(rng.pick(config.commentaryTemplates.highlight), {
+            actor,
+            team: teamName,
+            opponent: oppName,
+          }),
+        });
+      }
+    }
+
+    periodScores.push({
+      label: config.periodLabel === 'Half' ? `H${p}` : `${config.periodLabel}${p}`,
+      home: pHome,
+      away: pAway,
+    });
+
+    if (p < config.periods) {
+      events.push({
+        id: createId('ev', rng),
+        clock: `${config.periodLabel === 'Half' ? 'HT' : `End ${config.periodLabel}${p}`}`,
+        period: p,
+        team: 'neutral',
+        type: 'period_end',
+        homeScore,
+        awayScore,
+        text: formatTemplate(rng.pick(config.commentaryTemplates.periodEnd), {
+          period: p,
+          home: homeTeam.name,
+          away: awayTeam.name,
+        }),
+      });
+    }
+  }
+
+  let overtime = false;
+  if (!config.allowDraws && homeScore === awayScore) {
+    overtime = true;
+    const homeEdge = clamp(0.5 + (homeStrength.overall - awayStrength.overall) * 0.012, 0.35, 0.65);
+    const homeWinsOt = rng.chance(homeEdge);
+    const otPoints = config.id === 'basketball' ? rng.int(6, 12) : 1;
+    const loserOt = config.id === 'basketball' ? Math.max(2, otPoints - rng.int(1, 5)) : 0;
+
+    const otHome = homeWinsOt ? otPoints : loserOt;
+    const otAway = homeWinsOt ? loserOt : otPoints;
+    homeScore += otHome;
+    awayScore += otAway;
+
+    const winSide: 'home' | 'away' = homeWinsOt ? 'home' : 'away';
+    const isUserWin = (homeWinsOt && userIsHome) || (!homeWinsOt && !userIsHome);
+    const actor = pickActorName(isUserWin, starters, 'attack', rng);
+
+    periodScores.push({ label: 'OT', home: otHome, away: otAway });
+    events.push({
+      id: createId('ev', rng),
+      clock: 'OT',
+      period: config.periods + 1,
+      team: winSide,
+      type: 'score',
+      actorName: actor,
+      points: otPoints - loserOt,
+      homeScore,
+      awayScore,
+      text: `OVERTIME DECIDER! ${actor} delivers under maximum pressure to seal it for ${
+        homeWinsOt ? homeTeam.name : awayTeam.name
+      }!`,
+    });
+  }
+
+  events.push({
+    id: createId('ev', rng),
+    clock: 'FT',
+    period: config.periods,
+    team: 'neutral',
+    type: 'full_time',
+    homeScore,
+    awayScore,
+    text: formatTemplate(rng.pick(config.commentaryTemplates.fullTime), {
+      home: homeTeam.name,
+      away: awayTeam.name,
+      homeScore,
+      awayScore,
+    }),
+  });
+
+  return { homeScore, awayScore, overtime, periodScores, events, scorerCounts };
+}
+
+function simulateSetsMatch(
+  config: SportConfig,
+  homeTeam: LeagueTeam,
+  awayTeam: LeagueTeam,
+  homeStrength: TeamStrength,
+  awayStrength: TeamStrength,
+  userIsHome: boolean,
+  starters: Athlete[],
+  rng: Rng
+) {
+  const events: MatchEvent[] = [];
+  const periodScores: MatchPeriodScore[] = [];
+  const scorerCounts = new Map<string, { team: 'home' | 'away'; points: number }>();
+
+  const setsToWin = config.scoringModel.setsToWin ?? 3;
+  const targetRegular = config.scoringModel.pointsPerSet ?? 25;
+  const targetDecider = config.scoringModel.decidingSetPoints ?? 15;
+  const winBy = config.scoringModel.winBy ?? 2;
+
+  let homeSets = 0;
+  let awaySets = 0;
+  let setNumber = 0;
+
+  events.push({
+    id: createId('ev', rng),
+    clock: 'Set 1',
+    period: 1,
+    team: 'neutral',
+    type: 'kickoff',
+    homeScore: 0,
+    awayScore: 0,
+    text: formatTemplate(rng.pick(config.commentaryTemplates.kickoff), {
+      home: homeTeam.name,
+      away: awayTeam.name,
+    }),
+  });
+
+  const rallyHomeProb = clamp(
+    0.5 + (homeStrength.overall - awayStrength.overall) * 0.0085,
+    0.34,
+    0.66
+  );
+
+  while (homeSets < setsToWin && awaySets < setsToWin && setNumber < setsToWin * 2 - 1) {
+    setNumber += 1;
+    const target = setNumber === setsToWin * 2 - 1 ? targetDecider : targetRegular;
+    let hPts = 0;
+    let aPts = 0;
+
+    while (
+      (hPts < target && aPts < target) ||
+      Math.abs(hPts - aPts) < winBy
+    ) {
+      const homePoint = rng.chance(rallyHomeProb);
+      if (homePoint) hPts += 1;
+      else aPts += 1;
+
+      // Capture exciting midpoint & crunch-time play-by-play beats
+      const totalPts = hPts + aPts;
+      if (totalPts === 12 || totalPts === 26 || (Math.max(hPts, aPts) === target - 1 && totalPts % 2 === 0)) {
+        const side: 'home' | 'away' = homePoint ? 'home' : 'away';
+        const isUserSide = (homePoint && userIsHome) || (!homePoint && !userIsHome);
+        const actor = pickActorName(isUserSide, starters, 'attack', rng);
+        const prev = scorerCounts.get(actor);
+        scorerCounts.set(actor, { team: side, points: (prev?.points ?? 0) + rng.int(3, 6) });
+
+        events.push({
+          id: createId('ev', rng),
+          clock: `S${setNumber} (${hPts}-${aPts})`,
+          period: setNumber,
+          team: side,
+          type: 'score',
+          actorName: actor,
+          points: 1,
+          homeScore: homeSets,
+          awayScore: awaySets,
+          text: formatTemplate(rng.pick(config.commentaryTemplates.score), {
+            actor,
+            team: homePoint ? homeTeam.name : awayTeam.name,
+            opponent: homePoint ? awayTeam.name : homeTeam.name,
+          }),
+        });
+      }
+      if (hPts > 40 || aPts > 40) break;
+    }
+
+    const homeWonSet = hPts > aPts;
+    if (homeWonSet) homeSets += 1;
+    else awaySets += 1;
+
+    periodScores.push({
+      label: `S${setNumber}`,
+      home: hPts,
+      away: aPts,
+    });
+
+    const winnerTeam = homeWonSet ? homeTeam.name : awayTeam.name;
+    events.push({
+      id: createId('ev', rng),
+      clock: `End S${setNumber}`,
+      period: setNumber,
+      team: homeWonSet ? 'home' : 'away',
+      type: 'period_end',
+      homeScore: homeSets,
+      awayScore: awaySets,
+      text: `${formatTemplate(rng.pick(config.commentaryTemplates.periodEnd), {
+        period: setNumber,
+        team: winnerTeam,
+      })} (${hPts}–${aPts})`,
+    });
+  }
+
+  events.push({
+    id: createId('ev', rng),
+    clock: 'FT',
+    period: setNumber,
+    team: 'neutral',
+    type: 'full_time',
+    homeScore: homeSets,
+    awayScore: awaySets,
+    text: formatTemplate(rng.pick(config.commentaryTemplates.fullTime), {
+      home: homeTeam.name,
+      away: awayTeam.name,
+      homeScore: homeSets,
+      awayScore: awaySets,
+    }),
+  });
+
+  return {
+    homeScore: homeSets,
+    awayScore: awaySets,
+    overtime: setNumber === setsToWin * 2 - 1,
+    periodScores,
+    events,
+    scorerCounts,
+  };
+}
+
+function simulateClubTieMatch(
+  config: SportConfig,
+  homeTeam: LeagueTeam,
+  awayTeam: LeagueTeam,
+  homeStrength: TeamStrength,
+  awayStrength: TeamStrength,
+  userIsHome: boolean,
+  starters: Athlete[],
+  rng: Rng
+) {
+  const events: MatchEvent[] = [];
+  const periodScores: MatchPeriodScore[] = [];
+  const scorerCounts = new Map<string, { team: 'home' | 'away'; points: number }>();
+
+  const rubbersCount = config.scoringModel.rubbersCount ?? 5;
+  const rubberLabels = config.scoringModel.rubberLabels ?? [
+    'Singles #1',
+    'Singles #2',
+    'Singles #3',
+    'Singles #4',
+    'Deciding Doubles',
+  ];
+
+  let homeRubbers = 0;
+  let awayRubbers = 0;
+
+  events.push({
+    id: createId('ev', rng),
+    clock: 'Court 1',
+    period: 1,
+    team: 'neutral',
+    type: 'kickoff',
+    homeScore: 0,
+    awayScore: 0,
+    text: formatTemplate(rng.pick(config.commentaryTemplates.kickoff), {
+      home: homeTeam.name,
+      away: awayTeam.name,
+    }),
+  });
+
+  for (let r = 0; r < rubbersCount; r++) {
+    const label = rubberLabels[r] ?? `Rubber ${r + 1}`;
+    const userAthlete = starters[r % Math.max(1, starters.length)];
+    const userBoost = userAthlete ? (userAthlete.overall - 60) * 0.006 : 0;
+
+    const baseProb = clamp(
+      0.5 +
+        (homeStrength.overall - awayStrength.overall) * 0.011 +
+        (userIsHome ? userBoost : -userBoost),
+      0.28,
+      0.72
+    );
+
+    const homeWinsRubber = rng.chance(baseProb);
+    const straightSets = rng.chance(0.62);
+    const s1Loser = rng.int(2, 5);
+    const s2Loser = rng.int(3, 6);
+    const s1 = homeWinsRubber ? `6-${s1Loser}` : `${s1Loser}-6`;
+    const s2 = straightSets
+      ? homeWinsRubber
+        ? `${s2Loser === 6 ? 7 : 6}-${s2Loser === 6 ? 5 : s2Loser}`
+        : `${s2Loser === 6 ? 5 : s2Loser}-${s2Loser === 6 ? 7 : 6}`
+      : homeWinsRubber
+        ? `4-6`
+        : `6-4`;
+    const s3 = straightSets ? '' : homeWinsRubber ? `, 6-${rng.int(3, 5)}` : `, ${rng.int(3, 5)}-6`;
+    const setScoreStr = `${s1}, ${s2}${s3}`;
+
+    if (homeWinsRubber) homeRubbers += 1;
+    else awayRubbers += 1;
+
+    const side: 'home' | 'away' = homeWinsRubber ? 'home' : 'away';
+    const isUserWinner = (homeWinsRubber && userIsHome) || (!homeWinsRubber && !userIsHome);
+    const actor = isUserWinner && userAthlete ? userAthlete.name : pickActorName(isUserWinner, starters, 'attack', rng);
+    const prev = scorerCounts.get(actor);
+    scorerCounts.set(actor, { team: side, points: (prev?.points ?? 0) + 1 });
+
+    periodScores.push({
+      label: `R${r + 1}`,
+      home: homeWinsRubber ? 1 : 0,
+      away: homeWinsRubber ? 0 : 1,
+      detail: `${label}: ${setScoreStr}`,
+    });
+
+    events.push({
+      id: createId('ev', rng),
+      clock: label,
+      period: r + 1,
+      team: side,
+      type: 'score',
+      actorName: actor,
+      points: 1,
+      homeScore: homeRubbers,
+      awayScore: awayRubbers,
+      text: `${formatTemplate(rng.pick(config.commentaryTemplates.score), {
+        actor,
+        team: homeWinsRubber ? homeTeam.name : awayTeam.name,
+        opponent: homeWinsRubber ? awayTeam.name : homeTeam.name,
+      })} (${setScoreStr})`,
+    });
+  }
+
+  events.push({
+    id: createId('ev', rng),
+    clock: 'FT',
+    period: rubbersCount,
+    team: 'neutral',
+    type: 'full_time',
+    homeScore: homeRubbers,
+    awayScore: awayRubbers,
+    text: formatTemplate(rng.pick(config.commentaryTemplates.fullTime), {
+      home: homeTeam.name,
+      away: awayTeam.name,
+      homeScore: homeRubbers,
+      awayScore: awayRubbers,
+    }),
+  });
+
+  return {
+    homeScore: homeRubbers,
+    awayScore: awayRubbers,
+    overtime: false,
+    periodScores,
+    events,
+    scorerCounts,
+  };
+}

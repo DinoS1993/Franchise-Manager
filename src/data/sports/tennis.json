@@ -1,0 +1,97 @@
+{
+  "id": "tennis",
+  "name": "Tennis Academy",
+  "shortName": "Tennis",
+  "gender": "mixed",
+  "tagline": "5-rubber Pro Club Team Tie (Singles & Doubles)",
+  "accentColor": "#84CC16",
+  "venueFacilityId": "tennis_center",
+  "unlockedByDefault": false,
+  "unlockRequirements": {
+    "prestige": 620,
+    "cost": 1250000,
+    "facilityId": "tennis_center",
+    "facilityLevel": 1
+  },
+  "positions": [
+    {
+      "code": "S1",
+      "label": "No. 1 Singles",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.34, "defense": 0.22, "physical": 0.22, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "S2",
+      "label": "No. 2 Singles",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.3, "defense": 0.24, "physical": 0.24, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "S3",
+      "label": "No. 3 Singles",
+      "starterSlots": 1,
+      "benchSlots": 0,
+      "weights": { "attack": 0.28, "defense": 0.26, "physical": 0.24, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "DBL",
+      "label": "Doubles Specialist",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.26, "defense": 0.26, "physical": 0.18, "tacticalIQ": 0.3 }
+    }
+  ],
+  "starterCount": 4,
+  "benchSize": 3,
+  "maxSquadSize": 10,
+  "matchFormat": "club_tie",
+  "periods": 5,
+  "periodDurationMinutes": 45,
+  "periodLabel": "Rubber",
+  "allowDraws": false,
+  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "scoringModel": {
+    "rubbersCount": 5,
+    "setsToWinRubber": 2,
+    "rubberLabels": [
+      "Singles #1",
+      "Singles #2",
+      "Singles #3",
+      "Singles #4",
+      "Deciding Doubles"
+    ]
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "Quiet please! Centre Court at the Tennis & Racquet Center opens for the 5-rubber tie: {home} vs {away}."
+    ],
+    "score": [
+      "GAME, SET, RUBBER! {actor} seals the rubber with a blistering down-the-line winner for {team}!",
+      "ACE ON MATCH POINT! {actor} paints the T at 214 km/h to put another rubber on the board for {team}!",
+      "BREAK & HOLD! {actor} outlasts {opponent} in a grueling baseline duel to clinch the rubber for {team}!"
+    ],
+    "defense": [
+      "Unreal defensive lob! {actor} flips a break point into a momentum-shifting hold for {team}."
+    ],
+    "highlight": [
+      "24-shot clay-court rally ends with a feathered drop shot by {actor}!"
+    ],
+    "periodEnd": [
+      "Rubber {period} complete — the club benches stand and applaud as the next court warms up."
+    ],
+    "fullTime": [
+      "Tie complete! {home} {homeScore}–{awayScore} {away} in rubbers at the Tennis Center."
+    ]
+  },
+  "aiTeamNames": [
+    "TC Monte Vista",
+    "Real Club Tenis Sol",
+    "Paris Clay Club",
+    "Belgrade Baseline TC",
+    "All-Court Zurich",
+    "Roma Foro TC",
+    "Nordic Ace Club"
+  ]
+}

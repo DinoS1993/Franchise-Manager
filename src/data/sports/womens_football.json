@@ -1,0 +1,92 @@
+{
+  "id": "womens_football",
+  "name": "Women's Football",
+  "shortName": "W. Football",
+  "gender": "women",
+  "tagline": "Elite women's 11-a-side stadium division",
+  "accentColor": "#EC4899",
+  "venueFacilityId": "stadium",
+  "unlockedByDefault": false,
+  "unlockRequirements": {
+    "prestige": 180,
+    "cost": 550000
+  },
+  "positions": [
+    {
+      "code": "GK",
+      "label": "Goalkeeper",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.05, "defense": 0.45, "physical": 0.25, "tacticalIQ": 0.25 }
+    },
+    {
+      "code": "DEF",
+      "label": "Defender",
+      "starterSlots": 4,
+      "benchSlots": 1,
+      "weights": { "attack": 0.14, "defense": 0.4, "physical": 0.24, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "MID",
+      "label": "Midfielder",
+      "starterSlots": 3,
+      "benchSlots": 1,
+      "weights": { "attack": 0.28, "defense": 0.22, "physical": 0.18, "tacticalIQ": 0.32 }
+    },
+    {
+      "code": "FWD",
+      "label": "Forward",
+      "starterSlots": 3,
+      "benchSlots": 1,
+      "weights": { "attack": 0.46, "defense": 0.08, "physical": 0.22, "tacticalIQ": 0.24 }
+    }
+  ],
+  "starterCount": 11,
+  "benchSize": 4,
+  "maxSquadSize": 22,
+  "matchFormat": "timed_periods",
+  "periods": 2,
+  "periodDurationMinutes": 45,
+  "periodLabel": "Half",
+  "allowDraws": true,
+  "pointsSystem": { "win": 3, "draw": 1, "loss": 0 },
+  "scoringModel": {
+    "eventsPerPeriod": 5,
+    "baseScoreChance": 0.3,
+    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "Kickoff at the Main Stadium! {home} open brightly against {away} in front of a lively crowd.",
+      "Underway! {home} and {away} lock horns in a showcase Women's Division fixture."
+    ],
+    "score": [
+      "BRILLIANT GOAL! {actor} bends an unstoppable strike into the top corner for {team}!",
+      "CLINICAL! {actor} caps a slick one-touch passing move to score for {team}!",
+      "GOAL! {actor} rounds the keeper with icy composure and rolls it in for {team}!"
+    ],
+    "defense": [
+      "What a stop! {actor} throws herself across goal to deny {opponent}.",
+      "Smart reading of the game by {actor} breaks up {opponent}'s buildup."
+    ],
+    "highlight": [
+      "{team} carve open the flank with rapid triangles led by {actor}.",
+      "Roaring applause around the Main Stadium after a dazzling spell of possession by {team}."
+    ],
+    "periodEnd": [
+      "Half-time! An intense opening 45 minutes leaves everything to play for."
+    ],
+    "fullTime": [
+      "Full time! {home} {homeScore}–{awayScore} {away} at the final whistle."
+    ]
+  },
+  "aiTeamNames": [
+    "Femeni Estrella",
+    "OL Lumiere",
+    "Valkyrie FC",
+    "Atletica Nova",
+    "Bayern Aurora",
+    "Roma Vittoria",
+    "Solis United W"
+  ]
+}

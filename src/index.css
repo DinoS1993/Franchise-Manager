@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #0b101b;
+  --bg-surface: #121a2b;
+  --bg-surface-elevated: #182338;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.24);
+  --club-primary: #0ea5e9;
+  --club-secondary: #f59e0b;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: #f1f5f9;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: 'Barlow Condensed', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background: linear-gradient(180deg, rgba(24, 35, 56, 0.85) 0%, rgba(18, 26, 43, 0.96) 100%);
+  border: 1px solid var(--border-subtle);
+}
+
+.surface-subtle {
+  background-color: rgba(18, 26, 43, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+/* Hide scrollbars cleanly for horizontal sport-pill bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

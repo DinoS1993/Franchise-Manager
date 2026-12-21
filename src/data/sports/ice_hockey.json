@@ -1,0 +1,92 @@
+{
+  "id": "ice_hockey",
+  "name": "Ice Hockey",
+  "shortName": "Ice Hockey",
+  "gender": "men",
+  "tagline": "3-period full-contact indoor arena ice",
+  "accentColor": "#60A5FA",
+  "venueFacilityId": "arena",
+  "unlockedByDefault": false,
+  "unlockRequirements": {
+    "prestige": 780,
+    "cost": 1500000,
+    "facilityId": "arena",
+    "facilityLevel": 3
+  },
+  "positions": [
+    {
+      "code": "G",
+      "label": "Goaltender",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.04, "defense": 0.5, "physical": 0.24, "tacticalIQ": 0.22 }
+    },
+    {
+      "code": "D",
+      "label": "Defenseman",
+      "starterSlots": 2,
+      "benchSlots": 1,
+      "weights": { "attack": 0.16, "defense": 0.38, "physical": 0.28, "tacticalIQ": 0.18 }
+    },
+    {
+      "code": "C",
+      "label": "Center",
+      "starterSlots": 1,
+      "benchSlots": 1,
+      "weights": { "attack": 0.34, "defense": 0.2, "physical": 0.18, "tacticalIQ": 0.28 }
+    },
+    {
+      "code": "W",
+      "label": "Winger",
+      "starterSlots": 2,
+      "benchSlots": 1,
+      "weights": { "attack": 0.42, "defense": 0.14, "physical": 0.26, "tacticalIQ": 0.18 }
+    }
+  ],
+  "starterCount": 6,
+  "benchSize": 4,
+  "maxSquadSize": 18,
+  "matchFormat": "timed_periods",
+  "periods": 3,
+  "periodDurationMinutes": 20,
+  "periodLabel": "P",
+  "allowDraws": false,
+  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "scoringModel": {
+    "eventsPerPeriod": 7,
+    "baseScoreChance": 0.28,
+    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+  },
+  "commentaryTemplates": {
+    "kickoff": [
+      "Puck drop! {home} and {away} crash the boards on the converted ice deck of the Indoor Arena."
+    ],
+    "score": [
+      "SCORES!! {actor} rips a bar-down wrist shot past the blocker for {team}!",
+      "ONE-TIMER GOAL! {actor} blasts home a crisp cross-ice feed on the power play for {team}!",
+      "BREAKAWAY BEAUTY! {actor} dekes backhand-forehand and roofs it for {team}!"
+    ],
+    "defense": [
+      "PAD STACK SAVE! {team}'s goaltender robs {opponent} right on the doorstep!",
+      "Bone-rattling open-ice check by {actor} knocks {opponent} off the puck."
+    ],
+    "highlight": [
+      "End-to-end rush by {actor} brings the arena crowd to its feet!"
+    ],
+    "periodEnd": [
+      "Horn sounds to end Period {period}! The Zamboni rolls out onto the ice."
+    ],
+    "fullTime": [
+      "Final horn! {home} {homeScore}–{awayScore} {away} on the ice."
+    ]
+  },
+  "aiTeamNames": [
+    "HC Frolunda Ice",
+    "ZSC Alpine",
+    "Tappara Frost",
+    "Eisbaren Metro",
+    "HC Sparta Steel",
+    "Red Bull Glacier",
+    "Skelleftea North"
+  ]
+}
