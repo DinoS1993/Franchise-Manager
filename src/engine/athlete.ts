@@ -1,29 +1,359 @@
 import { getSportConfig } from '../data/sports';
-import type { Athlete, PositionSpec, SportId } from '../types/game';
+import type { Athlete, AthleteRegion, PositionSpec, SportId } from '../types/game';
 import { clamp, createId, createRng, type Rng } from './rng';
 
 export const TRAINING_COOLDOWN_MS = 60_000; // 60 seconds snappy cooldown
 
-const MALE_FIRST_NAMES = [
-  'Luka', 'Mateo', 'Nikola', 'Alejandro', 'Marco', 'Stefan', 'Hugo', 'Julian',
-  'Filip', 'Daniel', 'Tomas', 'Dario', 'Milos', 'Pablo', 'Viktor', 'Enzo',
-  'Sandro', 'Ivan', 'Henrik', 'Carlos', 'Adrian', 'Benoit', 'Kamil', 'Nemanja',
-  'Rafael', 'Lucas', 'Emil', 'Sergio', 'Oliver', 'Goran', 'Matias', 'Jordi',
+export interface CountryNamePool {
+  code: string;
+  name: string;
+  region: AthleteRegion;
+  maleFirst: string[];
+  femaleFirst: string[];
+  last: string[];
+}
+
+export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
+  // AFRICA
+  {
+    code: 'NG',
+    name: 'Nigeria',
+    region: 'africa',
+    maleFirst: ['Victor', 'Samuel', 'Chidi', 'Tunde', 'Emeka', 'Kelechi', 'Ademola', 'Taiwo'],
+    femaleFirst: ['Asisat', 'Rasheedat', 'Chioma', 'Ngozi', 'Chiamaka', 'Ify'],
+    last: ['Okafor', 'Adeyemi', 'Chukwu', 'Balogun', 'Ndidi', 'Eze', 'Bankole', 'Iwobi', 'Onyeka'],
+  },
+  {
+    code: 'SN',
+    name: 'Senegal',
+    region: 'africa',
+    maleFirst: ['Sadio', 'Kalidou', 'Ismaila', 'Pape', 'Idrissa', 'Moussa', 'Boulaye'],
+    femaleFirst: ['Aminata', 'Fatou', 'Awa', 'Khady', 'Mariama', 'Ndeye'],
+    last: ['Diallo', 'Ndiaye', 'Sarr', 'Kouyate', 'Gueye', 'Mendy', 'Diouf', 'Cisse', 'Fall'],
+  },
+  {
+    code: 'CM',
+    name: 'Cameroon',
+    region: 'africa',
+    maleFirst: ['Andre', 'Vincent', 'Bryan', 'Eric', 'Karl', 'Jean', 'Frank'],
+    femaleFirst: ['Ajara', 'Gabrielle', 'Estelle', 'Nadine', 'Claudine'],
+    last: ['Aboubakar', 'Onana', 'Mbeumo', 'Anguissa', 'Nkoulou', 'Bassogog', 'Toko', 'Eto'],
+  },
+  {
+    code: 'GH',
+    name: 'Ghana',
+    region: 'africa',
+    maleFirst: ['Mohammed', 'Thomas', 'Jordan', 'Kamaldeen', 'Yaw', 'Tariq', 'Kofi'],
+    femaleFirst: ['Evelyn', 'Portia', 'Akosua', 'Abena', 'Priscilla'],
+    last: ['Kudus', 'Partey', 'Mensah', 'Boateng', 'Asamoah', 'Owusu', 'Appiah', 'Gyasi'],
+  },
+  {
+    code: 'MA',
+    name: 'Morocco',
+    region: 'africa',
+    maleFirst: ['Achraf', 'Hakim', 'Youssef', 'Sofyan', 'Noussair', 'Azzedine', 'Bilal'],
+    femaleFirst: ['Ghizlane', 'Ibtissam', 'Salma', 'Nadia', 'Sakina', 'Hanane'],
+    last: ['Hakimi', 'Ziyech', 'Amrabat', 'Bounou', 'Ounahi', 'Benatia', 'En-Nesyri', 'El-Khoury'],
+  },
+  {
+    code: 'EG',
+    name: 'Egypt',
+    region: 'africa',
+    maleFirst: ['Mohamed', 'Omar', 'Tarek', 'Mahmoud', 'Ahmed', 'Mostafa', 'Karim'],
+    femaleFirst: ['Sara', 'Nour', 'Yasmine', 'Hoda', 'Farida', 'Salma'],
+    last: ['Salah', 'Marmoush', 'Elneny', 'Hegazi', 'Hassan', 'Mansour', 'Farouk', 'Sobhi'],
+  },
+  {
+    code: 'CI',
+    name: 'Ivory Coast',
+    region: 'africa',
+    maleFirst: ['Didier', 'Nicolas', 'Franck', 'Sebastien', 'Serge', 'Wilfried', 'Simon'],
+    femaleFirst: ['Ines', 'Mariam', 'Nadege', 'Rebecca', 'Awa'],
+    last: ['Kessie', 'Zaha', 'Haller', 'Aurier', 'Sangare', 'Kone', 'Traore', 'Adingra'],
+  },
+  {
+    code: 'ZA',
+    name: 'South Africa',
+    region: 'africa',
+    maleFirst: ['Percy', 'Themba', 'Bongani', 'Thabo', 'Sipho', 'Lyle', 'Teboho'],
+    femaleFirst: ['Thembi', 'Refiloe', 'Lerato', 'Zanele', 'Noko'],
+    last: ['Tau', 'Zwane', 'Mokoena', 'Sithole', 'Khumalo', 'Dlamini', 'Ndlovu', 'Foster'],
+  },
+
+  // ASIA
+  {
+    code: 'JP',
+    name: 'Japan',
+    region: 'asia',
+    maleFirst: ['Kenji', 'Haruto', 'Kaoru', 'Takefusa', 'Daichi', 'Ren', 'Sora', 'Yuto', 'Rui'],
+    femaleFirst: ['Yui', 'Saki', 'Hinata', 'Mina', 'Aoi', 'Haruka', 'Riko', 'Mana'],
+    last: ['Takahashi', 'Sato', 'Nakamura', 'Tanaka', 'Kobayashi', 'Watanabe', 'Ito', 'Yoshida', 'Yamamoto', 'Endo'],
+  },
+  {
+    code: 'KR',
+    name: 'South Korea',
+    region: 'asia',
+    maleFirst: ['Min-Jae', 'Heung-Min', 'Kang-In', 'Ji-Sung', 'Jae-Sung', 'Hyun-Woo', 'Tae-Hyun'],
+    femaleFirst: ['Ji-Soo', 'Seo-Yeon', 'Min-Ji', 'Ha-Eun', 'So-Yun', 'Ye-Jin'],
+    last: ['Kim', 'Park', 'Son', 'Lee', 'Cho', 'Hwang', 'Jung', 'Kang', 'Yoon'],
+  },
+  {
+    code: 'CN',
+    name: 'China',
+    region: 'asia',
+    maleFirst: ['Wei', 'Lei', 'Jun', 'Hao', 'Ming', 'Zhen', 'Cheng', 'Bo'],
+    femaleFirst: ['Shuang', 'Lin', 'Mei', 'Xia', 'Jing', 'Ying', 'Yue'],
+    last: ['Wang', 'Zhang', 'Li', 'Chen', 'Liu', 'Yang', 'Wu', 'Zhao', 'Sun', 'Zhou'],
+  },
+  {
+    code: 'PH',
+    name: 'Philippines',
+    region: 'asia',
+    maleFirst: ['Kai', 'Paolo', 'Rafa', 'Mateo', 'Miguel', 'Kiefer', 'Dwight'],
+    femaleFirst: ['Alyssa', 'Bea', 'Jia', 'Mika', 'Camille', 'Tots'],
+    last: ['Santos', 'Reyes', 'Cruz', 'Bautista', 'Mendoza', 'Ramos', 'Sotto', 'Ravena'],
+  },
+  {
+    code: 'IN',
+    name: 'India',
+    region: 'asia',
+    maleFirst: ['Sunil', 'Arjun', 'Rohan', 'Vikram', 'Kabir', 'Dev', 'Aarav'],
+    femaleFirst: ['Aditi', 'Priya', 'Ananya', 'Kavya', 'Meera', 'Riya'],
+    last: ['Chhetri', 'Sharma', 'Patel', 'Verma', 'Singh', 'Nair', 'Rao', 'Kapoor'],
+  },
+  {
+    code: 'IR',
+    name: 'Iran',
+    region: 'asia',
+    maleFirst: ['Mehdi', 'Sardar', 'Alireza', 'Amir', 'Reza', 'Hossein', 'Saeed'],
+    femaleFirst: ['Zahra', 'Parisa', 'Niloofar', 'Maryam', 'Tara'],
+    last: ['Taremi', 'Azmoun', 'Jahanbakhsh', 'Karimi', 'Hosseini', 'Rezaei', 'Mohammadi'],
+  },
+
+  // NORTH AMERICA
+  {
+    code: 'US',
+    name: 'USA',
+    region: 'north_america',
+    maleFirst: ['Jalen', 'Marcus', 'Devon', 'Tyler', 'Christian', 'Caleb', 'Jordan', 'Austin', 'Trey', 'Bryce'],
+    femaleFirst: ['Megan', 'Trinity', 'Sophia', 'Maya', 'Chloe', 'Madison', 'Alyssa', 'Paige', 'Aja'],
+    last: ['Brooks', 'Carter', 'Mitchell', 'Hayes', 'Jenkins', 'Coleman', 'Robinson', 'Bennett', 'Grant', 'Foster', 'Sullivan'],
+  },
+  {
+    code: 'CA',
+    name: 'Canada',
+    region: 'north_america',
+    maleFirst: ['Alphonso', 'Jonathan', 'Shai', 'Jamal', 'Liam', 'Owen', 'Nathan'],
+    femaleFirst: ['Christine', 'Jessie', 'Ashley', 'Kadeisha', 'Emma', 'Quinn'],
+    last: ['Davies', 'David', 'Murray', 'Bouchard', 'Tremblay', 'MacLeod', 'Fraser', 'Brooks'],
+  },
+  {
+    code: 'MX',
+    name: 'Mexico',
+    region: 'north_america',
+    maleFirst: ['Santiago', 'Diego', 'Hirving', 'Raul', 'Edson', 'Luis', 'Cesar'],
+    femaleFirst: ['Charlyn', 'Stephany', 'Katty', 'Rebeca', 'Valeria'],
+    last: ['Gimenez', 'Lozano', 'Alvarez', 'Jimenez', 'Chavez', 'Herrera', 'Ochoa', 'Reyes'],
+  },
+
+  // SOUTH AMERICA
+  {
+    code: 'BR',
+    name: 'Brazil',
+    region: 'south_america',
+    maleFirst: ['Gabriel', 'Vinicius', 'Lucas', 'Matheus', 'Thiago', 'Rafael', 'Bruno', 'Caio'],
+    femaleFirst: ['Marta', 'Debinha', 'Kerolin', 'Rafaelle', 'Beatriz', 'Larissa', 'Gabi'],
+    last: ['Silva', 'Santos', 'Oliveira', 'Costa', 'Pereira', 'Almeida', 'Ribeiro', 'Rocha', 'Barbosa', 'Ferreira'],
+  },
+  {
+    code: 'AR',
+    name: 'Argentina',
+    region: 'south_america',
+    maleFirst: ['Lautaro', 'Julian', 'Enzo', 'Rodrigo', 'Alexis', 'Franco', 'Facundo', 'Matias'],
+    femaleFirst: ['Estefania', 'Yamila', 'Florencia', 'Camila', 'Aldana'],
+    last: ['Martinez', 'Alvarez', 'Fernandez', 'Romero', 'Paredes', 'Molina', 'Medina', 'Gomez'],
+  },
+  {
+    code: 'CO',
+    name: 'Colombia',
+    region: 'south_america',
+    maleFirst: ['Luis', 'James', 'Jhon', 'Mateo', 'Camilo', 'Juan', 'Daniel'],
+    femaleFirst: ['Linda', 'Catalina', 'Mayra', 'Leicy', 'Manuela'],
+    last: ['Diaz', 'Rodriguez', 'Zapata', 'Arias', 'Quintero', 'Ospina', 'Murillo', 'Rios'],
+  },
+  {
+    code: 'UY',
+    name: 'Uruguay',
+    region: 'south_america',
+    maleFirst: ['Federico', 'Darwin', 'Ronald', 'Rodrigo', 'Facundo', 'Nicolas'],
+    femaleFirst: ['Esperanza', 'Belen', 'Sofia', 'Wendy', 'Pamela'],
+    last: ['Valverde', 'Nunez', 'Araujo', 'Bentancur', 'Gimenez', 'Suarez', 'Olivera'],
+  },
+
+  // BALKANS & EASTERN EUROPE
+  {
+    code: 'RS',
+    name: 'Serbia',
+    region: 'balkans_east',
+    maleFirst: ['Nikola', 'Luka', 'Bogdan', 'Milos', 'Stefan', 'Dusan', 'Nemanja', 'Filip'],
+    femaleFirst: ['Milica', 'Jovana', 'Tijana', 'Ivana', 'Jelena', 'Maja'],
+    last: ['Jokic', 'Petrovic', 'Markovic', 'Jovic', 'Stojanovic', 'Popovic', 'Milinkovic', 'Pavlovic'],
+  },
+  {
+    code: 'HR',
+    name: 'Croatia',
+    region: 'balkans_east',
+    maleFirst: ['Luka', 'Mateo', 'Josko', 'Ivan', 'Mario', 'Dario', 'Domagoj'],
+    femaleFirst: ['Ana', 'Ivana', 'Petra', 'Lucija', 'Klara'],
+    last: ['Kovacic', 'Modric', 'Gvardiol', 'Perisic', 'Saric', 'Bogdanovic', 'Babic'],
+  },
+  {
+    code: 'SI',
+    name: 'Slovenia',
+    region: 'balkans_east',
+    maleFirst: ['Luka', 'Jan', 'Goran', 'Benjamin', 'Ziga', 'Klemen'],
+    femaleFirst: ['Kaja', 'Nina', 'Lara', 'Eva', 'Nika'],
+    last: ['Doncic', 'Oblak', 'Dragic', 'Sesko', 'Novak', 'Kralj'],
+  },
+  {
+    code: 'GR',
+    name: 'Greece',
+    region: 'balkans_east',
+    maleFirst: ['Giannis', 'Kostas', 'Vasilis', 'Nikos', 'Dimitris', 'Stefanos'],
+    femaleFirst: ['Maria', 'Elena', 'Sofia', 'Eleni', 'Katerina'],
+    last: ['Sloukas', 'Spanoulis', 'Papadopoulos', 'Nikolaidis', 'Georgiou', 'Tsitsipas'],
+  },
+  {
+    code: 'PL',
+    name: 'Poland',
+    region: 'balkans_east',
+    maleFirst: ['Robert', 'Piotr', 'Kamil', 'Jakub', 'Tomasz', 'Michal'],
+    femaleFirst: ['Iga', 'Ewa', 'Karolina', 'Natalia', 'Paulina'],
+    last: ['Zielinski', 'Kowalski', 'Nowak', 'Kaminski', 'Wisniewski', 'Lewandowski'],
+  },
+
+  // WESTERN & NORTHERN EUROPE
+  {
+    code: 'ES',
+    name: 'Spain',
+    region: 'western_europe',
+    maleFirst: ['Alejandro', 'Pablo', 'Jordi', 'Sergio', 'Carlos', 'Adrian', 'Marc'],
+    femaleFirst: ['Aitana', 'Alexia', 'Alba', 'Lucia', 'Marta', 'Paula', 'Ines'],
+    last: ['Vidal', 'Navarro', 'Torres', 'Hernandez', 'Delgado', 'Ortega', 'Molina', 'Cano'],
+  },
+  {
+    code: 'FR',
+    name: 'France',
+    region: 'western_europe',
+    maleFirst: ['Kylian', 'Antoine', 'Victor', 'Theo', 'Benoit', 'Hugo', 'Jules'],
+    femaleFirst: ['Wendie', 'Camille', 'Delphine', 'Marie', 'Lea', 'Clara'],
+    last: ['Moreau', 'Laurent', 'Lefevre', 'Garnier', 'Chevalier', 'Fontaine', 'Mercier', 'Dupont'],
+  },
+  {
+    code: 'DE',
+    name: 'Germany',
+    region: 'western_europe',
+    maleFirst: ['Florian', 'Jamal', 'Kai', 'Lukas', 'Julian', 'Leon', 'Joshua'],
+    femaleFirst: ['Alexandra', 'Lena', 'Klara', 'Lea', 'Hanna', 'Giulia'],
+    last: ['Wirtz', 'Bauer', 'Richter', 'Berger', 'Wagner', 'Hoffman', 'Weber', 'Brandt'],
+  },
+  {
+    code: 'IT',
+    name: 'Italy',
+    region: 'western_europe',
+    maleFirst: ['Nicolo', 'Federico', 'Marco', 'Alessandro', 'Sandro', 'Lorenzo', 'Jannik'],
+    femaleFirst: ['Sofia', 'Chiara', 'Giulia', 'Elena', 'Valeria', 'Paola'],
+    last: ['Moretti', 'Rossi', 'Bianchi', 'Conti', 'Esposito', 'Lombardi', 'Ricci'],
+  },
+  {
+    code: 'GB',
+    name: 'England',
+    region: 'western_europe',
+    maleFirst: ['Jude', 'Bukayo', 'Phil', 'Declan', 'Oliver', 'Harry', 'Cole'],
+    femaleFirst: ['Lauren', 'Alessia', 'Chloe', 'Georgia', 'Lucy', 'Keira'],
+    last: ['Bellingham', 'Rice', 'Ward', 'Harrison', 'Clarke', 'Sterling', 'Walker'],
+  },
+  {
+    code: 'SE',
+    name: 'Sweden',
+    region: 'western_europe',
+    maleFirst: ['Viktor', 'Emil', 'Henrik', 'Alexander', 'Lucas', 'Filip'],
+    femaleFirst: ['Fridolina', 'Kosovare', 'Stina', 'Hanna', 'Freja'],
+    last: ['Lindqvist', 'Sorensen', 'Bergstrom', 'Holm', 'Ekstrom', 'Forsberg'],
+  },
+
+  // OCEANIA
+  {
+    code: 'AU',
+    name: 'Australia',
+    region: 'oceania',
+    maleFirst: ['Josh', 'Patty', 'Mathew', 'Lachlan', 'Jack', 'Riley', 'Alex'],
+    femaleFirst: ['Sam', 'Caitlin', 'Ellie', 'Steph', 'Hayley', 'Ash'],
+    last: ['Giddey', 'Mills', 'Kerr', 'Ryan', 'Cooper', 'Mitchell', 'Reid', 'Campbell'],
+  },
+  {
+    code: 'NZ',
+    name: 'New Zealand',
+    region: 'oceania',
+    maleFirst: ['Steven', 'Chris', 'Finn', 'Liam', 'Tama', 'Callum'],
+    femaleFirst: ['Ali', 'Ria', 'Hannah', 'Maia', 'Olivia'],
+    last: ['Adams', 'Wood', 'Reid', 'Walker', 'Taylor', 'Bennett'],
+  },
 ];
 
-const FEMALE_FIRST_NAMES = [
-  'Sofia', 'Elena', 'Clara', 'Marta', 'Lucia', 'Ana', 'Milica', 'Camille',
-  'Alba', 'Nadia', 'Freja', 'Valeria', 'Jovana', 'Ines', 'Hanna', 'Beatriz',
-  'Sara', 'Paula', 'Klara', 'Aitana', 'Lea', 'Marina', 'Zoe', 'Eva',
+const REGION_ORDER: AthleteRegion[] = [
+  'africa',
+  'asia',
+  'north_america',
+  'south_america',
+  'balkans_east',
+  'western_europe',
+  'oceania',
 ];
 
-const LAST_NAMES = [
-  'Vidal', 'Kovacic', 'Navarro', 'Petrovic', 'Moretti', 'Silva', 'Lindqvist',
-  'Markovic', 'Torres', 'Rossi', 'Jovic', 'Fernandez', 'Bauer', 'Kowalski',
-  'Hernandez', 'Novak', 'Costa', 'Delgado', 'Sorensen', 'Mendoza', 'Popovic',
-  'Bianchi', 'Alvarez', 'Richter', 'Vargas', 'Kralj', 'Ortega', 'Molina',
-  'Stojanovic', 'Berger', 'Cano', 'Marquez',
-];
+/**
+ * Converts a 2-letter ISO code (e.g. 'JP', 'NG', 'US') into a Unicode regional flag emoji.
+ */
+export function getCountryFlag(code?: string): string {
+  if (!code || code.length !== 2) return '🌍';
+  const upper = code.toUpperCase();
+  const a = upper.charCodeAt(0) - 65;
+  const b = upper.charCodeAt(1) - 65;
+  if (a < 0 || a > 25 || b < 0 || b > 25) return '🌍';
+  return String.fromCodePoint(0x1f1e6 + a, 0x1f1e6 + b);
+}
+
+/**
+ * Backfills nationality & region deterministically for legacy saved athletes.
+ */
+export function inferOriginForAthlete(athlete: Pick<Athlete, 'id' | 'name' | 'nationality' | 'countryName' | 'region'>): {
+  nationality: string;
+  countryName: string;
+  region: AthleteRegion;
+} {
+  if (athlete.nationality && athlete.region) {
+    const match = GLOBAL_COUNTRY_POOLS.find((c) => c.code === athlete.nationality);
+    return {
+      nationality: athlete.nationality,
+      countryName: athlete.countryName ?? match?.name ?? athlete.nationality,
+      region: athlete.region,
+    };
+  }
+  // Try matching by last name first for accurate heritage
+  const surname = athlete.name.split(' ').slice(-1)[0]?.toLowerCase() ?? '';
+  const byLast = GLOBAL_COUNTRY_POOLS.find((c) => c.last.some((l) => l.toLowerCase() === surname));
+  if (byLast) {
+    return { nationality: byLast.code, countryName: byLast.name, region: byLast.region };
+  }
+  let h = 2166136261;
+  const key = `${athlete.id}_${athlete.name}`;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const pool = GLOBAL_COUNTRY_POOLS[Math.abs(h) % GLOBAL_COUNTRY_POOLS.length];
+  return { nationality: pool.code, countryName: pool.name, region: pool.region };
+}
 
 export function computeOverall(
   stats: { attack: number; defense: number; physical: number; tacticalIQ: number },
@@ -63,16 +393,31 @@ export function computeWage(overall: number): number {
   return Math.max(800, Math.round(raw / 100) * 100);
 }
 
-export function pickAthleteName(gender: 'men' | 'women' | 'mixed', rng: Rng): string {
-  const firstPool =
-    gender === 'women'
-      ? FEMALE_FIRST_NAMES
-      : gender === 'men'
-        ? MALE_FIRST_NAMES
-        : rng.chance(0.5)
-          ? MALE_FIRST_NAMES
-          : FEMALE_FIRST_NAMES;
-  return `${rng.pick(firstPool)} ${rng.pick(LAST_NAMES)}`;
+export function pickAthleteIdentity(
+  gender: 'men' | 'women' | 'mixed',
+  rng: Rng,
+  preferredRegion?: AthleteRegion
+): { name: string; nationality: string; countryName: string; region: AthleteRegion } {
+  const region = preferredRegion ?? rng.pick(REGION_ORDER);
+  const regionCountries = GLOBAL_COUNTRY_POOLS.filter((c) => c.region === region);
+  const country = rng.pick(regionCountries.length > 0 ? regionCountries : GLOBAL_COUNTRY_POOLS);
+  const useFemale =
+    gender === 'women' ? true : gender === 'men' ? false : rng.chance(0.5);
+  const firstPool = useFemale ? country.femaleFirst : country.maleFirst;
+  return {
+    name: `${rng.pick(firstPool)} ${rng.pick(country.last)}`,
+    nationality: country.code,
+    countryName: country.name,
+    region: country.region,
+  };
+}
+
+export function pickAthleteName(
+  gender: 'men' | 'women' | 'mixed',
+  rng: Rng,
+  preferredRegion?: AthleteRegion
+): string {
+  return pickAthleteIdentity(gender, rng, preferredRegion).name;
 }
 
 export interface GenerateAthleteOptions {
@@ -81,6 +426,8 @@ export interface GenerateAthleteOptions {
   targetOverall: number;
   age?: number;
   potentialBoost?: number;
+  preferredRegion?: AthleteRegion;
+  portraitVariant?: number;
   rng?: Rng;
 }
 
@@ -119,13 +466,18 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
   const naturalGrowthRoom =
     age <= 19 ? rng.int(14, 24) : age <= 23 ? rng.int(6, 15) : age <= 27 ? rng.int(1, 6) : 0;
   const potential = clamp(overall + (options.potentialBoost ?? naturalGrowthRoom), overall, 96);
+  const identity = pickAthleteIdentity(config.gender, rng, options.preferredRegion);
 
   return {
     id: createId(`ath_${options.sportId.slice(0, 3)}`, rng),
-    name: pickAthleteName(config.gender, rng),
+    name: identity.name,
     sportId: options.sportId,
     position: position.code,
     age,
+    nationality: identity.nationality,
+    countryName: identity.countryName,
+    region: identity.region,
+    portraitVariant: options.portraitVariant ?? rng.int(0, 15),
     attack,
     defense,
     physical,
@@ -173,6 +525,16 @@ export function generateStarterRoster(
   const captainIdx = Math.min(1, starterPositions.length - 1);
   const wonderkidIdx = Math.max(0, starterPositions.length - 1);
 
+  // Shuffle global regions so every new squad is truly international (Africa, Asia, US, South America, Europe, Oceania)
+  const regionCycle = [...REGION_ORDER];
+  for (let i = regionCycle.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const tmp = regionCycle[i];
+    regionCycle[i] = regionCycle[j];
+    regionCycle[j] = tmp;
+  }
+  const usedNames = new Set<string>();
+
   starterPositions.slice(0, config.starterCount).forEach((posCode, index) => {
     let targetOverall = 59 + tierOffset;
     let age = rng.int(22, 27);
@@ -191,28 +553,61 @@ export function generateStarterRoster(
       targetOverall = 59 + wave + tierOffset;
     }
 
-    const athlete = generateAthlete({
+    const preferredRegion = regionCycle[index % regionCycle.length];
+    let athlete = generateAthlete({
       sportId,
       positionCode: posCode,
       targetOverall,
       age,
       potentialBoost,
+      preferredRegion,
+      portraitVariant: index,
       rng,
     });
+    let retries = 0;
+    while (usedNames.has(athlete.name) && retries < 6) {
+      const iden = pickAthleteIdentity(config.gender, rng, preferredRegion);
+      athlete = {
+        ...athlete,
+        name: iden.name,
+        nationality: iden.nationality,
+        countryName: iden.countryName,
+        region: iden.region,
+      };
+      retries++;
+    }
+    usedNames.add(athlete.name);
     roster.push(athlete);
     starterIds.push(athlete.id);
   });
 
   benchPositions.slice(0, config.benchSize).forEach((posCode, index) => {
     const isYoungBench = index === 0;
-    const athlete = generateAthlete({
+    const slotNum = config.starterCount + index;
+    const preferredRegion = regionCycle[slotNum % regionCycle.length];
+    let athlete = generateAthlete({
       sportId,
       positionCode: posCode,
       targetOverall: (isYoungBench ? 54 : 56) + tierOffset,
       age: isYoungBench ? rng.int(18, 20) : rng.int(21, 28),
       potentialBoost: isYoungBench ? rng.int(16, 22) : undefined,
+      preferredRegion,
+      portraitVariant: slotNum,
       rng,
     });
+    let retries = 0;
+    while (usedNames.has(athlete.name) && retries < 6) {
+      const iden = pickAthleteIdentity(config.gender, rng, preferredRegion);
+      athlete = {
+        ...athlete,
+        name: iden.name,
+        nationality: iden.nationality,
+        countryName: iden.countryName,
+        region: iden.region,
+      };
+      retries++;
+    }
+    usedNames.add(athlete.name);
     roster.push(athlete);
   });
 

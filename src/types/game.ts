@@ -155,6 +155,15 @@ export interface SportConfig {
   aiTeamNames: string[];
 }
 
+export type AthleteRegion =
+  | 'africa'
+  | 'asia'
+  | 'north_america'
+  | 'south_america'
+  | 'western_europe'
+  | 'balkans_east'
+  | 'oceania';
+
 /**
  * Unified Athlete Schema across all 8 sports + FM Depth attributes.
  */
@@ -164,6 +173,10 @@ export interface Athlete {
   sportId: SportId;
   position: string;
   age: number;
+  nationality?: string; // ISO-2 country code e.g. 'JP', 'NG', 'US', 'BR', 'RS'
+  countryName?: string;
+  region?: AthleteRegion;
+  portraitVariant?: number;
   attack: number;
   defense: number;
   physical: number;

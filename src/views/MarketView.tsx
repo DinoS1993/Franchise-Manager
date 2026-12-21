@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
-import { computeStarRating } from '../engine/athlete';
+import { computeStarRating, getCountryFlag } from '../engine/athlete';
 import { SCOUT_REGIONS } from '../engine/clubOps';
 import { getAthleteRarity, SPECIAL_ABILITY_META } from '../engine/tactics';
 import { MANUAL_REFRESH_COST } from '../engine/transfers';
@@ -119,6 +119,14 @@ export const MarketView: React.FC = () => {
                           {ath.position}
                         </span>
                         <h3 className="truncate text-sm font-bold text-white">{ath.name}</h3>
+                        {ath.nationality && (
+                          <span
+                            className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-300"
+                            title={ath.countryName ?? ath.nationality}
+                          >
+                            {getCountryFlag(ath.nationality)} {ath.nationality}
+                          </span>
+                        )}
                         <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${rarity.badgeClass}`}>
                           {rarity.label}
                         </span>
@@ -338,6 +346,14 @@ export const MarketView: React.FC = () => {
                             {ath.position}
                           </span>
                           <h3 className="truncate text-sm font-bold text-white">{ath.name}</h3>
+                          {ath.nationality && (
+                            <span
+                              className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-300"
+                              title={ath.countryName ?? ath.nationality}
+                            >
+                              {getCountryFlag(ath.nationality)} {ath.nationality}
+                            </span>
+                          )}
                           <span
                             className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
                               target.isFreeAgent

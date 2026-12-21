@@ -9,7 +9,7 @@ import type {
   SportId,
   TacticStyle,
 } from '../types/game';
-import { getLineupAverageRating, trainAthlete } from './athlete';
+import { getLineupAverageRating, inferOriginForAthlete, trainAthlete } from './athlete';
 import {
   addSeasonPassXp,
   createInitialPrep,
@@ -134,16 +134,23 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
     cohesion: div.cohesion ?? 68,
     detailedTactics: div.detailedTactics ?? getDefaultDetailedTactics(div.sportId),
     prep: div.prep ?? createInitialPrep(),
-    roster: div.roster.map((a, idx) => ({
-      ...a,
-      condition: a.condition ?? 92,
-      sharpness: a.sharpness ?? 78,
-      jerseyNumber: a.jerseyNumber ?? idx + 1,
-      personality: a.personality ?? deterministicPersonality(a.id + a.name),
-      playerRole: a.playerRole ?? getRolesForPosition(a.position)[0],
-      trainingFocus: a.trainingFocus ?? 'attack',
-      contractSeasons: a.contractSeasons ?? (a.age <= 22 ? 4 : 2),
-    })),
+    roster: div.roster.map((a, idx) => {
+      const origin = inferOriginForAthlete(a);
+      return {
+        ...a,
+        nationality: a.nationality ?? origin.nationality,
+        countryName: a.countryName ?? origin.countryName,
+        region: a.region ?? origin.region,
+        portraitVariant: a.portraitVariant ?? idx,
+        condition: a.condition ?? 92,
+        sharpness: a.sharpness ?? 78,
+        jerseyNumber: a.jerseyNumber ?? idx + 1,
+        personality: a.personality ?? deterministicPersonality(a.id + a.name),
+        playerRole: a.playerRole ?? getRolesForPosition(a.position)[0],
+        trainingFocus: a.trainingFocus ?? 'attack',
+        contractSeasons: a.contractSeasons ?? (a.age <= 22 ? 4 : 2),
+      };
+    }),
   };
 }
 

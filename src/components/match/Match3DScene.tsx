@@ -1104,7 +1104,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       setLoadedAnims([]);
       if (gltf.animations.length > 0) {
         bindClipsToAllPlayers(gltf.animations, targetBoneNames, targetPrefix, false);
-        allPlayers.forEach((p) => switchPlayerAnim(p, 'run', 1));
+        allPlayers.forEach((p) => {
+          switchPlayerAnim(p, 'run', 1);
+          // Evaluate 1 pose frame immediately so models never freeze in T-pose if loaded while paused
+          p.mixer?.update(0.016);
+        });
       }
       setGlbStatus('loaded');
 
@@ -1220,7 +1224,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const lookTarget = new THREE.Vector3(0, 0.8, 0);
 
     let passIdx = 0;
-    let lastPassSwitch = 0;
+    let simTimeMs = 0;
+    let lastPassSwitchSimMs = 0;
+    let lastEventIdSeen = '';
+    let eventPulseSimMs = -99_999;
     let prevFrameMs = performance.now();
     let rafId = 0;
 
@@ -1228,148 +1235,158 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, Math.max(0.001, (timeMs - prevFrameMs) / 1000));
       prevFrameMs = timeMs;
-      const t = timeMs * 0.001;
       const cur = stateRef.current;
 
-      ledTex.offset.x = (t * 0.04) % 1;
+      if (cur.latestEvent && cur.latestEvent.id !== lastEventIdSeen) {
+        lastEventIdSeen = cur.latestEvent.id;
+        eventPulseSimMs = simTimeMs;
+      }
 
       const ev = cur.latestEvent;
-      const sinceEv = (timeMs - cur.eventPulseAt) / 1000;
-      const isScorePulse = ev?.type === 'score' && sinceEv < 2.4;
+      const sinceEv = (simTimeMs - eventPulseSimMs) / 1000;
+      const isScorePulse = cur.isPlaying && ev?.type === 'score' && sinceEv < 2.4;
 
-      // Realistic Passing Chains, Event-Driven Shots & Clean Defensive Tackles
-      if (ev && ev.team !== 'neutral' && sinceEv < 2.4) {
-        const dir = ev.team === 'home' ? 1 : -1;
-        if (ev.type === 'score') {
-          const arc = Math.sin(Math.min(1, sinceEv / 0.85) * Math.PI);
-          ballTarget.set(
-            dir * (halfLen - 0.9),
-            dims.hasHoops ? 3.25 + arc * 2.1 : dims.hasNetCenter ? 2.5 + arc * 2.4 : 1.1 + arc * 2.6,
-            Math.sin(t * 2) * 1.1
-          );
-          goalFlash.intensity = Math.max(0, (2.4 - sinceEv) * 4.5);
-          goalFlash.color.set(ev.team === 'home' ? homeColor : awayColor);
-        } else {
-          const teamPool = ev.team === 'home' ? homePlayers : awayPlayers;
-          const holder = teamPool[Math.floor(t) % teamPool.length];
-          if (sinceEv < 0.35 && holder && ev.type === 'defense' && !holder.isGk) {
-            holder.lockedState = 'tackle';
-            holder.actionLockUntilMs = timeMs + 680;
-          }
-          ballTarget.set(
-            holder.root.position.x + dir * 1.2,
-            dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.1 + Math.abs(Math.sin(t * 6)) * 0.9 : dims.ballRadius,
-            holder.root.position.z
-          );
-          goalFlash.intensity *= 0.88;
-        }
-      } else {
-        goalFlash.intensity *= 0.9;
-        if (timeMs - lastPassSwitch > 1650) {
-          lastPassSwitch = timeMs;
-          passIdx = (passIdx + 1) % allPlayers.length;
-        }
-        const targetPlayer = allPlayers[passIdx];
-        const passArc = Math.abs(Math.sin(t * 2.6)) * (dims.hasNetCenter ? 3.8 : dims.hasHoops ? 1.8 : 0.7);
-        ballTarget.set(
-          targetPlayer.root.position.x,
-          dims.isIce ? dims.ballRadius : dims.ballRadius + passArc,
-          targetPlayer.root.position.z
-        );
-      }
+      // Strictly freeze ALL animations, player movement, ball physics, LED boards & crowd when paused
+      if (cur.isPlaying) {
+        simTimeMs += dt * 1000;
+        const t = simTimeMs * 0.001;
 
-      ball.position.lerp(ballTarget, cur.isPlaying ? 0.1 : 0.02);
-      ball.rotation.x += 0.12;
-      ball.rotation.z += 0.08;
+        ledTex.offset.x = (t * 0.04) % 1;
 
-      let nearest = allPlayers[0];
-      let bestDist = Infinity;
-      for (const p of allPlayers) {
-        const d = Math.hypot(ball.position.x - p.root.position.x, ball.position.z - p.root.position.z);
-        if (d < bestDist) {
-          bestDist = d;
-          nearest = p;
-        }
-      }
-
-      const tacticShift =
-        cur.userTactic === 'attacking'
-          ? halfLen * 0.16
-          : cur.userTactic === 'defensive'
-            ? -halfLen * 0.13
-            : 0;
-
-      for (const p of allPlayers) {
-        const isUserPlayer = p.isHome === userIsHome;
-        const shift = isUserPlayer ? (p.isHome ? tacticShift : -tacticShift) : 0;
-        const pull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.09 : 0.3;
-        let tx = p.baseX + shift * (p.isGk ? 0.15 : 1) + (ball.position.x - p.baseX) * pull + Math.sin(t * 1.4 + p.phase) * (p.isGk ? 0.35 : 1.2);
-        const tz = p.baseZ + (ball.position.z - p.baseZ) * (p.isGk ? 0.2 : 0.26) + Math.cos(t * 1.3 + p.phase) * (p.isGk ? 0.45 : 0.95);
-
-        if (dims.hasNetCenter) {
-          tx = p.isHome ? Math.min(-1.5, tx) : Math.max(1.5, tx);
-        } else {
-          tx = Math.max(-halfLen + 1.4, Math.min(halfLen - 1.4, tx));
-        }
-
-        const nx = p.root.position.x + (tx - p.root.position.x) * 0.065;
-        const nz = p.root.position.z + (Math.max(-halfWid + 1.2, Math.min(halfWid - 1.2, tz)) - p.root.position.z) * 0.065;
-        const vx = nx - p.prevX;
-        const vz = nz - p.prevZ;
-        const speedMag = Math.hypot(vx, vz);
-
-        p.root.position.x = nx;
-        p.root.position.z = nz;
-        p.root.position.y = 0; // Always strictly grounded on turf — zero vertical bouncing!
-        p.prevX = nx;
-        p.prevZ = nz;
-
-        const faceX = speedMag > 0.015 ? vx : ball.position.x - nx;
-        const faceZ = speedMag > 0.015 ? vz : ball.position.z - nz;
-        const isCarrier = p === nearest && bestDist < 2.2;
-        const oppClosing =
-          !isCarrier &&
-          p.isHome !== nearest.isHome &&
-          !p.isGk &&
-          Math.hypot(nearest.root.position.x - nx, nearest.root.position.z - nz) < 2.1;
-        if (oppClosing && p.actionLockUntilMs < timeMs - 3200) {
-          p.lockedState = 'tackle';
-          p.actionLockUntilMs = timeMs + 680;
-        }
-        const isTackling = p.actionLockUntilMs > timeMs && p.lockedState === 'tackle';
-
-        p.root.rotation.y = Math.atan2(faceX, faceZ);
-
-        // Clean Running + Tackle Only State Machine
-        if (p.mixer) {
-          if (isTackling && p.actionPools.tackle && p.actionPools.tackle.length > 0) {
-            switchPlayerAnim(p, 'tackle', 1.1);
+        // Realistic Passing Chains, Event-Driven Shots & Clean Defensive Tackles
+        if (ev && ev.team !== 'neutral' && sinceEv < 2.4) {
+          const dir = ev.team === 'home' ? 1 : -1;
+          if (ev.type === 'score') {
+            const arc = Math.sin(Math.min(1, sinceEv / 0.85) * Math.PI);
+            ballTarget.set(
+              dir * (halfLen - 0.9),
+              dims.hasHoops ? 3.25 + arc * 2.1 : dims.hasNetCenter ? 2.5 + arc * 2.4 : 1.1 + arc * 2.6,
+              Math.sin(t * 2) * 1.1
+            );
+            goalFlash.intensity = Math.max(0, (2.4 - sinceEv) * 4.5);
+            goalFlash.color.set(ev.team === 'home' ? homeColor : awayColor);
           } else {
-            const runTempo = speedMag < 0.02 ? 0.16 : Math.max(0.55, Math.min(1.65, speedMag * 16));
-            switchPlayerAnim(p, 'run', runTempo);
+            const teamPool = ev.team === 'home' ? homePlayers : awayPlayers;
+            const holder = teamPool[Math.floor(t) % teamPool.length];
+            if (sinceEv < 0.35 && holder && ev.type === 'defense' && !holder.isGk) {
+              holder.lockedState = 'tackle';
+              holder.actionLockUntilMs = simTimeMs + 680;
+            }
+            ballTarget.set(
+              holder.root.position.x + dir * 1.2,
+              dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.1 + Math.abs(Math.sin(t * 6)) * 0.9 : dims.ballRadius,
+              holder.root.position.z
+            );
+            goalFlash.intensity *= 0.88;
           }
-          p.mixer.update(dt);
         } else {
-          const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedMag * 7.5 + 0.12);
-          const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
-          p.leftLeg.rotation.x = swing;
-          p.rightLeg.rotation.x = -swing;
-          p.leftArm.rotation.x = -swing * 0.85;
-          p.rightArm.rotation.x = swing * 0.85;
+          goalFlash.intensity *= 0.9;
+          if (simTimeMs - lastPassSwitchSimMs > 1650) {
+            lastPassSwitchSimMs = simTimeMs;
+            passIdx = (passIdx + 1) % allPlayers.length;
+          }
+          const targetPlayer = allPlayers[passIdx];
+          const passArc = Math.abs(Math.sin(t * 2.6)) * (dims.hasNetCenter ? 3.8 : dims.hasHoops ? 1.8 : 0.7);
+          ballTarget.set(
+            targetPlayer.root.position.x,
+            dims.isIce ? dims.ballRadius : dims.ballRadius + passArc,
+            targetPlayer.root.position.z
+          );
         }
-      }
 
-      carrierRing.position.x = nearest.root.position.x;
-      carrierRing.position.z = nearest.root.position.z;
+        ball.position.lerp(ballTarget, 0.1);
+        ball.rotation.x += 0.12;
+        ball.rotation.z += 0.08;
 
-      if (isScorePulse) {
-        for (let i = 0; i < fanMeta.length; i++) {
-          const fm = fanMeta[i];
-          dummy.position.set(fm.x, fm.y + Math.abs(Math.sin(t * 10 + fm.phase)) * 0.55, fm.z);
-          dummy.updateMatrix();
-          fanMesh.setMatrixAt(i, dummy.matrix);
+        let nearest = allPlayers[0];
+        let bestDist = Infinity;
+        for (const p of allPlayers) {
+          const d = Math.hypot(ball.position.x - p.root.position.x, ball.position.z - p.root.position.z);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = p;
+          }
         }
-        fanMesh.instanceMatrix.needsUpdate = true;
+
+        const tacticShift =
+          cur.userTactic === 'attacking'
+            ? halfLen * 0.16
+            : cur.userTactic === 'defensive'
+              ? -halfLen * 0.13
+              : 0;
+
+        for (const p of allPlayers) {
+          const isUserPlayer = p.isHome === userIsHome;
+          const shift = isUserPlayer ? (p.isHome ? tacticShift : -tacticShift) : 0;
+          const pull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.09 : 0.3;
+          let tx = p.baseX + shift * (p.isGk ? 0.15 : 1) + (ball.position.x - p.baseX) * pull + Math.sin(t * 1.4 + p.phase) * (p.isGk ? 0.35 : 1.2);
+          const tz = p.baseZ + (ball.position.z - p.baseZ) * (p.isGk ? 0.2 : 0.26) + Math.cos(t * 1.3 + p.phase) * (p.isGk ? 0.45 : 0.95);
+
+          if (dims.hasNetCenter) {
+            tx = p.isHome ? Math.min(-1.5, tx) : Math.max(1.5, tx);
+          } else {
+            tx = Math.max(-halfLen + 1.4, Math.min(halfLen - 1.4, tx));
+          }
+
+          const nx = p.root.position.x + (tx - p.root.position.x) * 0.065;
+          const nz = p.root.position.z + (Math.max(-halfWid + 1.2, Math.min(halfWid - 1.2, tz)) - p.root.position.z) * 0.065;
+          const vx = nx - p.prevX;
+          const vz = nz - p.prevZ;
+          const speedMag = Math.hypot(vx, vz);
+
+          p.root.position.x = nx;
+          p.root.position.z = nz;
+          p.root.position.y = 0; // Always strictly grounded on turf — zero vertical bouncing!
+          p.prevX = nx;
+          p.prevZ = nz;
+
+          const faceX = speedMag > 0.015 ? vx : ball.position.x - nx;
+          const faceZ = speedMag > 0.015 ? vz : ball.position.z - nz;
+          const isCarrier = p === nearest && bestDist < 2.2;
+          const oppClosing =
+            !isCarrier &&
+            p.isHome !== nearest.isHome &&
+            !p.isGk &&
+            Math.hypot(nearest.root.position.x - nx, nearest.root.position.z - nz) < 2.1;
+          if (oppClosing && p.actionLockUntilMs < simTimeMs - 3200) {
+            p.lockedState = 'tackle';
+            p.actionLockUntilMs = simTimeMs + 680;
+          }
+          const isTackling = p.actionLockUntilMs > simTimeMs && p.lockedState === 'tackle';
+
+          p.root.rotation.y = Math.atan2(faceX, faceZ);
+
+          // Clean Running + Tackle Only State Machine
+          if (p.mixer) {
+            if (isTackling && p.actionPools.tackle && p.actionPools.tackle.length > 0) {
+              switchPlayerAnim(p, 'tackle', 1.1);
+            } else {
+              const runTempo = speedMag < 0.02 ? 0.16 : Math.max(0.55, Math.min(1.65, speedMag * 16));
+              switchPlayerAnim(p, 'run', runTempo);
+            }
+            p.mixer.update(dt);
+          } else {
+            const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedMag * 7.5 + 0.12);
+            const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
+            p.leftLeg.rotation.x = swing;
+            p.rightLeg.rotation.x = -swing;
+            p.leftArm.rotation.x = -swing * 0.85;
+            p.rightArm.rotation.x = swing * 0.85;
+          }
+        }
+
+        carrierRing.position.x = nearest.root.position.x;
+        carrierRing.position.z = nearest.root.position.z;
+
+        if (isScorePulse) {
+          for (let i = 0; i < fanMeta.length; i++) {
+            const fm = fanMeta[i];
+            dummy.position.set(fm.x, fm.y + Math.abs(Math.sin(t * 10 + fm.phase)) * 0.55, fm.z);
+            dummy.updateMatrix();
+            fanMesh.setMatrixAt(i, dummy.matrix);
+          }
+          fanMesh.instanceMatrix.needsUpdate = true;
+        }
       }
 
       if (cur.cameraMode === 'tactical') {

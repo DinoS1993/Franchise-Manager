@@ -19,6 +19,7 @@ import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import {
   computeStarRating,
+  getCountryFlag,
   getLineupAverageRating,
   getTrainingCooldownRemainingMs,
 } from '../engine/athlete';
@@ -145,6 +146,14 @@ export const RosterView: React.FC = () => {
                   {athlete.position}
                 </span>
                 <p className="truncate text-sm font-bold text-white">{athlete.name}</p>
+                {athlete.nationality && (
+                  <span
+                    className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-300"
+                    title={athlete.countryName ?? athlete.nationality}
+                  >
+                    {getCountryFlag(athlete.nationality)} {athlete.nationality}
+                  </span>
+                )}
                 <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${rarity.badgeClass}`}>
                   {rarity.label}
                 </span>

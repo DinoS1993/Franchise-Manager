@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { getSportConfig } from '../../data/sports';
+import { getCountryFlag, inferOriginForAthlete } from '../../engine/athlete';
 import { getAthleteRarity } from '../../engine/tactics';
-import type { Athlete } from '../../types/game';
+import type { Athlete, AthleteRegion } from '../../types/game';
 
 interface AthletePortraitProps {
   athlete: Athlete;
@@ -19,21 +20,47 @@ function hashStr(input: string): number {
   return Math.abs(h);
 }
 
-const MALE_PORTRAITS = [
-  '/assets/portraits/m1.jpg',
-  '/assets/portraits/m2.jpg',
-  '/assets/portraits/m3.jpg',
-  '/assets/portraits/m4.jpg',
-  '/assets/portraits/m5.jpg',
-  '/assets/portraits/m6.jpg',
-];
+// Region-matched studio photography pools (ready to expand seamlessly as more AI portraits are added)
+const MALE_BY_REGION: Record<AthleteRegion, string[]> = {
+  africa: ['/assets/portraits/m2.jpg', '/assets/portraits/m4.jpg'],
+  asia: ['/assets/portraits/m6.jpg', '/assets/portraits/m4.jpg'],
+  north_america: [
+    '/assets/portraits/m2.jpg',
+    '/assets/portraits/m5.jpg',
+    '/assets/portraits/m1.jpg',
+    '/assets/portraits/m4.jpg',
+    '/assets/portraits/m6.jpg',
+  ],
+  south_america: ['/assets/portraits/m4.jpg', '/assets/portraits/m3.jpg', '/assets/portraits/m2.jpg'],
+  balkans_east: ['/assets/portraits/m3.jpg', '/assets/portraits/m1.jpg', '/assets/portraits/m5.jpg'],
+  western_europe: [
+    '/assets/portraits/m5.jpg',
+    '/assets/portraits/m1.jpg',
+    '/assets/portraits/m3.jpg',
+    '/assets/portraits/m2.jpg',
+  ],
+  oceania: ['/assets/portraits/m5.jpg', '/assets/portraits/m1.jpg', '/assets/portraits/m4.jpg'],
+};
 
-const FEMALE_PORTRAITS = [
-  '/assets/portraits/f1.jpg',
-  '/assets/portraits/f2.jpg',
-  '/assets/portraits/f3.jpg',
-  '/assets/portraits/f4.jpg',
-];
+const FEMALE_BY_REGION: Record<AthleteRegion, string[]> = {
+  africa: ['/assets/portraits/f2.jpg', '/assets/portraits/f3.jpg'],
+  asia: ['/assets/portraits/f3.jpg', '/assets/portraits/f1.jpg'],
+  north_america: [
+    '/assets/portraits/f2.jpg',
+    '/assets/portraits/f4.jpg',
+    '/assets/portraits/f1.jpg',
+    '/assets/portraits/f3.jpg',
+  ],
+  south_america: ['/assets/portraits/f3.jpg', '/assets/portraits/f2.jpg', '/assets/portraits/f1.jpg'],
+  balkans_east: ['/assets/portraits/f1.jpg', '/assets/portraits/f3.jpg', '/assets/portraits/f4.jpg'],
+  western_europe: [
+    '/assets/portraits/f4.jpg',
+    '/assets/portraits/f1.jpg',
+    '/assets/portraits/f3.jpg',
+    '/assets/portraits/f2.jpg',
+  ],
+  oceania: ['/assets/portraits/f4.jpg', '/assets/portraits/f1.jpg', '/assets/portraits/f3.jpg'],
+};
 
 const SIZE_CLASSES = {
   xs: 'h-8 w-8 rounded-lg',
@@ -42,17 +69,68 @@ const SIZE_CLASSES = {
   lg: 'h-24 w-24 rounded-2xl',
 };
 
-const STUDIO_FILTERS = [
-  'contrast(1.04) saturate(1.05)',
-  'contrast(1.06) brightness(1.02) saturate(0.96)',
-  'contrast(1.05) brightness(0.98) saturate(1.08)',
-  'contrast(1.03) saturate(1.02)',
+interface StudioLookPreset {
+  filter: string;
+  rimGlow: string;
+  scale: number;
+  objectPos: string;
+}
+
+const STUDIO_LOOKS: StudioLookPreset[] = [
+  {
+    filter: 'contrast(1.06) saturate(1.06) brightness(1.02)',
+    rimGlow: 'radial-gradient(circle at 18% 15%, rgba(56,189,248,0.28), transparent 55%)',
+    scale: 1.06,
+    objectPos: '50% 10%',
+  },
+  {
+    filter: 'contrast(1.08) saturate(0.95) brightness(0.98) sepia(0.06)',
+    rimGlow: 'radial-gradient(circle at 82% 18%, rgba(251,191,36,0.26), transparent 55%)',
+    scale: 1.12,
+    objectPos: '46% 8%',
+  },
+  {
+    filter: 'contrast(1.05) saturate(1.12) brightness(1.0)',
+    rimGlow: 'radial-gradient(circle at 20% 22%, rgba(52,211,153,0.24), transparent 52%)',
+    scale: 1.09,
+    objectPos: '54% 12%',
+  },
+  {
+    filter: 'contrast(1.1) saturate(0.92) brightness(1.03)',
+    rimGlow: 'radial-gradient(circle at 84% 20%, rgba(244,63,94,0.24), transparent 52%)',
+    scale: 1.14,
+    objectPos: '50% 6%',
+  },
+  {
+    filter: 'contrast(1.04) saturate(1.08) brightness(0.97) hue-rotate(-4deg)',
+    rimGlow: 'radial-gradient(circle at 16% 18%, rgba(129,140,248,0.28), transparent 55%)',
+    scale: 1.07,
+    objectPos: '48% 11%',
+  },
+  {
+    filter: 'contrast(1.07) saturate(1.02) brightness(1.04) hue-rotate(4deg)',
+    rimGlow: 'radial-gradient(circle at 80% 14%, rgba(34,211,238,0.26), transparent 52%)',
+    scale: 1.11,
+    objectPos: '52% 9%',
+  },
+  {
+    filter: 'contrast(1.09) saturate(0.98) brightness(0.99)',
+    rimGlow: 'radial-gradient(circle at 50% 8%, rgba(249,115,22,0.22), transparent 54%)',
+    scale: 1.13,
+    objectPos: '47% 13%',
+  },
+  {
+    filter: 'contrast(1.03) saturate(1.04) brightness(1.01)',
+    rimGlow: 'radial-gradient(circle at 22% 16%, rgba(168,85,247,0.24), transparent 55%)',
+    scale: 1.08,
+    objectPos: '53% 8%',
+  },
 ];
 
 /**
  * Photorealistic Studio Sports Portrait renderer (EA FC / Football Manager media-day style).
- * Maps each athlete deterministically to a high-resolution studio sports photograph
- * with club-colored ambient rim lighting, rarity border glow, and jersey number badge.
+ * Matches each athlete's region & gender to studio sports photography, layered with
+ * distinct media-day lighting grades, club-colored jersey wash, rarity glow, and country flag badge.
  */
 export const AthletePortrait: React.FC<AthletePortraitProps> = ({
   athlete,
@@ -66,15 +144,18 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
 
   const meta = useMemo(() => {
     const h = hashStr(`${athlete.id}_${athlete.name}`);
+    const origin = inferOriginForAthlete(athlete);
     const isFemale =
       config.gender === 'women' ||
       (config.gender === 'mixed' && h % 2 === 1);
-    const pool = isFemale ? FEMALE_PORTRAITS : MALE_PORTRAITS;
-    const src = pool[h % pool.length];
-    const flipX = ((h >> 4) & 1) === 1;
-    const filter = STUDIO_FILTERS[(h >> 6) % STUDIO_FILTERS.length];
-    return { src, flipX, filter };
-  }, [athlete.id, athlete.name, config.gender]);
+    const pool = isFemale ? FEMALE_BY_REGION[origin.region] : MALE_BY_REGION[origin.region];
+    const variantSeed = athlete.portraitVariant ?? h;
+    const src = pool[Math.abs(variantSeed + (h >> 3)) % pool.length];
+    const flipX = ((variantSeed + (h >> 4)) & 1) === 1;
+    const look = STUDIO_LOOKS[Math.abs(variantSeed + (h >> 6)) % STUDIO_LOOKS.length];
+    const flag = getCountryFlag(origin.nationality);
+    return { src, flipX, look, flag, nationality: origin.nationality, countryName: origin.countryName };
+  }, [athlete, config.gender]);
 
   const borderStyle =
     rarity.tier === 'legend'
@@ -97,7 +178,7 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
   return (
     <div
       className={`relative shrink-0 overflow-hidden bg-slate-950 ${SIZE_CLASSES[size]} ${borderStyle}`}
-      title={`${athlete.name} (${athlete.position} · ${athlete.overall} OVR)`}
+      title={`${athlete.name} · ${meta.countryName} (${athlete.position} · ${athlete.overall} OVR)`}
     >
       {!imgFailed ? (
         <img
@@ -106,10 +187,13 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
           loading="lazy"
           onError={() => setImgFailed(true)}
           style={{
-            filter: meta.filter,
-            transform: meta.flipX ? 'scaleX(-1) scale(1.06)' : 'scale(1.06)',
+            filter: meta.look.filter,
+            objectPosition: meta.look.objectPos,
+            transform: meta.flipX
+              ? `scaleX(-1) scale(${meta.look.scale})`
+              : `scale(${meta.look.scale})`,
           }}
-          className="h-full w-full object-cover object-top"
+          className="h-full w-full object-cover"
         />
       ) : (
         <div
@@ -122,15 +206,29 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
         </div>
       )}
 
-      {/* Club-color studio rim lighting & lower jersey vignette */}
+      {/* Distinct studio rim-light color grade */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{ background: meta.look.rimGlow }}
+      />
+
+      {/* Dynamic club-color jersey wash & lower vignette */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
-          background: `linear-gradient(180deg, transparent 52%, ${clubPrimary}42 84%, rgba(2,6,23,0.92) 100%)`,
+          background: `linear-gradient(180deg, transparent 54%, ${clubPrimary}52 82%, rgba(2,6,23,0.92) 100%)`,
+          mixBlendMode: 'screen',
+          opacity: 0.48,
+        }}
+      />
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `linear-gradient(180deg, transparent 58%, ${clubPrimary}38 86%, rgba(2,6,23,0.9) 100%)`,
         }}
       />
 
-      {/* Subtle club color shoulder bar */}
+      {/* Club color bottom trim */}
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
         style={{
@@ -138,11 +236,20 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
         }}
       />
 
+      {/* Country Flag Badge */}
+      {size === 'lg' ? (
+        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 ring-1 ring-white/15 backdrop-blur-sm">
+          {meta.flag} {meta.nationality}
+        </span>
+      ) : size === 'md' ? (
+        <span className="pointer-events-none absolute left-1 top-1 rounded bg-slate-950/80 px-1 py-[1px] text-[9px] leading-none ring-1 ring-white/15">
+          {meta.flag}
+        </span>
+      ) : null}
+
       {/* Jersey number tag on md/lg */}
       {(size === 'md' || size === 'lg') && athlete.jerseyNumber !== undefined && (
-        <span
-          className="pointer-events-none absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 py-[1px] font-mono-num text-[9px] font-extrabold text-white ring-1 ring-white/15"
-        >
+        <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 py-[1px] font-mono-num text-[9px] font-extrabold text-white ring-1 ring-white/15">
           #{athlete.jerseyNumber}
         </span>
       )}
@@ -150,8 +257,10 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
       {/* Subtle rarity sparkle corner for World Class / Legend */}
       {(rarity.tier === 'legend' || rarity.tier === 'world_class') && size !== 'xs' && (
         <span
-          className={`pointer-events-none absolute left-1 top-1 h-1.5 w-1.5 rounded-full ${
-            rarity.tier === 'legend' ? 'bg-amber-300 shadow-[0_0_6px_#fbbf24]' : 'bg-cyan-300 shadow-[0_0_6px_#22d3ee]'
+          className={`pointer-events-none absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${
+            rarity.tier === 'legend'
+              ? 'bg-amber-300 shadow-[0_0_6px_#fbbf24]'
+              : 'bg-cyan-300 shadow-[0_0_6px_#22d3ee]'
           }`}
         />
       )}

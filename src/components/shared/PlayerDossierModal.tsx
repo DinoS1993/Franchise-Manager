@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { getSportConfig } from '../../data/sports';
 import { useGame } from '../../context/GameContext';
-import { computeStarRating, getTrainingCooldownRemainingMs } from '../../engine/athlete';
+import { computeStarRating, getCountryFlag, getTrainingCooldownRemainingMs, inferOriginForAthlete } from '../../engine/athlete';
 import { canInductHallOfFame, createInitialSupplies } from '../../engine/clubOps';
 import { getRolesForPosition } from '../../engine/fmSystems';
 import {
@@ -55,6 +55,7 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
   const roles = getRolesForPosition(athlete.position);
   const renewFee = Math.max(15_000, Math.round((athlete.wage * 6) / 1000) * 1000);
   const hofEligible = canInductHallOfFame(athlete);
+  const origin = inferOriginForAthlete(athlete);
 
   return (
     <div
@@ -77,6 +78,9 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded bg-sky-500/20 px-2 py-0.5 font-mono-num text-xs font-bold text-sky-300">
                   #{athlete.jerseyNumber ?? 9} · {athlete.position}
+                </span>
+                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-200">
+                  {getCountryFlag(origin.nationality)} {origin.countryName}
                 </span>
                 <span className={`rounded border px-2 py-0.5 text-[10px] font-bold uppercase ${rarity.badgeClass}`}>
                   {rarity.label}

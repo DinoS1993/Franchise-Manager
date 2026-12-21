@@ -338,48 +338,56 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
     const ball = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, trail: [] as { x: number; y: number }[] };
     let carrierIdx = 0;
-    let lastPassSwitch = 0;
+    let lastPassSwitchSimMs = 0;
+    let simTimeMs = 0;
+    let prevTs = performance.now();
     let rafId = 0;
-    const startTs = performance.now();
 
     const renderFrame = (nowTs: number) => {
       rafId = requestAnimationFrame(renderFrame);
-      const t = (nowTs - startTs) / 1000;
+      const dtMs = Math.min(50, Math.max(1, nowTs - prevTs));
+      prevTs = nowTs;
       const st = stateRef.current;
+      if (st.isPlaying) {
+        simTimeMs += dtMs;
+      }
+      const t = simTimeMs / 1000;
       const ev = st.latestEvent;
       const pulseAge = (nowTs - st.eventPulseAt) / 1000;
 
       drawSportSurface(ctx, sportId, W, H, homeColor);
 
       const attackingHome = ev?.team === 'home' ? true : ev?.team === 'away' ? false : Math.sin(t * 0.35) > 0;
-      const isGoalPulse = ev?.type === 'score' && pulseAge < 2.2;
+      const isGoalPulse = st.isPlaying && ev?.type === 'score' && pulseAge < 2.2;
       const tacticShift = st.userTactic === 'attacking' ? 44 : st.userTactic === 'defensive' ? -38 : 0;
 
-      // Choose ball target
-      if (isGoalPulse) {
-        ball.tx = ev.team === 'home' ? W - pad - 8 : pad + 8;
-        ball.ty = H / 2 + Math.sin(t * 14) * 14;
-      } else if (st.isPlaying) {
-        if (nowTs - lastPassSwitch > 1300) {
-          lastPassSwitch = nowTs;
-          const teamIndices = dots
-            .map((d, idx) => ({ d, idx }))
-            .filter((o) => o.d.isHome === attackingHome && o.idx % perSide !== 0);
-          if (teamIndices.length > 0) {
-            carrierIdx = teamIndices[Math.floor(Math.abs(Math.sin(t * 3.7) * 99)) % teamIndices.length].idx;
+      // Choose ball target & advance ball ONLY while playing
+      if (st.isPlaying) {
+        if (isGoalPulse) {
+          ball.tx = ev.team === 'home' ? W - pad - 8 : pad + 8;
+          ball.ty = H / 2 + Math.sin(t * 14) * 14;
+        } else {
+          if (simTimeMs - lastPassSwitchSimMs > 1300) {
+            lastPassSwitchSimMs = simTimeMs;
+            const teamIndices = dots
+              .map((d, idx) => ({ d, idx }))
+              .filter((o) => o.d.isHome === attackingHome && o.idx % perSide !== 0);
+            if (teamIndices.length > 0) {
+              carrierIdx = teamIndices[Math.floor(Math.abs(Math.sin(t * 3.7) * 99)) % teamIndices.length].idx;
+            }
+          }
+          const carrier = dots[carrierIdx];
+          if (carrier) {
+            ball.tx = carrier.x + (carrier.isHome ? 12 : -12);
+            ball.ty = carrier.y;
           }
         }
-        const carrier = dots[carrierIdx];
-        if (carrier) {
-          ball.tx = carrier.x + (carrier.isHome ? 12 : -12);
-          ball.ty = carrier.y;
-        }
-      }
 
-      ball.x += (ball.tx - ball.x) * 0.14;
-      ball.y += (ball.ty - ball.y) * 0.14;
-      ball.trail.push({ x: ball.x, y: ball.y });
-      if (ball.trail.length > 18) ball.trail.shift();
+        ball.x += (ball.tx - ball.x) * 0.14;
+        ball.y += (ball.ty - ball.y) * 0.14;
+        ball.trail.push({ x: ball.x, y: ball.y });
+        if (ball.trail.length > 18) ball.trail.shift();
+      }
 
       // Draw glowing passing / shot trail
       if (ball.trail.length > 2) {
@@ -417,14 +425,14 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           Math.min(H - pad - 16, d.baseY + (ball.y - H / 2) * (isGk ? 0.18 : 0.25) + Math.cos(t * 1.2 + d.phase) * 12)
         );
 
-        const prevX = d.x;
-        const prevY = d.y;
         if (st.isPlaying) {
+          const prevX = d.x;
+          const prevY = d.y;
           d.x += (targetX - d.x) * 0.065;
           d.y += (targetY - d.y) * 0.065;
+          d.vx = d.x - prevX;
+          d.vy = d.y - prevY;
         }
-        d.vx = d.x - prevX;
-        d.vy = d.y - prevY;
 
         const isCarrier = idx === carrierIdx && !isGoalPulse;
         const col = d.isHome ? homeColor : awayColor;

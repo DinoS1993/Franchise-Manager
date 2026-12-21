@@ -128,6 +128,7 @@ export interface ScoutRegionSpec {
   id: string;
   name: string;
   specialty: string;
+  preferredRegion: import('../types/game').AthleteRegion;
   cost: number;
   durationMs: number;
   ovrBonus: number;
@@ -139,6 +140,7 @@ export const SCOUT_REGIONS: ScoutRegionSpec[] = [
     id: 'balkans',
     name: 'Balkans & Adriatic',
     specialty: 'Elite Basketball, Water Polo, Volleyball & Tennis IQ',
+    preferredRegion: 'balkans_east',
     cost: 120_000,
     durationMs: 180_000, // 3 min (15s in Dev Fast Mode)
     ovrBonus: 4,
@@ -148,24 +150,47 @@ export const SCOUT_REGIONS: ScoutRegionSpec[] = [
     id: 'iberia',
     name: 'Iberia & Western Europe',
     specialty: 'Technical Football, Handball & Playmakers',
+    preferredRegion: 'western_europe',
     cost: 140_000,
     durationMs: 180_000,
     ovrBonus: 5,
     potBonus: 14,
   },
   {
+    id: 'africa',
+    name: 'West & North Africa',
+    specialty: 'Explosive Athletes, Pace, Physical Dominance & Striker Wonderkids',
+    preferredRegion: 'africa',
+    cost: 135_000,
+    durationMs: 195_000,
+    ovrBonus: 4,
+    potBonus: 20,
+  },
+  {
+    id: 'asia',
+    name: 'East & South Asia',
+    specialty: 'High-IQ Midfielders, Agility, Volleyball & Tennis Technicians',
+    preferredRegion: 'asia',
+    cost: 135_000,
+    durationMs: 195_000,
+    ovrBonus: 4,
+    potBonus: 18,
+  },
+  {
     id: 'south_america',
     name: 'South America',
     specialty: 'Explosive Wonderkids & Attacking Flair',
+    preferredRegion: 'south_america',
     cost: 160_000,
     durationMs: 240_000,
     ovrBonus: 3,
     potBonus: 22,
   },
   {
-    id: 'nordics',
-    name: 'Nordics & North America',
-    specialty: 'Physical Ice Hockey, Athletics & Clutch Shooters',
+    id: 'north_america',
+    name: 'USA, Canada & Oceania',
+    specialty: 'Elite Basketball, Ice Hockey, Athletics & Clutch Shooters',
+    preferredRegion: 'north_america',
     cost: 150_000,
     durationMs: 210_000,
     ovrBonus: 5,
@@ -811,6 +836,7 @@ export function launchRegionalScoutMission(
     targetOverall: clamp(61 + region.ovrBonus + scoutLvl * 2 + rng.int(-1, 5), 58, 92),
     age: rng.int(17, 23),
     potentialBoost: region.potBonus + scoutLvl * 2,
+    preferredRegion: region.preferredRegion,
     rng,
   });
   foundAthlete.specialAbility = pickDefaultAbilityForPosition(foundAthlete.position);
