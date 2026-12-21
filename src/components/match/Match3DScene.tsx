@@ -977,8 +977,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     };
 
     const gltfLoader = new GLTFLoader();
+    const isFemaleSport = sportId === 'womens_football' || sportId === 'volleyball';
     const preferredUrl =
-      modelUrl === '/models/athlete.glb' && sportId === 'womens_football'
+      modelUrl === '/models/athlete.glb' && isFemaleSport
         ? '/models/athlete_women.glb'
         : modelUrl;
 
@@ -1033,7 +1034,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const box = new THREE.Box3().setFromObject(sourceScene);
       const size = new THREE.Vector3();
       box.getSize(size);
-      const baseTargetHeight = 2.02;
+      const baseTargetHeight = isFemaleSport ? 1.88 : 2.02;
       const baseNormScale = size.y > 0.05 ? baseTargetHeight / size.y : 1;
 
       const targetBoneNames = new Set<string>();
@@ -1078,18 +1079,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const std = mat as THREE.MeshStandardMaterial;
               const lname = `${mesh.name} ${std.name ?? ''}`.toLowerCase();
               if ('color' in std) {
-                if (/shirt|jersey|torso|top|cloth|uniform|kit|surface/i.test(lname)) {
+                if (/shirt|jersey|torso|top|cloth|uniform|kit|surface|sweater|tank|jacket|hoodie|vest|blouse|dress/i.test(lname)) {
                   std.map = null;
                   std.color.copy(teamTint);
                   std.emissive = teamTint.clone().multiplyScalar(0.12);
                   std.roughness = 0.54;
                   std.needsUpdate = true;
-                } else if (/short|pant|bottom|joint/i.test(lname)) {
+                } else if (/short|pant|bottom|joint|skirt|trouser|tight|legging|jean/i.test(lname)) {
                   std.map = null;
                   std.color.copy(shortTint);
                   std.roughness = 0.62;
                   std.needsUpdate = true;
-                } else if (/hair/i.test(lname)) {
+                } else if (/hair|ponytail|braid|bang/i.test(lname)) {
                   std.color.lerp(hairTint, 0.58);
                   std.needsUpdate = true;
                 } else if (!std.map && !/head|face|skin|eye|shoe|boot|body/i.test(lname)) {
