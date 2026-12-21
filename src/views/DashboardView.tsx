@@ -899,13 +899,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                             className="flex items-center gap-3 rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-950/30 to-slate-950 p-2.5"
                           >
                             <AthletePortrait
-                              id={leg.athleteId}
-                              name={leg.name}
-                              jerseyNumber={leg.jerseyNumber}
-                              primaryColor={franchise.club.primaryColor}
-                              secondaryColor={franchise.club.secondaryColor}
-                              overall={leg.peakOverall}
-                              size={52}
+                              athlete={{
+                                id: leg.athleteId,
+                                name: leg.name,
+                                sportId: leg.sportId,
+                                position: leg.position,
+                                age: leg.retiredAge,
+                                attack: leg.peakOverall,
+                                defense: leg.peakOverall,
+                                physical: leg.peakOverall,
+                                tacticalIQ: leg.peakOverall,
+                                overall: leg.peakOverall,
+                                potential: leg.peakOverall,
+                                wage: 0,
+                                morale: 100,
+                                marketValue: 0,
+                                lastTrainedAt: 0,
+                                jerseyNumber: leg.jerseyNumber,
+                              }}
+                              clubPrimary={franchise.club.primaryColor}
+                              clubSecondary={franchise.club.secondaryColor}
+                              size="md"
                             />
                             <div className="min-w-0">
                               <p className="truncate text-xs font-bold text-amber-200">
