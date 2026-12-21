@@ -14,7 +14,9 @@ export type FacilityId =
   | 'aquatic_center'
   | 'tennis_center'
   | 'youth_academy'
-  | 'medical_lab';
+  | 'medical_lab'
+  | 'commercial_plaza'
+  | 'analytics_hub';
 
 export type TacticStyle = 'attacking' | 'balanced' | 'defensive';
 export type PassingStyle = 'short' | 'mixed' | 'direct';
@@ -22,10 +24,21 @@ export type PressingStyle = 'low' | 'medium' | 'high';
 export type FocusZone = 'center' | 'wings' | 'balanced';
 
 export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control';
+export type TeamTalkType = 'expect_win' | 'no_pressure' | 'for_the_fans' | 'stay_disciplined';
 export type MatchFormat = 'timed_periods' | 'sets' | 'club_tie';
 export type StadiumThemeId = 'classic_night' | 'champions_gold' | 'cyber_arena';
 
 export type AthleteRarity = 'bronze' | 'silver' | 'gold' | 'elite' | 'world_class' | 'legend';
+
+export type AthletePersonality =
+  | 'Model Professional'
+  | 'Born Leader'
+  | 'Determined'
+  | 'Big-Game Player'
+  | 'Flair Maverick'
+  | 'Team First';
+
+export type TrainingFocus = 'attack' | 'defense' | 'physical' | 'tacticalIQ';
 
 export type SpecialAbilityId =
   | 'clinical_finisher'
@@ -43,10 +56,11 @@ export interface DivisionTactics {
   pressing: PressingStyle;
   focusZone: FocusZone;
   captainId?: string;
+  setPieceTakerId?: string;
 }
 
 export interface SubstitutionRules {
-  maxSubs: number | null; // null = unlimited rolling rotations
+  maxSubs: number | null;
   allowReEntry: boolean;
   timeoutsPerMatch: number;
   ruleSummary: string;
@@ -59,8 +73,7 @@ export interface FormationPreset {
   attackMod: number;
   defenseMod: number;
   controlMod: number;
-  /** Normalized 2D board coordinates (x: 0..100 left-to-right attack, y: 0..100 top-to-bottom) */
-  slots: { label: string; x: number; y: number }[];
+  slots: { label: string; roleTitle?: string; x: number; y: number }[];
 }
 
 export interface AttributeWeights {
@@ -143,7 +156,7 @@ export interface SportConfig {
 }
 
 /**
- * Unified Athlete Schema across all 8 sports.
+ * Unified Athlete Schema across all 8 sports + FM Depth attributes.
  */
 export interface Athlete {
   id: string;
@@ -160,10 +173,15 @@ export interface Athlete {
   wage: number;
   morale: number;
   marketValue: number;
-  condition?: number; // 0–100% physical match fitness (Top Eleven Green Pack loop)
-  sharpness?: number; // 0–100% tactical match readiness
+  condition?: number;
+  sharpness?: number;
   specialAbility?: SpecialAbilityId;
   jerseyNumber?: number;
+  personality?: AthletePersonality;
+  playerRole?: string;
+  trainingFocus?: TrainingFocus;
+  contractSeasons?: number;
+  lastPraisedAt?: number;
   lastTrainedAt?: number;
 }
 
@@ -180,6 +198,7 @@ export interface FacilityState {
   id: FacilityId;
   level: number;
   upgradeEndsAt: number | null;
+  subLevels?: Record<string, number>; // Nested sub-department upgrades inside each campus building!
 }
 
 export type SponsorContractStyle = 'steady' | 'performance' | 'contender';
@@ -199,23 +218,23 @@ export type StaffRoleId = 'tactician' | 'fitness_coach' | 'chief_scout' | 'comme
 
 export interface StaffMemberState {
   role: StaffRoleId;
-  level: number; // 0 = vacant, 1–5 hired tiers
+  level: number;
   name: string;
 }
 
 export interface TrainingPrepState {
-  attackBonus: number; // 0–10%
-  defenseBonus: number; // 0–10%
-  controlBonus: number; // 0–10%
-  conditionBonus: number; // 0–10%
+  attackBonus: number;
+  defenseBonus: number;
+  controlBonus: number;
+  conditionBonus: number;
   drillsRunToday: number;
   lastDrillAt: number;
 }
 
 export interface SuppliesInventory {
-  restPacks: number; // Green packs: +15% Condition
-  moralePacks: number; // Blue packs: +15% Morale
-  medicalKits: number; // Red packs: Full Squad +10% Condition & Morale
+  restPacks: number;
+  moralePacks: number;
+  medicalKits: number;
 }
 
 export interface TransferAuctionItem {
@@ -251,6 +270,30 @@ export interface TrophyEntry {
   sportId: SportId | 'club';
   season: number;
   wonAt: number;
+}
+
+export interface InboxMessage {
+  id: string;
+  category: 'scout' | 'board' | 'medical' | 'transfer' | 'match';
+  sender: string;
+  subject: string;
+  body: string;
+  timestamp: number;
+  read: boolean;
+}
+
+export interface BoardObjective {
+  id: string;
+  title: string;
+  rewardCash: number;
+  rewardPrestige: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface BoardState {
+  confidence: number; // 0–100% FM Board Confidence
+  objectives: BoardObjective[];
 }
 
 export interface LeagueTeam {
@@ -361,7 +404,8 @@ export interface SportDivisionState {
   season: number;
   divisionTier: number;
   currentRound: number;
-  nextScheduledMatchAt?: number; // 1 League Match / Day pacing (bypassable in Dev Fast Mode or with Match Ticket)
+  nextScheduledMatchAt?: number;
+  cohesion?: number; // 0–100% FM Team Cohesion
   tactic: TacticStyle;
   detailedTactics?: DivisionTactics;
   prep?: TrainingPrepState;
@@ -507,6 +551,8 @@ export interface FranchiseState {
   staff?: Record<StaffRoleId, StaffMemberState>;
   seasonPass?: SeasonPassState;
   trophies?: TrophyEntry[];
+  inbox?: InboxMessage[];
+  board?: BoardState;
   energy: EnergyState;
   daily: DailyState;
   vip: VipState;

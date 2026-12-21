@@ -20,6 +20,7 @@ import {
 import { getSportConfig } from '../../data/sports';
 import { useGame, type ActiveMatchSession } from '../../context/GameContext';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
+import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 import { Match3DScene, type CameraMode } from './Match3DScene';
@@ -61,6 +62,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [timeoutsUsed, setTimeoutsUsed] = useState(0);
   const [subsOpen, setSubsOpen] = useState(false);
   const [selectedOutId, setSelectedOutId] = useState<string | null>(null);
+  const [teamTalkDone, setTeamTalkDone] = useState(session.mode === 'replay');
   const [bannerAlert, setBannerAlert] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const finalizedRef = useRef(session.committed);
@@ -625,6 +627,42 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 </span>
               )}
             </div>
+
+            {!teamTalkDone && !isFinished && !isReplay && (
+              <div className="border-b border-amber-500/30 bg-amber-950/20 p-3">
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  FM Locker Room Team Talk (1-Time Match Boost)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {TEAM_TALK_OPTIONS.map((opt: TeamTalkOption) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setTeamTalkDone(true);
+                        const nextAtt = attackDelta + opt.attackDelta;
+                        const nextDef = defenseDelta + opt.defenseDelta;
+                        setAttackDelta(nextAtt);
+                        setDefenseDelta(nextDef);
+                        applyLiveCoachingImpact(
+                          liveTactic,
+                          liveStarterIds,
+                          nextAtt,
+                          nextDef,
+                          `TEAM TALK — ${opt.title.toUpperCase()}: ${opt.quote} (${opt.reaction})`
+                        );
+                      }}
+                      className="rounded-lg border border-amber-500/35 bg-slate-950/80 px-2 py-1.5 text-left transition hover:border-amber-400"
+                    >
+                      <p className="text-[11px] font-bold text-white">{opt.title}</p>
+                      <p className="text-[9px] text-amber-200/80">
+                        +{opt.attackDelta} ATT · +{opt.defenseDelta} DEF
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div ref={feedRef} className="flex-1 space-y-1.5 overflow-y-auto p-3">
               {visibleEvents.map((ev) => (

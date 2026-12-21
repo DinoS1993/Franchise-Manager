@@ -148,7 +148,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
   const activeTactic = overrideUserTactic ?? division.detailedTactics?.mentality ?? division.tactic;
   const starters = division.roster.filter((a) => activeStarterIds.includes(a.id));
 
-  // Total Manager 3.0 modifiers: Training Prep (0–10%), Staff Tactician, Condition, Crowd Atmosphere
+  // Total Manager + FM modifiers: Training Prep, Staff Tactician, Condition, Team Cohesion & Campus Sub-Wings
   const prep = division.prep;
   const tacticianLvl = state.staff?.tactician?.level ?? 0;
   const avgCond =
@@ -156,16 +156,23 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
       ? starters.reduce((s, a) => s + (a.condition ?? 90), 0) / starters.length
       : 90;
   const condFactor = 0.88 + (avgCond / 100) * 0.14;
+  const cohesionFactor = 0.96 + ((division.cohesion ?? 68) / 100) * 0.08;
+  const analyticsEdge = (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.015;
+  const setPieceEdge = (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.015;
   const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.03 : 1.0;
 
   const applyBoost = (str: TeamStrength, isUser: boolean): TeamStrength => {
     if (!isUser) return str;
-    const prepAtt = 1 + ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5) / 100;
-    const prepDef = 1 + ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100;
+    const prepAtt = 1 + ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5) / 100 + setPieceEdge;
+    const prepDef = 1 + ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100 + analyticsEdge;
     const prepCtrl = 1 + ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100;
-    const attack = str.attack * prepAtt * condFactor * lowTicketHomeBoost + (liveBoost?.attackDelta ?? 0);
-    const defense = str.defense * prepDef * condFactor * lowTicketHomeBoost + (liveBoost?.defenseDelta ?? 0);
-    const control = str.control * prepCtrl * condFactor;
+    const attack =
+      str.attack * prepAtt * condFactor * cohesionFactor * lowTicketHomeBoost +
+      (liveBoost?.attackDelta ?? 0);
+    const defense =
+      str.defense * prepDef * condFactor * cohesionFactor * lowTicketHomeBoost +
+      (liveBoost?.defenseDelta ?? 0);
+    const control = str.control * prepCtrl * condFactor * cohesionFactor;
     return { ...str, attack, defense, control, overall: (attack + defense + control) / 3 };
   };
 

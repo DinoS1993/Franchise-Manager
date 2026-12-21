@@ -7,10 +7,13 @@ import {
   Clock,
   Coins,
   Crown,
+  Eye,
   Flame,
   Gift,
+  Inbox,
   Lock,
   Play,
+  ShieldCheck,
   Sparkles,
   Ticket,
   Trophy,
@@ -35,6 +38,10 @@ import {
   SPONSOR_TIERS,
 } from '../engine/economy';
 import { FACILITY_SPECS } from '../engine/facilities';
+import {
+  buildOppositionScoutReport,
+  createInitialBoard,
+} from '../engine/fmSystems';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
 import { computeStandings } from '../engine/league';
 import type { SponsorContractStyle } from '../types/game';
@@ -46,16 +53,19 @@ interface DashboardViewProps {
   onNavigate: (tab: NavTab) => void;
 }
 
-type HqTab = 'overview' | 'operations' | 'dynasty';
+type HqTab = 'overview' | 'inbox' | 'operations' | 'dynasty';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const {
     franchise,
     now,
     setActiveSport,
+    setTactic,
     claimSponsor,
     claimDailyLogin,
     claimQuest,
+    markInboxRead,
+    claimBoardGoal,
     playMatch,
     playScrimmage,
     hireOrUpgradeStaff,
@@ -86,6 +96,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const dynasty = getDynastyRank(franchise);
   const staff = franchise.staff ?? createInitialStaff();
   const trophies = franchise.trophies ?? [];
+  const board = franchise.board ?? createInitialBoard();
+  const inbox = franchise.inbox ?? [];
+  const unreadCount = inbox.filter((m) => !m.read).length;
+  const oppReport = buildOppositionScoutReport(franchise, franchise.activeSportId);
 
   return (
     <div className="space-y-4">
@@ -96,19 +110,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           onSelect={setActiveSport}
         />
 
-        <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-xs">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1 text-xs">
           {([
             { id: 'overview', label: 'Matchday HQ', icon: Play },
+            { id: 'inbox', label: `Inbox & Board${unreadCount > 0 ? ` (${unreadCount})` : ''}`, icon: Inbox },
             { id: 'operations', label: 'Staff & Finances', icon: Briefcase },
-            { id: 'dynasty', label: 'Dynasty Endgame', icon: Crown },
+            { id: 'dynasty', label: 'Dynasty', icon: Crown },
           ] as const).map((t) => {
             const Icon = t.icon;
             return (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setHqTab(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold transition ${
+                onClick={() => {
+                  setHqTab(t.id);
+                  if (t.id === 'inbox' && unreadCount > 0) markInboxRead();
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-bold transition ${
                   hqTab === t.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -242,6 +260,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </button>
               )}
             </section>
+
+            {/* FM Opposition Pre-Match Scout Report */}
+            {oppReport && (
+              <section className="surface-card rounded-2xl border-sky-500/30 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Eye className="h-4 w-4 text-sky-400" />
+                    <h3 className="font-display text-lg font-bold uppercase text-white">
+                      FM Opposition Scout Dossier: {oppReport.opponentName}
+                    </h3>
+                  </div>
+                  <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono-num text-[11px] font-bold text-amber-300">
+                    {oppReport.opponentRating} OVR · {oppReport.opponentTactic.toUpperCase()}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-slate-300">{oppReport.keyInsight}</p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
+                  <span className="text-[11px] text-slate-400">
+                    Recommended Counter:{' '}
+                    <strong className="uppercase text-emerald-300">
+                      {oppReport.recommendedCounter}
+                    </strong>{' '}
+                    (Your current: <strong className="uppercase text-white">{activeDivision.tactic}</strong>)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTactic(franchise.activeSportId, oppReport.recommendedCounter)}
+                    className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30"
+                  >
+                    Apply {oppReport.recommendedCounter.toUpperCase()} Counter
+                  </button>
+                </div>
+              </section>
+            )}
 
             {/* Daily Streak & Daily Objectives */}
             <section className="surface-card rounded-2xl p-4">
@@ -459,6 +511,108 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </section>
             )}
           </div>
+        </div>
+      )}
+
+      {/* HQ TAB: FM CLUB INBOX & BOARD CONFIDENCE ROOM */}
+      {hqTab === 'inbox' && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_1fr]">
+          <section className="surface-card space-y-3 rounded-2xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Inbox className="h-4 w-4 text-sky-400" />
+                <h2 className="font-display text-2xl font-extrabold uppercase text-white">
+                  Manager Inbox
+                </h2>
+              </div>
+              <span className="text-[11px] text-slate-400">{inbox.length} messages</span>
+            </div>
+
+            <div className="space-y-2.5">
+              {inbox.map((msg) => (
+                <div
+                  key={msg.id}
+                  className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-300">
+                      {msg.sender}
+                    </span>
+                    <span className="font-mono-num text-[10px] text-slate-500">
+                      {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-sm font-bold text-white">{msg.subject}</p>
+                  <p className="mt-1 leading-relaxed text-slate-300">{msg.body}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="surface-card space-y-4 rounded-2xl p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                  Football Manager Board Room
+                </p>
+                <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                  Board Confidence
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                <span className="font-mono-num text-lg font-extrabold text-emerald-300">
+                  {board.confidence}%
+                </span>
+              </div>
+            </div>
+
+            <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
+              <div
+                className={`h-full rounded-full ${
+                  board.confidence >= 65
+                    ? 'bg-emerald-400'
+                    : board.confidence >= 45
+                      ? 'bg-amber-400'
+                      : 'bg-rose-500'
+                }`}
+                style={{ width: `${board.confidence}%` }}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Season Club Vision Objectives
+              </p>
+              {board.objectives.map((obj) => (
+                <div
+                  key={obj.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/65 p-3 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold text-white">{obj.title}</p>
+                    <p className="mt-0.5 font-mono-num text-[11px] text-emerald-300">
+                      Grant: +{formatCurrency(obj.rewardCash, true)} · +{obj.rewardPrestige} Prestige
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!obj.completed || obj.claimed}
+                    onClick={() => claimBoardGoal(obj.id)}
+                    className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+                      obj.claimed
+                        ? 'bg-slate-900 text-slate-500'
+                        : obj.completed
+                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          : 'border border-slate-800 bg-slate-900 text-slate-500'
+                    }`}
+                  >
+                    {obj.claimed ? 'Claimed' : obj.completed ? 'Claim Grant' : 'Pending'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       )}
 

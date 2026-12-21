@@ -2,13 +2,17 @@ import React, { useState } from 'react';
 import {
   Activity,
   ArrowUpCircle,
+  BarChart3,
   Building2,
   Clock,
   Coins,
   GraduationCap,
   Hammer,
   Landmark,
+  Layers,
+  Lock,
   Sparkles,
+  Store,
   Trophy,
   Tv,
   UserPlus,
@@ -28,8 +32,10 @@ import {
   getFacilityUpgradeDurationMs,
   getInstantFinishTokenCost,
   getMaxSimultaneousBuilders,
+  getSubUpgradeCost,
 } from '../engine/facilities';
 import type { FacilityId } from '../types/game';
+import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
 const FACILITY_ICONS: Record<FacilityId, React.ComponentType<{ className?: string }>> = {
@@ -39,6 +45,8 @@ const FACILITY_ICONS: Record<FacilityId, React.ComponentType<{ className?: strin
   tennis_center: Trophy,
   youth_academy: GraduationCap,
   medical_lab: Activity,
+  commercial_plaza: Store,
+  analytics_hub: BarChart3,
 };
 
 export const CampusView: React.FC = () => {
@@ -46,17 +54,23 @@ export const CampusView: React.FC = () => {
     franchise,
     now,
     startUpgrade,
+    upgradeSubWing,
     instantFinishUpgrade,
     scoutAcademy,
     promoteProspect,
     triggerRewardedAd,
   } = useGame();
-  const [selectedId, setSelectedId] = useState<FacilityId>('stadium');
+  const [selectedId, setSelectedId] = useState<FacilityId>('youth_academy');
 
   if (!franchise) return null;
 
   const spec = FACILITY_SPECS[selectedId];
-  const fac = franchise.facilities[selectedId];
+  const fac = franchise.facilities[selectedId] ?? {
+    id: selectedId,
+    level: spec.initialLevel,
+    upgradeEndsAt: null,
+    subLevels: {},
+  };
   const Icon = FACILITY_ICONS[selectedId];
   const remainingMs = getFacilityRemainingMs(fac, now);
   const isUpgrading = remainingMs > 0;
@@ -76,33 +90,30 @@ export const CampusView: React.FC = () => {
   const scoutCountdown = Math.max(0, franchise.academy.nextScoutingAt - now);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.55fr_1fr]">
-      {/* LEFT: Interactive 3D Isometric Aerial Club Campus Map */}
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.45fr_1fr]">
+      {/* LEFT: 8-Landmark Interactive 3D Isometric Aerial Club Campus Map */}
       <section className="surface-card relative flex flex-col overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-800/90 px-4 py-2.5">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-              Interactive 3D Club Grounds · Tap Any Building
+              8 Campus Facilities · Tap Any Building to Open Sub-Departments
             </p>
             <h2 className="font-display text-xl font-extrabold uppercase text-white">
               {franchise.club.name} Campus
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-num font-bold text-amber-300">
-              <Hammer className="h-3.5 w-3.5" />
-              Builders {activeBuilders}/{maxBuilders}
-            </span>
-          </div>
+          <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-300">
+            <Hammer className="h-3.5 w-3.5" />
+            Builders {activeBuilders}/{maxBuilders}
+          </span>
         </div>
 
-        {/* Full 16:9 3D Isometric Aerial Image with Interactive Building Pins */}
         <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0A101C]">
           <img
             src="/assets/campus_aerial.jpg"
             alt="3D Isometric Multi-Sport Club Campus Map"
-            className="h-full w-full object-cover select-none"
+            className="h-full w-full select-none object-cover"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B101B]/65 via-transparent to-[#0B101B]/25" />
 
@@ -113,6 +124,7 @@ export const CampusView: React.FC = () => {
             const rem = getFacilityRemainingMs(fState, now);
             const busy = rem > 0;
             const isSel = selectedId === fid;
+            const subTotal = Object.values(fState?.subLevels ?? {}).reduce((a, b) => a + b, 0);
 
             return (
               <button
@@ -120,34 +132,31 @@ export const CampusView: React.FC = () => {
                 id={`campus-pin-${fid}`}
                 type="button"
                 onClick={() => setSelectedId(fid)}
-                style={{
-                  left: `${fSpec.mapPosition.xPct}%`,
-                  top: `${fSpec.mapPosition.yPct}%`,
-                }}
-                className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
+                style={{ left: `${fSpec.mapPosition.xPct}%`, top: `${fSpec.mapPosition.yPct}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
                   isSel ? 'z-20 scale-110' : 'z-10 hover:scale-105'
                 }`}
               >
                 <div
-                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 shadow-xl backdrop-blur-md ${
+                  className={`flex items-center gap-1.5 rounded-xl border px-2 py-1 shadow-xl backdrop-blur-md ${
                     busy
                       ? 'border-amber-400 bg-amber-950/90 text-amber-200'
                       : isSel
-                        ? 'border-sky-400 bg-slate-950/92 text-white ring-2 ring-sky-400/50'
-                        : fState.level === 0
+                        ? 'border-sky-400 bg-slate-950/94 text-white ring-2 ring-sky-400/50'
+                        : (fState?.level ?? 0) === 0
                           ? 'border-slate-600/80 bg-slate-950/85 text-slate-300'
-                          : 'border-slate-700/90 bg-slate-950/85 text-white'
+                          : 'border-slate-700/90 bg-slate-950/88 text-white'
                   }`}
                 >
                   <FIcon className={`h-3.5 w-3.5 ${busy ? 'animate-bounce text-amber-400' : 'text-sky-400'}`} />
                   <div className="text-left leading-tight">
-                    <p className="text-[10px] font-bold whitespace-nowrap">{fSpec.shortName}</p>
+                    <p className="whitespace-nowrap text-[10px] font-bold">{fSpec.shortName}</p>
                     <p className="font-mono-num text-[9px] font-semibold text-slate-300">
                       {busy
                         ? formatCountdown(rem)
-                        : fState.level === 0
+                        : (fState?.level ?? 0) === 0
                           ? 'Build Plot'
-                          : `Lv.${fState.level}`}
+                          : `Lv.${fState.level}${subTotal > 0 ? ` +${subTotal}` : ''}`}
                     </p>
                   </div>
                 </div>
@@ -156,8 +165,8 @@ export const CampusView: React.FC = () => {
           })}
         </div>
 
-        {/* Quick Facility Strip below map for rapid tap switching */}
-        <div className="grid grid-cols-3 gap-1.5 border-t border-slate-800/90 bg-[#0D1424] p-2.5 sm:grid-cols-6">
+        {/* Quick 8-Facility Strip */}
+        <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/90 bg-[#0D1424] p-2.5 sm:grid-cols-8">
           {FACILITY_ORDER.map((fid) => {
             const fSpec = FACILITY_SPECS[fid];
             const fState = franchise.facilities[fid];
@@ -168,15 +177,15 @@ export const CampusView: React.FC = () => {
                 key={`pill-${fid}`}
                 type="button"
                 onClick={() => setSelectedId(fid)}
-                className={`rounded-lg border px-2 py-1.5 text-center transition ${
+                className={`rounded-lg border px-1.5 py-1.5 text-center transition ${
                   active
                     ? 'border-sky-400 bg-sky-500/15 text-white'
                     : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-white'
                 }`}
               >
                 <p className="truncate text-[10px] font-bold">{fSpec.shortName}</p>
-                <p className={`font-mono-num text-[10px] ${busy ? 'text-amber-300' : 'text-slate-400'}`}>
-                  {busy ? 'Building' : fState.level === 0 ? 'Locked' : `Lv.${fState.level}`}
+                <p className={`font-mono-num text-[9px] ${busy ? 'text-amber-300' : 'text-slate-400'}`}>
+                  {busy ? 'Build' : (fState?.level ?? 0) === 0 ? 'Plot' : `Lv.${fState.level}`}
                 </p>
               </button>
             );
@@ -184,7 +193,7 @@ export const CampusView: React.FC = () => {
         </div>
       </section>
 
-      {/* RIGHT: Selected Building Inspector & Youth Academy Desk */}
+      {/* RIGHT: Selected Facility + Nested Sub-Department Wings + Youth Academy Intake */}
       <div className="flex flex-col gap-4">
         <section className="surface-card rounded-2xl p-4">
           <div className="flex items-start gap-3">
@@ -204,23 +213,13 @@ export const CampusView: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs">
-            <div>
-              <span className="font-semibold text-slate-400">Current Output: </span>
-              <span className="text-slate-100">{getFacilityEffectLabel(selectedId, fac.level)}</span>
-            </div>
-            {!isMax && (
-              <div>
-                <span className="font-semibold text-emerald-400">Next (Lv.{fac.level + 1}): </span>
-                <span className="text-slate-200">
-                  {getFacilityEffectLabel(selectedId, fac.level + 1)}
-                </span>
-              </div>
-            )}
+          <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-200">
+            <span className="font-semibold text-slate-400">Core Effect: </span>
+            {getFacilityEffectLabel(selectedId, fac.level)}
           </div>
 
           {isUpgrading ? (
-            <div className="mt-4 space-y-2.5">
+            <div className="mt-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
                   <Clock className="h-3.5 w-3.5" />
@@ -230,15 +229,10 @@ export const CampusView: React.FC = () => {
                   {formatCountdown(remainingMs)}
                 </span>
               </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-amber-400 transition-all duration-500"
-                  style={{ width: `${progressPct}%` }}
-                />
+              <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                <div className="h-full rounded-full bg-amber-400" style={{ width: `${progressPct}%` }} />
               </div>
-
-              {/* Speed-Up Actions: Rewarded Ad (-30m) OR Club Tokens */}
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -249,7 +243,7 @@ export const CampusView: React.FC = () => {
                       selectedId
                     )
                   }
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-200"
                 >
                   <Tv className="h-3.5 w-3.5" />
                   <span>-30m (Ad)</span>
@@ -258,60 +252,102 @@ export const CampusView: React.FC = () => {
                   type="button"
                   disabled={franchise.tokens < tokenFinishCost}
                   onClick={() => instantFinishUpgrade(selectedId)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
                 >
                   <Coins className="h-3.5 w-3.5" />
-                  <span>Finish ({tokenFinishCost})</span>
+                  <span>Finish ({tokenFinishCost}T)</span>
                 </button>
               </div>
             </div>
           ) : (
-            <div className="mt-4 space-y-2">
-              {!isMax ? (
-                <>
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>
-                      Build Time: <strong className="font-mono-num text-slate-200">{formatCountdown(durationMs)}</strong>
-                    </span>
-                    <span className="text-amber-300">+15 Club Prestige</span>
-                  </div>
-                  <button
-                    id={`upgrade-${selectedId}-btn`}
-                    type="button"
-                    disabled={!canAfford}
-                    onClick={() => startUpgrade(selectedId)}
-                    className={`flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold transition ${
-                      canAfford
-                        ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
-                        : 'border border-slate-800 bg-slate-900 text-slate-500'
-                    }`}
-                  >
-                    <ArrowUpCircle className="h-4 w-4" />
-                    <span>
-                      {fac.level === 0 ? 'Construct' : `Upgrade to Lv.${fac.level + 1}`} ·{' '}
-                      <span className="font-mono-num">{formatCurrency(cost, true)}</span>
-                    </span>
-                  </button>
-                </>
-              ) : (
-                <p className="rounded-xl bg-emerald-950/40 py-2.5 text-center text-xs font-bold text-emerald-300">
-                  Maximum Facility Level Reached
-                </p>
-              )}
-            </div>
+            !isMax && (
+              <button
+                id={`upgrade-${selectedId}-btn`}
+                type="button"
+                disabled={!canAfford}
+                onClick={() => startUpgrade(selectedId)}
+                className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                  canAfford
+                    ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                    : 'border border-slate-800 bg-slate-900 text-slate-500'
+                }`}
+              >
+                <ArrowUpCircle className="h-4 w-4" />
+                <span>
+                  {fac.level === 0 ? 'Construct Building' : `Upgrade Main Building to Lv.${fac.level + 1}`} ·{' '}
+                  <span className="font-mono-num">{formatCurrency(cost, true)}</span> ({formatCountdown(durationMs)})
+                </span>
+              </button>
+            )
           )}
+
+          {/* NESTED SUB-DEPARTMENTS / WINGS INSIDE THIS FACILITY */}
+          <div className="mt-4 border-t border-slate-800 pt-3.5">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                <Layers className="h-3.5 w-3.5" />
+                Inside {spec.shortName} — Specialized Wings
+              </span>
+              <span className="text-[10px] text-slate-400">Instant upgrade · +8 Prestige</span>
+            </div>
+
+            <div className="space-y-2">
+              {spec.subUpgrades.map((sub) => {
+                const subLvl = fac.subLevels?.[sub.id] ?? 0;
+                const lockedParent = fac.level < sub.requiredParentLevel;
+                const subMax = subLvl >= sub.maxLevel;
+                const subCost = getSubUpgradeCost(sub, subLvl);
+                const subAffordable = franchise.treasury >= subCost;
+
+                return (
+                  <div
+                    key={sub.id}
+                    className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-bold text-white">{sub.name}</span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                          Lv.{subLvl}/{sub.maxLevel}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-sky-300">{sub.effectShort}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={lockedParent || subMax || !subAffordable}
+                      onClick={() => upgradeSubWing(selectedId, sub.id)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-400 disabled:border disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-500"
+                    >
+                      {lockedParent ? (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          <span>Lv.{sub.requiredParentLevel}</span>
+                        </>
+                      ) : subMax ? (
+                        <span>MAX</span>
+                      ) : (
+                        <span className="font-mono-num">{formatCurrency(subCost, true)}</span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </section>
 
-        {/* Youth Academy Prospect Intake */}
+        {/* Youth Academy Prospect Intake (with 3D Portraits!) */}
         <section className="surface-card rounded-2xl p-4">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
                 <Sparkles className="h-3 w-3" />
-                <span>Youth Academy Intake</span>
+                <span>Multi-Sport Youth Intake</span>
               </div>
               <h3 className="font-display text-lg font-bold uppercase text-white">
-                Scouted Prospects
+                Academy Prospects
               </h3>
             </div>
             <button
@@ -350,25 +386,34 @@ export const CampusView: React.FC = () => {
                 return (
                   <div
                     key={prospect.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/65 p-2.5"
+                    className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950/65 p-2.5"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: cfg.accentColor }}
-                        />
-                        <span className="truncate text-xs font-bold text-white">{ath.name}</span>
-                        <span className="rounded bg-slate-800 px-1 py-0.5 font-mono-num text-[9px] font-bold text-slate-200">
-                          {ath.position}
-                        </span>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <AthletePortrait
+                        athlete={ath}
+                        clubPrimary={franchise.club.primaryColor}
+                        clubSecondary={franchise.club.secondaryColor}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: cfg.accentColor }}
+                          />
+                          <span className="truncate text-xs font-bold text-white">{ath.name}</span>
+                          <span className="rounded bg-slate-800 px-1 py-0.5 font-mono-num text-[9px] font-bold text-slate-200">
+                            {ath.position}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          {cfg.shortName} · <strong className="text-white">{ath.overall}</strong>/
+                          <strong className="text-emerald-300">{ath.potential}</strong> POT{' '}
+                          <span className="text-amber-400">
+                            {formatStars(computeStarRating(ath.overall))}
+                          </span>
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        {cfg.shortName} · {ath.overall}/{ath.potential} POT{' '}
-                        <span className="text-amber-400">
-                          {formatStars(computeStarRating(ath.overall))}
-                        </span>
-                      </p>
                     </div>
                     <button
                       type="button"

@@ -27,7 +27,16 @@ import {
   resolveCompletedUpgrades,
   speedUpFacilityUpgrade,
   startFacilityUpgrade,
+  upgradeFacilitySubWing,
 } from '../engine/facilities';
+import {
+  claimBoardObjective,
+  evaluateBoardObjectives,
+  markAllInboxRead,
+  praiseOrChatAthlete,
+  renewAthleteContract,
+  updateAthleteFmSettings,
+} from '../engine/fmSystems';
 import {
   commitLeagueMatchResult,
   createNewFranchise,
@@ -136,7 +145,17 @@ export interface GameContextValue {
   setActiveSport: (sportId: SportId) => void;
   toggleDevFastMode: () => void;
   startUpgrade: (facilityId: FacilityId) => void;
+  upgradeSubWing: (facilityId: FacilityId, subId: string) => void;
   instantFinishUpgrade: (facilityId: FacilityId) => void;
+  markInboxRead: () => void;
+  claimBoardGoal: (objectiveId: string) => void;
+  praiseAthlete: (sportId: SportId, athleteId: string) => void;
+  renewContract: (sportId: SportId, athleteId: string) => void;
+  setAthleteFmSettings: (
+    sportId: SportId,
+    athleteId: string,
+    patch: { playerRole?: string; trainingFocus?: 'attack' | 'defense' | 'physical' | 'tacticalIQ' }
+  ) => void;
   claimSponsor: () => void;
   claimDailyLogin: () => void;
   claimQuest: (questId: string) => void;
@@ -367,6 +386,73 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pushToast(`Construction started: ${FACILITY_SPECS[facilityId].shortName}`, 'success');
     },
     [commitFranchise, pushToast]
+  );
+
+  const upgradeSubWing = useCallback(
+    (facilityId: FacilityId, subId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = upgradeFacilitySubWing(current, facilityId, subId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Sub-upgrade locked.', 'error');
+      commitFranchise(evaluateBoardObjectives(res.state));
+      pushToast(`Campus Department upgraded to Lv.${res.newLevel}! (+8 Prestige)`, 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const markInboxRead = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    commitFranchise(markAllInboxRead(current));
+  }, [commitFranchise]);
+
+  const claimBoardGoal = useCallback(
+    (objectiveId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = claimBoardObjective(current, objectiveId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Objective not complete.', 'error');
+      commitFranchise(res.state);
+      pushToast('Board Vision Objective rewarded! Confidence boosted.', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const praiseAthlete = useCallback(
+    (sportId: SportId, athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = praiseOrChatAthlete(current, sportId, athleteId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Talk unavailable.', 'info');
+      commitFranchise(res.state);
+      pushToast('1-on-1 Manager Chat boosted player Morale (+7%) & Team Cohesion!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const renewContract = useCallback(
+    (sportId: SportId, athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = renewAthleteContract(current, sportId, athleteId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Renewal failed.', 'error');
+      commitFranchise(res.state);
+      pushToast('Contract extended (+2 seasons)! Player delighted.', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const setAthleteFmSettings = useCallback(
+    (
+      sportId: SportId,
+      athleteId: string,
+      patch: { playerRole?: string; trainingFocus?: 'attack' | 'defense' | 'physical' | 'tacticalIQ' }
+    ) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      commitFranchise(updateAthleteFmSettings(current, sportId, athleteId, patch, Date.now()));
+    },
+    [commitFranchise]
   );
 
   const instantFinishUpgrade = useCallback(
@@ -940,7 +1026,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setActiveSport,
       toggleDevFastMode,
       startUpgrade,
+      upgradeSubWing,
       instantFinishUpgrade,
+      markInboxRead,
+      claimBoardGoal,
+      praiseAthlete,
+      renewContract,
+      setAthleteFmSettings,
       claimSponsor,
       claimDailyLogin,
       claimQuest,
@@ -980,7 +1072,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
       loadingOnlineClubs, pendingAd, dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
-      toggleDevFastMode, startUpgrade, instantFinishUpgrade, claimSponsor, claimDailyLogin,
+      toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, markInboxRead,
+      claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, claimDailyLogin,
       claimQuest, scoutAcademy, promoteProspect, buyTarget, forceRefreshMarket, sellOrRelease,
       swapPlayers, setTactic, updateDetailedTactics, runTeamDrill, useSupply, unlockAbility,
       hireOrUpgradeStaff, setTicketTier, setSponsorStyle, bidOnAuction, startScoutMission,

@@ -3,8 +3,6 @@ import {
   Activity,
   ArrowLeftRight,
   Clock,
-  Coins,
-  DollarSign,
   Dumbbell,
   Flame,
   HeartPulse,
@@ -13,7 +11,6 @@ import {
   Sparkles,
   Swords,
   Scale,
-  Trash2,
   Tv,
   Users,
   X,
@@ -37,6 +34,8 @@ import {
 } from '../engine/tactics';
 import type { Athlete, FocusZone, PassingStyle, PressingStyle, TacticStyle } from '../types/game';
 import { SportPills } from '../components/shared/SportPills';
+import { AthletePortrait } from '../components/shared/AthletePortrait';
+import { PlayerDossierModal } from '../components/shared/PlayerDossierModal';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
 type SquadSubTab = 'tactics' | 'training' | 'roster';
@@ -50,16 +49,14 @@ export const RosterView: React.FC = () => {
     updateDetailedTactics,
     runTeamDrill,
     useSupply,
-    unlockAbility,
     trainPlayer,
-    sellOrRelease,
     playScrimmage,
     triggerRewardedAd,
   } = useGame();
 
   const [subTab, setSubTab] = useState<SquadSubTab>('tactics');
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
-  const [selectedAthleteId, setSelectedAthleteId] = useState<string | null>(null);
+  const [dossierAthleteId, setDossierAthleteId] = useState<string | null>(null);
 
   if (!franchise) return null;
 
@@ -85,6 +82,7 @@ export const RosterView: React.FC = () => {
     starters.reduce((s, a) => s + getEffectiveCondition(a), 0) / Math.max(1, starters.length)
   );
   const totalWage = division.roster.reduce((sum, a) => sum + a.wage, 0);
+  const dossierAthlete = division.roster.find((a) => a.id === dossierAthleteId) ?? null;
 
   const handleSwapClick = (athleteId: string) => {
     if (!swapSourceId) return setSwapSourceId(athleteId);
@@ -111,40 +109,41 @@ export const RosterView: React.FC = () => {
     const isSwapSource = swapSourceId === athlete.id;
     const isEligibleTarget = swapSourceId !== null && division.starterIds.includes(swapSourceId) !== isStarter;
     const cooldownMs = getTrainingCooldownRemainingMs(athlete, now);
-    const isSelected = selectedAthleteId === athlete.id;
     const cond = getEffectiveCondition(athlete);
     const rarity = getAthleteRarity(athlete.overall);
 
     return (
       <div
         key={athlete.id}
-        className={`rounded-xl border p-3 transition-all ${
+        className={`rounded-xl border p-2.5 transition-all ${
           isSwapSource
             ? 'border-amber-400 bg-amber-950/25'
             : isEligibleTarget
               ? 'border-sky-400/70 bg-sky-950/25'
-              : isSelected
-                ? 'border-slate-600 bg-slate-800/80'
-                : 'border-slate-800/90 bg-slate-950/60 hover:border-slate-700'
+              : 'border-slate-800/90 bg-slate-950/60 hover:border-slate-700'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setSelectedAthleteId(isSelected ? null : athlete.id)}
+            onClick={() => setDossierAthleteId(athlete.id)}
             className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
-            <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg border border-slate-700 bg-slate-900">
-              <span className="font-mono-num text-sm font-bold leading-none text-white">
-                {athlete.overall}
-              </span>
-              <span className="mt-0.5 text-[9px] font-bold uppercase text-sky-400">
-                {athlete.position}
-              </span>
-            </div>
+            <AthletePortrait
+              athlete={athlete}
+              clubPrimary={franchise.club.primaryColor}
+              clubSecondary={franchise.club.secondaryColor}
+              size="sm"
+            />
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono-num text-xs font-extrabold text-white">
+                  {athlete.overall}
+                </span>
+                <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
+                  {athlete.position}
+                </span>
                 <p className="truncate text-sm font-bold text-white">{athlete.name}</p>
                 <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${rarity.badgeClass}`}>
                   {rarity.label}
@@ -155,8 +154,9 @@ export const RosterView: React.FC = () => {
                   </span>
                 )}
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[11px] text-slate-400">
-                <span>Age {athlete.age}</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+                <span>{athlete.playerRole ?? 'Starter'}</span>
+                <span>·</span>
                 <span>
                   POT <strong className="font-mono-num text-emerald-300">{athlete.potential}</strong>
                 </span>
@@ -208,78 +208,6 @@ export const RosterView: React.FC = () => {
             </button>
           </div>
         </div>
-
-        {isSelected && (
-          <div className="mt-3 space-y-2.5 border-t border-slate-800 pt-3">
-            <div className="grid grid-cols-4 gap-2 text-center">
-              {[
-                { label: 'ATT', val: athlete.attack },
-                { label: 'DEF', val: athlete.defense },
-                { label: 'PHY', val: athlete.physical },
-                { label: 'IQ', val: athlete.tacticalIQ },
-              ].map((s) => (
-                <div key={s.label} className="rounded-lg border border-slate-800 bg-slate-900 py-1.5">
-                  <p className="font-mono-num text-sm font-bold text-white">{s.val}</p>
-                  <p className="text-[10px] text-slate-400">{s.label}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => useSupply(sportId, athlete.id, 'restPacks')}
-                  className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
-                >
-                  +18% Cond (Green: {supplies.restPacks})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => useSupply(sportId, athlete.id, 'moralePacks')}
-                  className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25"
-                >
-                  +18% Morale (Blue: {supplies.moralePacks})
-                </button>
-                {!athlete.specialAbility && (
-                  <button
-                    type="button"
-                    onClick={() => unlockAbility(sportId, athlete.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25"
-                  >
-                    <Coins className="h-3 w-3" />
-                    <span>Train Ability (20)</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    sellOrRelease(sportId, athlete.id, 'sell');
-                    setSelectedAthleteId(null);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-300"
-                >
-                  <DollarSign className="h-3 w-3" />
-                  <span>Sell ({formatCurrency(Math.round((athlete.marketValue * 0.7) / 1000) * 1000, true)})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    sellOrRelease(sportId, athlete.id, 'release');
-                    setSelectedAthleteId(null);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  <span>Release</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   };
@@ -293,7 +221,7 @@ export const RosterView: React.FC = () => {
           onSelect={(id) => {
             setActiveSport(id);
             setSwapSourceId(null);
-            setSelectedAthleteId(null);
+            setDossierAthleteId(null);
           }}
         />
 
@@ -327,36 +255,36 @@ export const RosterView: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
           {/* Visual 2D Formation Pitch/Court */}
           <section className="surface-card flex flex-col overflow-hidden rounded-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
               <div>
                 <h2 className="font-display text-xl font-extrabold uppercase text-white">
                   {config.shortName} · {activeFormation.name}
                 </h2>
                 <p className="text-[11px] text-sky-300">{subRules.ruleSummary}</p>
               </div>
-              <div className="flex items-center gap-2 font-mono-num text-xs">
-                <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-bold text-sky-300">
+              <div className="flex items-center gap-1.5 font-mono-num text-xs">
+                <span className="rounded-lg bg-slate-900 px-2 py-1 font-bold text-sky-300">
                   OVR {avgStarterOvr}
                 </span>
-                <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-bold text-emerald-300">
+                <span className="rounded-lg bg-slate-900 px-2 py-1 font-bold text-emerald-300">
                   Cond {avgCondition}%
+                </span>
+                <span className="rounded-lg bg-slate-900 px-2 py-1 font-bold text-amber-300">
+                  Coh {division.cohesion ?? 68}%
                 </span>
               </div>
             </div>
 
             <div className={`relative aspect-[16/10] w-full bg-gradient-to-br p-4 ${boardBg}`}>
-              {/* Tactical Pitch / Court Lines */}
               <div className="pointer-events-none absolute inset-4 rounded-lg border-2 border-white/25">
                 <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
                 <div className="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/20" />
               </div>
 
-              {/* Direction of Attack Arrow */}
               <span className="pointer-events-none absolute right-6 top-6 rounded bg-slate-950/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/75">
                 Attack →
               </span>
 
-              {/* Starter Nodes Placed on Exact Formation Coordinates */}
               {activeFormation.slots.map((slot, idx) => {
                 const athlete = starters[idx];
                 if (!athlete) return null;
@@ -367,30 +295,37 @@ export const RosterView: React.FC = () => {
                     key={`${slot.label}-${idx}`}
                     type="button"
                     onClick={() => handleSwapClick(athlete.id)}
+                    onDoubleClick={() => setDossierAthleteId(athlete.id)}
                     style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform hover:scale-110 ${
                       isSwap ? 'z-20 scale-110' : 'z-10'
                     }`}
                   >
                     <div
-                      className={`flex flex-col items-center rounded-xl border px-2 py-1 shadow-lg backdrop-blur-md ${
+                      className={`flex flex-col items-center rounded-xl border px-1.5 py-1 shadow-xl backdrop-blur-md ${
                         isSwap
                           ? 'border-amber-400 bg-amber-950/90'
-                          : 'border-white/25 bg-slate-950/85'
+                          : 'border-white/25 bg-slate-950/88'
                       }`}
                     >
-                      <div className="flex items-center gap-1">
-                        <span className="font-mono-num text-xs font-extrabold text-white">
+                      <AthletePortrait
+                        athlete={athlete}
+                        clubPrimary={franchise.club.primaryColor}
+                        clubSecondary={franchise.club.secondaryColor}
+                        size="xs"
+                      />
+                      <div className="mt-0.5 flex items-center gap-1">
+                        <span className="font-mono-num text-[10px] font-extrabold text-white">
                           {athlete.overall}
                         </span>
-                        <span className="rounded bg-sky-500/25 px-1 text-[9px] font-bold text-sky-300">
+                        <span className="rounded bg-sky-500/25 px-1 text-[8px] font-bold text-sky-300">
                           {slot.label}
                         </span>
                       </div>
-                      <span className="max-w-[74px] truncate text-[10px] font-semibold text-slate-200">
+                      <span className="max-w-[68px] truncate text-[9px] font-semibold text-slate-200">
                         {athlete.name.split(' ')[1] ?? athlete.name}
                       </span>
-                      <div className="mt-0.5 h-1 w-12 overflow-hidden rounded-full bg-slate-800">
+                      <div className="mt-0.5 h-1 w-11 overflow-hidden rounded-full bg-slate-800">
                         <div
                           className={`h-full ${cond < 65 ? 'bg-rose-400' : 'bg-emerald-400'}`}
                           style={{ width: `${cond}%` }}
@@ -744,6 +679,13 @@ export const RosterView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {dossierAthlete && (
+        <PlayerDossierModal
+          athlete={dossierAthlete}
+          onClose={() => setDossierAthleteId(null)}
+        />
       )}
     </div>
   );

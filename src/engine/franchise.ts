@@ -19,13 +19,21 @@ import {
   generateLiveAuctions,
 } from './clubOps';
 import {
+  createInitialBoard,
+  createInitialInbox,
+  deterministicPersonality,
+  evaluateBoardObjectives,
+  getRolesForPosition,
+  pushInboxMessage,
+} from './fmSystems';
+import {
   ACADEMY_SCOUT_COOLDOWN_MS,
   checkSportUnlock,
   createInitialSponsor,
   generateYouthProspects,
   syncSponsorWithPrestige,
 } from './economy';
-import { createInitialFacilities, resolveCompletedUpgrades } from './facilities';
+import { createInitialFacilities, FACILITY_ORDER, FACILITY_SPECS, resolveCompletedUpgrades } from './facilities';
 import { buildSeasonSummary, createSportDivision, simulateAiScoreline } from './league';
 import { simulateMatch } from './matchSimulator';
 import { createInitialPvpRecord } from './pvp';
@@ -42,12 +50,12 @@ import { clamp, createId, createRng, type Rng } from './rng';
 import { getDefaultDetailedTactics } from './tactics';
 import { createInitialTransferMarket, generateTransferPool } from './transfers';
 
-export const FRANCHISE_SCHEMA_VERSION = 3;
+export const FRANCHISE_SCHEMA_VERSION = 4;
 export const STARTING_TREASURY = 1_800_000;
 export const STARTING_TOKENS = 60;
 export const STARTING_PRESTIGE = 100;
-export const DAILY_LEAGUE_COOLDOWN_MS = 24 * 60 * 60_000; // 1 League Fixture / Day (Top Eleven cadence)
-export const EXPRESS_MATCH_TOKEN_COST = 15; // Optional token skip for impatient managers
+export const DAILY_LEAGUE_COOLDOWN_MS = 24 * 60 * 60_000;
+export const EXPRESS_MATCH_TOKEN_COST = 15;
 
 export interface ClubPreset {
   id: string;
@@ -103,6 +111,7 @@ function deriveShortCode(name: string): string {
 function enrichDivision(div: SportDivisionState): SportDivisionState {
   return {
     ...div,
+    cohesion: div.cohesion ?? 68,
     detailedTactics: div.detailedTactics ?? getDefaultDetailedTactics(div.sportId),
     prep: div.prep ?? createInitialPrep(),
     roster: div.roster.map((a, idx) => ({
@@ -110,12 +119,16 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
       condition: a.condition ?? 92,
       sharpness: a.sharpness ?? 78,
       jerseyNumber: a.jerseyNumber ?? idx + 1,
+      personality: a.personality ?? deterministicPersonality(a.id + a.name),
+      playerRole: a.playerRole ?? getRolesForPosition(a.position)[0],
+      trainingFocus: a.trainingFocus ?? 'attack',
+      contractSeasons: a.contractSeasons ?? (a.age <= 22 ? 4 : 2),
     })),
   };
 }
 
 /**
- * Seamlessly migrates v1/v2 saved franchises to v3 (Total Manager) with zero data loss.
+ * Seamlessly migrates v1/v2/v3 saved franchises to v4 (FM Depth + 8 Campus Facilities & Sub-Wings).
  */
 export function migrateFranchiseState(
   raw: FranchiseState,
@@ -125,6 +138,25 @@ export function migrateFranchiseState(
   for (const sid of raw.unlockedSports) {
     if (raw.sports[sid]) {
       nextSports[sid] = enrichDivision(raw.sports[sid]!);
+    }
+  }
+
+  // Ensure all 8 Campus facilities exist with subLevels map
+  const nextFacilities = createInitialFacilities();
+  for (const fid of FACILITY_ORDER) {
+    const existing = raw.facilities?.[fid];
+    if (existing) {
+      nextFacilities[fid] = {
+        ...existing,
+        subLevels: existing.subLevels ?? {},
+      };
+    } else {
+      nextFacilities[fid] = {
+        id: fid,
+        level: FACILITY_SPECS[fid].initialLevel,
+        upgradeEndsAt: null,
+        subLevels: {},
+      };
     }
   }
 
@@ -138,11 +170,14 @@ export function migrateFranchiseState(
     staff: raw.staff ?? createInitialStaff(),
     seasonPass: raw.seasonPass ?? createInitialSeasonPass(),
     trophies: raw.trophies ?? [],
+    inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
+    board: raw.board ?? createInitialBoard(),
     energy: raw.energy ?? createInitialEnergy(now),
     daily: raw.daily ?? createInitialDaily(now),
     vip: raw.vip ?? createInitialVip(),
     pvp: raw.pvp ?? createInitialPvpRecord(),
     devFastMode: typeof raw.devFastMode === 'boolean' ? raw.devFastMode : false,
+    facilities: nextFacilities,
     sports: nextSports,
     transferMarket: {
       ...raw.transferMarket,
@@ -152,7 +187,7 @@ export function migrateFranchiseState(
           : generateLiveAuctions(raw.unlockedSports, raw.prestige, scoutLvl, now),
     },
   };
-  return syncDailyState(syncEnergy(migrated, now), now);
+  return evaluateBoardObjectives(syncDailyState(syncEnergy(migrated, now), now));
 }
 
 export function createNewFranchise(
@@ -190,6 +225,8 @@ export function createNewFranchise(
     staff: createInitialStaff(),
     seasonPass: createInitialSeasonPass(),
     trophies: [],
+    inbox: createInitialInbox(club.name, now),
+    board: createInitialBoard(),
     energy: createInitialEnergy(now),
     daily: createInitialDaily(now),
     vip: createInitialVip(),
@@ -578,11 +615,25 @@ export function commitLeagueMatchResult(
     matchesSinceClaim: state.sponsor.matchesSinceClaim + 1,
   };
 
+  const board = state.board ?? createInitialBoard();
+  const boardDelta = userScore > oppScore ? 3 : userScore === oppScore ? 0 : -4;
+  const nextBoard = {
+    ...board,
+    confidence: clamp(board.confidence + boardDelta, 15, 100),
+  };
+
+  updatedDivision.cohesion = clamp(
+    (division.cohesion ?? 68) + (userScore >= oppScore ? 2 : 1),
+    30,
+    100
+  );
+
   const committed: FranchiseState = {
     ...state,
     treasury: nextTreasury,
     prestige: nextPrestige,
     trophies: nextTrophies,
+    board: nextBoard,
     sponsor: nextSponsor,
     sports: {
       ...state.sports,
@@ -596,7 +647,15 @@ export function commitLeagueMatchResult(
     updatedAt: now,
   };
 
-  return addSeasonPassXp(recordQuestProgress(committed, 'match', 1), 75);
+  const withInbox = pushInboxMessage(committed, {
+    category: 'match',
+    sender: `${getSportConfig(sportId).shortName} Match Report`,
+    subject: `${matchResult.homeTeamName} ${matchResult.homeScore}–${matchResult.awayScore} ${matchResult.awayTeamName}`,
+    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%.`,
+    timestamp: now,
+  });
+
+  return evaluateBoardObjectives(addSeasonPassXp(recordQuestProgress(withInbox, 'match', 1), 75));
 }
 
 /**

@@ -243,13 +243,16 @@ export function generateYouthProspects(
   rng: Rng = createRng()
 ): YouthProspect[] {
   const academyLvl = state.facilities.youth_academy?.level ?? 1;
-  const count = Math.min(3, Math.max(2, state.unlockedSports.length >= 4 ? 3 : 2));
+  const coachingWing = state.facilities.youth_academy?.subLevels?.youth_coaching ?? 0;
+  const recruitWing = state.facilities.youth_academy?.subLevels?.junior_recruitment ?? 0;
+  const dormsWing = state.facilities.youth_academy?.subLevels?.academy_dorms ?? 0;
+  const count = Math.min(4, (state.unlockedSports.length >= 4 ? 3 : 2) + (dormsWing >= 2 ? 1 : 0));
   const prospects: YouthProspect[] = [];
 
   for (let i = 0; i < count; i++) {
     const sportId = rng.pick(state.unlockedSports);
-    const targetOverall = clamp(50 + academyLvl * 2 + rng.int(-2, 3), 48, 72);
-    const potentialBoost = clamp(18 + academyLvl * 2 + rng.int(0, 6), 16, 34);
+    const targetOverall = clamp(50 + academyLvl * 2 + coachingWing * 2 + rng.int(-2, 3), 48, 79);
+    const potentialBoost = clamp(18 + academyLvl * 2 + recruitWing * 3 + rng.int(0, 6), 16, 38);
     const athlete = generateAthlete({
       sportId,
       targetOverall,
@@ -261,7 +264,7 @@ export function generateYouthProspects(
       id: createId('pros', rng),
       athlete,
       scoutedAt: now,
-      signingFee: Math.round(athlete.marketValue * 0.25 / 1000) * 1000,
+      signingFee: Math.round((athlete.marketValue * 0.25) / 1000) * 1000,
     });
   }
   return prospects;

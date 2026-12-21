@@ -1,5 +1,15 @@
 import type { FacilityId, FacilityState, FranchiseState, SportId } from '../types/game';
 
+export interface FacilitySubUpgradeSpec {
+  id: string;
+  name: string;
+  description: string;
+  effectShort: string;
+  maxLevel: number;
+  baseCost: number;
+  requiredParentLevel: number;
+}
+
 export interface FacilitySpec {
   id: FacilityId;
   name: string;
@@ -10,8 +20,9 @@ export interface FacilitySpec {
   maxLevel: number;
   baseCost: number;
   costMultiplier: number;
-  starterDurationSec: number; // 5m retention baseline (or 15s in Dev Fast Mode)
-  mapPosition: { xPct: number; yPct: number }; // Anchored on campus_aerial.jpg
+  starterDurationSec: number;
+  mapPosition: { xPct: number; yPct: number };
+  subUpgrades: FacilitySubUpgradeSpec[];
 }
 
 export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
@@ -19,14 +30,19 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     id: 'stadium',
     name: 'Main Stadium',
     shortName: 'Stadium',
-    description: 'Home fortress for Men’s & Women’s Football. Scales matchday ticket income & attendance.',
+    description: 'Home fortress for Men’s & Women’s Football. Scales matchday capacity, corporate suites & pitch quality.',
     servedSports: ['football', 'womens_football'],
     initialLevel: 1,
     maxLevel: 10,
     baseCost: 220_000,
     costMultiplier: 1.65,
-    starterDurationSec: 300, // 5 min starter retention timer
+    starterDurationSec: 300,
     mapPosition: { xPct: 24, yPct: 43 },
+    subUpgrades: [
+      { id: 'vip_boxes', name: 'VIP Corporate Boxes', description: 'Luxury hospitality suites along the halfway line.', effectShort: '+10% Football gate income / lv', maxLevel: 5, baseCost: 110_000, requiredParentLevel: 1 },
+      { id: 'hybrid_pitch', name: 'Hybrid Turf & Heating', description: 'Championship-grade pitch reduces wear on legs.', effectShort: '-15% match condition drain / lv', maxLevel: 5, baseCost: 95_000, requiredParentLevel: 1 },
+      { id: 'fan_acoustics', name: 'Ultras Stand & Roof Acoustics', description: 'Intimidating home roar boosts players in big games.', effectShort: '+1.5% Home Match Rating / lv', maxLevel: 5, baseCost: 125_000, requiredParentLevel: 2 },
+    ],
   },
   arena: {
     id: 'arena',
@@ -38,8 +54,49 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     maxLevel: 10,
     baseCost: 240_000,
     costMultiplier: 1.68,
-    starterDurationSec: 360, // 6 min
+    starterDurationSec: 360,
     mapPosition: { xPct: 50, yPct: 21 },
+    subUpgrades: [
+      { id: 'pro_hardwood', name: 'Pro Maple Hardwood & Clocks', description: 'EuroLeague-spec floor with high-traction polish.', effectShort: '+1.5% Indoor Attack IQ / lv', maxLevel: 5, baseCost: 115_000, requiredParentLevel: 1 },
+      { id: 'arena_suites', name: 'Courtside Hospitality Lounge', description: 'Premium courtside seats for sponsors & VIPs.', effectShort: '+10% Indoor ticket revenue / lv', maxLevel: 5, baseCost: 130_000, requiredParentLevel: 1 },
+      { id: 'cryo_ice_deck', name: 'Convertible Cryo Ice Deck', description: 'Rapid-freeze surface for Hockey & cold recovery.', effectShort: '+2% Hockey & Arena defense / lv', maxLevel: 5, baseCost: 160_000, requiredParentLevel: 2 },
+    ],
+  },
+  youth_academy: {
+    id: 'youth_academy',
+    name: 'Youth Academy',
+    shortName: 'Academy',
+    description: 'Flagship multi-sport development campus. Click inside to upgrade Youth Coaching, Recruitment & Dorms.',
+    servedSports: 'all',
+    initialLevel: 1,
+    maxLevel: 10,
+    baseCost: 260_000,
+    costMultiplier: 1.65,
+    starterDurationSec: 360,
+    mapPosition: { xPct: 34, yPct: 77 },
+    subUpgrades: [
+      { id: 'youth_coaching', name: 'Elite Youth Coaching', description: 'Dedicated U19 coaches across every club sport.', effectShort: '+2 starting OVR on academy regens / lv', maxLevel: 5, baseCost: 105_000, requiredParentLevel: 1 },
+      { id: 'junior_recruitment', name: 'Global Junior Recruitment', description: 'Scouts searching schools & academies nationwide.', effectShort: '+3 Potential ceiling on regens / lv', maxLevel: 5, baseCost: 135_000, requiredParentLevel: 1 },
+      { id: 'academy_dorms', name: 'Residence & Training Pitches', description: 'Full-board housing accelerates teen development.', effectShort: '+15% faster youth growth & cohesion / lv', maxLevel: 5, baseCost: 120_000, requiredParentLevel: 2 },
+    ],
+  },
+  medical_lab: {
+    id: 'medical_lab',
+    name: 'Medical & Performance Lab',
+    shortName: 'Medical Lab',
+    description: 'Sports-science hub boosting stamina recovery, injury resilience, and training breakthroughs.',
+    servedSports: 'all',
+    initialLevel: 1,
+    maxLevel: 10,
+    baseCost: 250_000,
+    costMultiplier: 1.65,
+    starterDurationSec: 360,
+    mapPosition: { xPct: 59, yPct: 54 },
+    subUpgrades: [
+      { id: 'cryo_recovery', name: 'Cryotherapy & Hydro Chambers', description: 'Sub-zero recovery tanks restore legs overnight.', effectShort: '+4% extra squad Condition recovery / lv', maxLevel: 5, baseCost: 100_000, requiredParentLevel: 1 },
+      { id: 'sports_psych', name: 'Sports Psychology Wing', description: 'Mental conditioning & clutch composure specialists.', effectShort: '+4% Morale stability after matches / lv', maxLevel: 5, baseCost: 95_000, requiredParentLevel: 1 },
+      { id: 'biomechanics', name: 'Biomechanics & GPS Lab', description: 'Tracks sprint load to maximize drill breakthroughs.', effectShort: '+6% double-attribute training chance / lv', maxLevel: 5, baseCost: 140_000, requiredParentLevel: 2 },
+    ],
   },
   aquatic_center: {
     id: 'aquatic_center',
@@ -51,8 +108,12 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     maxLevel: 10,
     baseCost: 380_000,
     costMultiplier: 1.6,
-    starterDurationSec: 420, // 7 min
+    starterDurationSec: 420,
     mapPosition: { xPct: 78, yPct: 33 },
+    subUpgrades: [
+      { id: 'hydro_flume', name: 'Hydro Resistance Flume', description: 'High-current swim treadmill for endurance.', effectShort: '+2% Water Polo Physical & Stamina / lv', maxLevel: 5, baseCost: 110_000, requiredParentLevel: 1 },
+      { id: 'natatorium_seats', name: 'Olympic Natatorium Deck', description: 'Expanded poolside seating for big derbies.', effectShort: '+12% Water Polo gate income / lv', maxLevel: 5, baseCost: 120_000, requiredParentLevel: 1 },
+    ],
   },
   tennis_center: {
     id: 'tennis_center',
@@ -64,34 +125,48 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     maxLevel: 10,
     baseCost: 420_000,
     costMultiplier: 1.6,
-    starterDurationSec: 420, // 7 min
+    starterDurationSec: 420,
     mapPosition: { xPct: 77, yPct: 73 },
+    subUpgrades: [
+      { id: 'serve_radar', name: 'Hawk-Eye & Serve Telemetry', description: 'Ball-tracking analytics sharpen first serves.', effectShort: '+2% Tennis Attack & IQ / lv', maxLevel: 5, baseCost: 115_000, requiredParentLevel: 1 },
+      { id: 'clay_courts', name: 'Championship Clay & Show Court', description: 'Premium hospitality court for international ties.', effectShort: '+12% Tennis revenue & Prestige / lv', maxLevel: 5, baseCost: 125_000, requiredParentLevel: 1 },
+    ],
   },
-  youth_academy: {
-    id: 'youth_academy',
-    name: 'Youth Academy',
-    shortName: 'Academy',
-    description: 'Scouts high-potential teenage regens across every unlocked sport and accelerates youth growth.',
+  commercial_plaza: {
+    id: 'commercial_plaza',
+    name: 'Commercial & Fan Plaza',
+    shortName: 'Fan Plaza',
+    description: 'Club megastore, global broadcast studio & museum. Multiplies sponsorship & club revenue across all sports.',
     servedSports: 'all',
     initialLevel: 1,
     maxLevel: 10,
-    baseCost: 260_000,
+    baseCost: 230_000,
     costMultiplier: 1.65,
-    starterDurationSec: 360, // 6 min
-    mapPosition: { xPct: 34, yPct: 77 },
+    starterDurationSec: 330,
+    mapPosition: { xPct: 14, yPct: 68 },
+    subUpgrades: [
+      { id: 'club_megastore', name: 'Official Club Megastore', description: 'Jerseys & merchandise sold across all divisions.', effectShort: '+8% matchday commercial revenue / lv', maxLevel: 5, baseCost: 105_000, requiredParentLevel: 1 },
+      { id: 'tv_studio', name: 'Club Broadcast & TV Studio', description: 'Streams every sport worldwide to build Prestige.', effectShort: '+2 extra Club Prestige per match / lv', maxLevel: 5, baseCost: 130_000, requiredParentLevel: 1 },
+      { id: 'club_museum', name: 'Trophy Museum & Hall of Fame', description: 'Showcases club honours to attract global sponsors.', effectShort: '+10% Sponsor payout value / lv', maxLevel: 5, baseCost: 150_000, requiredParentLevel: 2 },
+    ],
   },
-  medical_lab: {
-    id: 'medical_lab',
-    name: 'Medical & Performance Lab',
-    shortName: 'Medical Lab',
-    description: 'Boosts post-match morale recovery and increases attribute gains from player training.',
+  analytics_hub: {
+    id: 'analytics_hub',
+    name: 'Tactical Analytics Hub',
+    shortName: 'Analytics Hub',
+    description: 'FM-style video scouting & opposition data center. Deepens pre-match scout reports & tactical mastery.',
     servedSports: 'all',
     initialLevel: 1,
     maxLevel: 10,
-    baseCost: 250_000,
+    baseCost: 240_000,
     costMultiplier: 1.65,
-    starterDurationSec: 360, // 6 min
-    mapPosition: { xPct: 59, yPct: 54 },
+    starterDurationSec: 330,
+    mapPosition: { xPct: 46, yPct: 43 },
+    subUpgrades: [
+      { id: 'opp_scouting', name: 'Opposition Video Scouting', description: 'Uncovers opponent weak spots & exact counter-tactics.', effectShort: '+1.5% Tactical Matchup Edge / lv', maxLevel: 5, baseCost: 100_000, requiredParentLevel: 1 },
+      { id: 'set_piece_lab', name: 'Set-Piece & Playbook Lab', description: 'Rehearsed corners, inbound plays & power plays.', effectShort: '+1.5% Attacking Conversion / lv', maxLevel: 5, baseCost: 115_000, requiredParentLevel: 1 },
+      { id: 'data_models', name: 'Recruit Data Science AI', description: 'Identifies undervalued wonderkids on auctions.', effectShort: '+2% Squad Cohesion & Scout IQ / lv', maxLevel: 5, baseCost: 135_000, requiredParentLevel: 2 },
+    ],
   },
 };
 
@@ -100,6 +175,8 @@ export const FACILITY_ORDER: FacilityId[] = [
   'arena',
   'youth_academy',
   'medical_lab',
+  'commercial_plaza',
+  'analytics_hub',
   'aquatic_center',
   'tennis_center',
 ];
@@ -111,9 +188,73 @@ export function createInitialFacilities(): Record<FacilityId, FacilityState> {
       id,
       level: FACILITY_SPECS[id].initialLevel,
       upgradeEndsAt: null,
+      subLevels: {},
     };
   }
   return result;
+}
+
+export function getSubUpgradeLevel(
+  state: FranchiseState,
+  facilityId: FacilityId,
+  subId: string
+): number {
+  return state.facilities[facilityId]?.subLevels?.[subId] ?? 0;
+}
+
+export function getSubUpgradeCost(spec: FacilitySubUpgradeSpec, currentLevel: number): number {
+  return Math.round((spec.baseCost * Math.pow(1.55, currentLevel)) / 5000) * 5000;
+}
+
+export function upgradeFacilitySubWing(
+  state: FranchiseState,
+  facilityId: FacilityId,
+  subId: string,
+  now: number
+): { ok: boolean; reason?: string; state: FranchiseState; newLevel?: number } {
+  const facSpec = FACILITY_SPECS[facilityId];
+  const fac = state.facilities[facilityId];
+  if (!facSpec || !fac) return { ok: false, reason: 'Facility not found.', state };
+  const subSpec = facSpec.subUpgrades.find((s) => s.id === subId);
+  if (!subSpec) return { ok: false, reason: 'Department upgrade not found.', state };
+
+  if (fac.level < subSpec.requiredParentLevel) {
+    return {
+      ok: false,
+      reason: `Requires ${facSpec.shortName} Lv.${subSpec.requiredParentLevel} first.`,
+      state,
+    };
+  }
+  const currentLvl = fac.subLevels?.[subId] ?? 0;
+  if (currentLvl >= subSpec.maxLevel) {
+    return { ok: false, reason: `${subSpec.name} is already at Max Lv.${subSpec.maxLevel}.`, state };
+  }
+  const cost = getSubUpgradeCost(subSpec, currentLvl);
+  if (state.treasury < cost) {
+    return { ok: false, reason: `Need €${cost.toLocaleString()} treasury.`, state };
+  }
+
+  const nextLvl = currentLvl + 1;
+  return {
+    ok: true,
+    newLevel: nextLvl,
+    state: {
+      ...state,
+      treasury: state.treasury - cost,
+      prestige: state.prestige + 8,
+      facilities: {
+        ...state.facilities,
+        [facilityId]: {
+          ...fac,
+          subLevels: {
+            ...(fac.subLevels ?? {}),
+            [subId]: nextLvl,
+          },
+        },
+      },
+      updatedAt: now,
+    },
+  };
 }
 
 export function getFacilityUpgradeCost(facilityId: FacilityId, currentLevel: number): number {
@@ -122,11 +263,6 @@ export function getFacilityUpgradeCost(facilityId: FacilityId, currentLevel: num
   return Math.round(raw / 5000) * 5000;
 }
 
-/**
- * Retention-paced escalating timers:
- * Lv 0->1 / 1->2: 5–7 min | Lv 2->3: ~30 min | Lv 3->4: ~2h | Lv 4->5: ~6h | Lv 5+: 12–24h.
- * When devFastMode is toggled on in Settings, drops to 15s for rapid testing.
- */
 export function getFacilityUpgradeDurationMs(
   facilityId: FacilityId,
   currentLevel: number,
@@ -134,16 +270,13 @@ export function getFacilityUpgradeDurationMs(
 ): number {
   if (devFastMode) return 15_000;
   const spec = FACILITY_SPECS[facilityId];
-  if (currentLevel <= 1) {
-    return spec.starterDurationSec * 1000;
-  }
+  if (currentLevel <= 1) return spec.starterDurationSec * 1000;
   const tierSeconds = [spec.starterDurationSec, 1800, 7200, 21600, 43200, 64800, 86400];
-  const idx = Math.min(tierSeconds.length - 1, currentLevel - 1);
-  return tierSeconds[idx] * 1000;
+  return tierSeconds[Math.min(tierSeconds.length - 1, currentLevel - 1)] * 1000;
 }
 
-export function getFacilityRemainingMs(facility: FacilityState, now: number): number {
-  if (!facility.upgradeEndsAt) return 0;
+export function getFacilityRemainingMs(facility: FacilityState | undefined, now: number): number {
+  if (!facility || !facility.upgradeEndsAt) return 0;
   return Math.max(0, facility.upgradeEndsAt - now);
 }
 
@@ -203,9 +336,13 @@ export function getFacilityEffectLabel(facilityId: FacilityId, level: number): s
         ? 'Not built (Lv.1 unlocks Tennis Academy)'
         : `${getVenueBaseCapacity('tennis_center', level).toLocaleString()} seats · Tennis Academy unlocked`;
     case 'youth_academy':
-      return `Prospect POT up to ${Math.min(95, 74 + level * 3)} · Scout Lv.${level}`;
+      return `Prospect POT up to ${Math.min(95, 74 + level * 3)} · 3 Sub-Departments inside`;
     case 'medical_lab':
-      return `+${4 + level * 2} post-match morale · +${level * 5}% double-stat training`;
+      return `+${4 + level * 2} morale recovery · 3 Sports-Science Wings inside`;
+    case 'commercial_plaza':
+      return `+${level * 8}% Commercial & Broadcast multiplier across all sports`;
+    case 'analytics_hub':
+      return `Opposition Scout Depth Lv.${level} · +${(level * 1.2).toFixed(1)}% Tactical Matchup IQ`;
   }
 }
 
@@ -255,20 +392,23 @@ export function startFacilityUpgrade(
   }
 
   const durationMs = getFacilityUpgradeDurationMs(facilityId, facility.level, resolved.devFastMode);
-  const nextState: FranchiseState = {
-    ...resolved,
-    treasury: resolved.treasury - cost,
-    facilities: {
-      ...resolved.facilities,
-      [facilityId]: {
-        ...facility,
-        upgradeEndsAt: now + durationMs,
+  return {
+    ok: true,
+    cost,
+    durationMs,
+    state: {
+      ...resolved,
+      treasury: resolved.treasury - cost,
+      facilities: {
+        ...resolved.facilities,
+        [facilityId]: {
+          ...facility,
+          upgradeEndsAt: now + durationMs,
+        },
       },
+      updatedAt: now,
     },
-    updatedAt: now,
   };
-
-  return { ok: true, state: nextState, cost, durationMs };
 }
 
 export function speedUpFacilityUpgrade(
@@ -329,9 +469,7 @@ export function resolveCompletedUpgrades(
     }
   }
 
-  if (!changed) {
-    return { state, completed };
-  }
+  if (!changed) return { state, completed };
 
   return {
     completed,

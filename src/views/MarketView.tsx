@@ -18,6 +18,7 @@ import { getAthleteRarity, SPECIAL_ABILITY_META } from '../engine/tactics';
 import { MANUAL_REFRESH_COST } from '../engine/transfers';
 import type { SportId } from '../types/game';
 import { SportPills } from '../components/shared/SportPills';
+import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
 type MarketTab = 'auctions' | 'scout' | 'direct';
@@ -103,20 +104,20 @@ export const MarketView: React.FC = () => {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-700 bg-slate-900">
-                      <span className="font-mono-num text-base font-bold text-white">
-                        {ath.overall}
-                      </span>
-                      <span className="text-[10px] font-bold uppercase text-sky-400">
-                        {ath.position}
-                      </span>
-                    </div>
+                    <AthletePortrait
+                      athlete={ath}
+                      clubPrimary={cfg.accentColor}
+                      clubSecondary="#F8FAFC"
+                      size="md"
+                    />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: cfg.accentColor }}
-                        />
+                        <span className="font-mono-num text-sm font-extrabold text-white">
+                          {ath.overall}
+                        </span>
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-300">
+                          {ath.position}
+                        </span>
                         <h3 className="truncate text-sm font-bold text-white">{ath.name}</h3>
                         <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${rarity.badgeClass}`}>
                           {rarity.label}
@@ -322,20 +323,20 @@ export const MarketView: React.FC = () => {
                 <div key={target.id} className="surface-card rounded-2xl p-4">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-700 bg-slate-900">
-                        <span className="font-mono-num text-base font-bold text-white">
-                          {ath.overall}
-                        </span>
-                        <span className="text-[10px] font-bold uppercase text-sky-400">
-                          {ath.position}
-                        </span>
-                      </div>
+                      <AthletePortrait
+                        athlete={ath}
+                        clubPrimary={cfg.accentColor}
+                        clubSecondary="#F8FAFC"
+                        size="sm"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span
-                            className="h-2 w-2 rounded-full"
-                            style={{ backgroundColor: cfg.accentColor }}
-                          />
+                          <span className="font-mono-num text-xs font-extrabold text-white">
+                            {ath.overall}
+                          </span>
+                          <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
+                            {ath.position}
+                          </span>
                           <h3 className="truncate text-sm font-bold text-white">{ath.name}</h3>
                           <span
                             className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
