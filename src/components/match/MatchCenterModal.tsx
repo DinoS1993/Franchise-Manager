@@ -33,8 +33,15 @@ interface MatchCenterModalProps {
   onClose: () => void;
 }
 
-type Speed = 1 | 2 | 4;
+type Speed = 0.5 | 1 | 2 | 4;
 type MatchVisualEngine = 'broadcast' | '3d';
+
+const SPEED_INTERVAL_MS: Record<Speed, number> = {
+  0.5: 6200,
+  1: 4200,
+  2: 1800,
+  4: 650,
+};
 
 export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onClose }) => {
   const {
@@ -48,9 +55,12 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const subRules = SPORT_SUB_RULES[session.sportId];
   const formations = SPORT_FORMATIONS[session.sportId];
 
+  const isReplay = session.mode === 'replay';
+
   const [match, setMatch] = useState<MatchResult>(session.match);
   const [visibleCount, setVisibleCount] = useState(1);
-  const [playing, setPlaying] = useState(true);
+  // Wait for pre-match team talk before kicking off live matches!
+  const [playing, setPlaying] = useState(isReplay);
   const [speed, setSpeed] = useState<Speed>(1);
   const [visualEngine, setVisualEngine] = useState<MatchVisualEngine>('broadcast');
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
@@ -67,12 +77,14 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [timeoutsUsed, setTimeoutsUsed] = useState(0);
   const [subsOpen, setSubsOpen] = useState(false);
   const [selectedOutId, setSelectedOutId] = useState<string | null>(null);
-  const [teamTalkDone, setTeamTalkDone] = useState(session.mode === 'replay');
+  const [teamTalkDone, setTeamTalkDone] = useState(isReplay);
+  const [periodBreakPrompt, setPeriodBreakPrompt] = useState<string | null>(null);
   const [bannerAlert, setBannerAlert] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const finalizedRef = useRef(session.committed);
+  const wasPlayingBeforeSubsRef = useRef(false);
+  const handledPeriodBreakIdRef = useRef<string>('');
 
-  const isReplay = session.mode === 'replay';
   const isFinished = visibleCount >= match.events.length;
   const visibleEvents = useMemo(
     () => match.events.slice(0, visibleCount),
@@ -80,6 +92,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   );
   const latestEvent = visibleEvents[visibleEvents.length - 1] ?? match.events[0];
   const currentPeriod = latestEvent?.period ?? 1;
+  const progressPct = Math.min(100, Math.round((visibleCount / Math.max(1, match.events.length)) * 100));
 
   const canSkipToEnd =
     isReplay || Boolean(franchise?.devFastMode) || visibleCount >= Math.ceil(match.events.length * 0.5);
@@ -95,18 +108,39 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   useEffect(() => {
     setMatch(session.match);
     setVisibleCount(1);
-    setPlaying(true);
+    setPlaying(session.mode === 'replay');
+    setTeamTalkDone(session.mode === 'replay');
+    setPeriodBreakPrompt(null);
+    handledPeriodBreakIdRef.current = '';
     finalizedRef.current = session.committed;
-  }, [session.match.id, session.committed]);
+  }, [session.match.id, session.committed, session.mode]);
 
   useEffect(() => {
     if (!playing || isFinished) return;
-    const intervalMs = speed === 1 ? 1550 : speed === 2 ? 780 : 340;
+    const intervalMs = SPEED_INTERVAL_MS[speed];
     const id = window.setInterval(() => {
       setVisibleCount((prev) => (prev >= match.events.length ? prev : prev + 1));
     }, intervalMs);
     return () => window.clearInterval(id);
   }, [playing, speed, isFinished, match.events.length]);
+
+  // Auto-pause at Half-Time / Period Breaks so the manager can adjust tactics & bring on subs
+  useEffect(() => {
+    if (
+      !isReplay &&
+      !isFinished &&
+      latestEvent?.type === 'period_end' &&
+      latestEvent.id !== handledPeriodBreakIdRef.current
+    ) {
+      handledPeriodBreakIdRef.current = latestEvent.id;
+      setPlaying(false);
+      setPeriodBreakPrompt(
+        latestEvent.clock === 'HT'
+          ? 'HALF-TIME BREAK — Adjust tactics or make substitutions before 2nd Half kickoff'
+          : `${latestEvent.clock.toUpperCase()} — Review lineup & tactics before the next period`
+      );
+    }
+  }, [latestEvent?.id, latestEvent?.type, latestEvent?.clock, isReplay, isFinished]);
 
   useEffect(() => {
     if (latestEvent?.type === 'score') {
@@ -119,7 +153,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               ? 'POINT!'
               : 'GOAL!!';
       setBannerAlert(`${label} ${latestEvent.actorName ?? ''}`);
-      const t = window.setTimeout(() => setBannerAlert(null), 1900);
+      const t = window.setTimeout(() => setBannerAlert(null), 2200);
       return () => window.clearTimeout(t);
     }
   }, [latestEvent?.id, latestEvent?.type, latestEvent?.actorName, config.id]);
@@ -127,6 +161,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   useEffect(() => {
     if (isFinished && !finalizedRef.current && !isReplay) {
       finalizedRef.current = true;
+      setPeriodBreakPrompt(null);
       finalizeLiveMatch(match);
     }
   }, [isFinished, isReplay, finalizeLiveMatch, match]);
@@ -260,6 +295,22 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     );
   };
 
+  const toggleSubsDrawer = (openNext?: boolean) => {
+    setSubsOpen((prev) => {
+      const next = openNext !== undefined ? openNext : !prev;
+      if (next && !prev) {
+        wasPlayingBeforeSubsRef.current = playing;
+        if (playing) setPlaying(false);
+      } else if (!next && prev) {
+        if (wasPlayingBeforeSubsRef.current && !periodBreakPrompt && !isFinished) {
+          setPlaying(true);
+        }
+        wasPlayingBeforeSubsRef.current = false;
+      }
+      return next;
+    });
+  };
+
   const handleSubstitution = (outId: string, inId: string) => {
     if (!canSubMore || !division) return;
     if (!subRules.allowReEntry && subbedOutIds.includes(inId)) return;
@@ -278,7 +329,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     setDefenseDelta(nextDef);
     setSubsUsed((s) => s + 1);
     setSelectedOutId(null);
-    setSubsOpen(false);
+    toggleSubsDrawer(false);
     applyLiveCoachingImpact(
       liveTactic,
       nextStarters,
@@ -473,6 +524,66 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   </div>
                 </div>
               )}
+
+              {/* Pre-Match Kickoff Prompt (waits for Team Talk or Kick Off click!) */}
+              {!teamTalkDone && !isReplay && !isFinished && !playing && (
+                <div className="absolute inset-x-3 bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-slate-950/92 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
+                  <div className="text-xs">
+                    <p className="font-display text-sm font-extrabold uppercase tracking-wider text-amber-300">
+                      Pre-Match Dressing Room
+                    </p>
+                    <p className="text-[11px] text-slate-300">
+                      Deliver your Team Talk on the right, set tactics, or kick off when ready.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeamTalkDone(true);
+                      setPlaying(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-950 hover:bg-emerald-400"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Kick Off</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Half-Time / Period-Break Auto-Pause Coaching Banner */}
+              {periodBreakPrompt && !isFinished && !playing && (
+                <div className="absolute inset-x-3 bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/60 bg-slate-950/94 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
+                  <div className="text-xs">
+                    <p className="font-display text-sm font-extrabold uppercase tracking-wider text-sky-300">
+                      Tactical Break · Match Paused
+                    </p>
+                    <p className="text-[11px] text-slate-300">{periodBreakPrompt}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPeriodBreakPrompt(null);
+                      setPlaying(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-950 hover:bg-sky-400"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Resume Match</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Live Match Progress Timeline */}
+            <div className="relative h-1.5 w-full bg-slate-900">
+              <div
+                className="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+              <div
+                className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] bg-amber-300/60"
+                title="Half-Time / Midpoint"
+              />
             </div>
 
             {/* Authentic Sport-Specific Touchline Bar */}
@@ -539,9 +650,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <button
                   type="button"
                   disabled={!canSubMore || benchPlayers.length === 0}
-                  onClick={() => setSubsOpen((o) => !o)}
+                  onClick={() => toggleSubsDrawer()}
                   title={subRules.ruleSummary}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-35"
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-35 ${
+                    subsOpen
+                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                  }`}
                 >
                   <ArrowLeftRight className="h-3 w-3 text-sky-400" />
                   <span>
@@ -558,18 +673,25 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <button
                   type="button"
                   disabled={isFinished}
-                  onClick={() => setPlaying((p) => !p)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200"
+                  onClick={() => {
+                    if (!playing) {
+                      setPeriodBreakPrompt(null);
+                      if (!teamTalkDone) setTeamTalkDone(true);
+                    }
+                    setPlaying((p) => !p);
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200 hover:border-sky-400"
+                  title={playing ? 'Pause Match & 3D Animations' : 'Resume Match'}
                 >
                   {playing && !isFinished ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 </button>
-                {([1, 2, 4] as Speed[]).map((s) => (
+                {([0.5, 1, 2, 4] as Speed[]).map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setSpeed(s)}
                     className={`rounded-lg px-2 py-1 font-mono-num text-[11px] font-bold ${
-                      speed === s ? 'bg-slate-100 text-slate-950' : 'bg-slate-900 text-slate-400'
+                      speed === s ? 'bg-slate-100 text-slate-950' : 'bg-slate-900 text-slate-400 hover:text-white'
                     }`}
                   >
                     {s}x
@@ -582,6 +704,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     disabled={!canSkipToEnd}
                     onClick={() => {
                       setVisibleCount(match.events.length);
+                      setPeriodBreakPrompt(null);
                       setPlaying(false);
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-950 disabled:opacity-35"
@@ -598,10 +721,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               <div className="absolute inset-x-3 bottom-14 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl backdrop-blur-md">
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <div>
-                    <p className="font-bold text-white">Live Substitution Bench</p>
+                    <p className="font-bold text-white">Live Substitution Bench · Clock Paused</p>
                     <p className="text-[10px] text-sky-300">{subRules.ruleSummary}</p>
                   </div>
-                  <button type="button" onClick={() => setSubsOpen(false)} className="text-slate-400 hover:text-white">
+                  <button type="button" onClick={() => toggleSubsDrawer(false)} className="text-slate-400 hover:text-white">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -706,6 +829,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                           nextDef,
                           `TEAM TALK — ${opt.title.toUpperCase()}: ${opt.quote} (${opt.reaction})`
                         );
+                        setPlaying(true);
                       }}
                       className="rounded-lg border border-amber-500/35 bg-slate-950/80 px-2 py-1.5 text-left transition hover:border-amber-400"
                     >

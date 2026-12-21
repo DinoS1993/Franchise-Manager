@@ -335,6 +335,7 @@ function simulateTimedPeriodsMatch(
       )
     ).sort((a, b) => a - b);
 
+    const addBuildupBeats = baseEvents <= 8;
     for (let e = 0; e < count; e++) {
       const minute = minutes[e];
       const absMin = (p - 1) * config.periodDurationMinutes + minute;
@@ -353,6 +354,33 @@ function simulateTimedPeriodsMatch(
       const oppName = isHomeAttack ? awayTeam.name : homeTeam.name;
       const teamSide: 'home' | 'away' = isHomeAttack ? 'home' : 'away';
       const isUserAttacking = (isHomeAttack && userIsHome) || (!isHomeAttack && !userIsHome);
+
+      // Insert a tactical build-up beat a few minutes before each chance window for lower-event sports
+      // (keeps exact goal/score distribution intact while giving managers real time to react & sub!)
+      if (addBuildupBeats) {
+        const buildupMin = Math.max(1, minute - rng.int(2, 4));
+        const buildupAbs = (p - 1) * config.periodDurationMinutes + buildupMin;
+        const buildupClock =
+          config.periodLabel === 'Half'
+            ? `${buildupAbs}'`
+            : `${config.periodLabel}${p} ${buildupMin}'`;
+        const buildupActor = pickActorName(isUserAttacking, starters, 'attack', rng);
+        events.push({
+          id: createId('ev', rng),
+          clock: buildupClock,
+          period: p,
+          team: teamSide,
+          type: 'highlight',
+          actorName: buildupActor,
+          homeScore,
+          awayScore,
+          text: formatTemplate(rng.pick(config.commentaryTemplates.highlight), {
+            actor: buildupActor,
+            team: teamName,
+            opponent: oppName,
+          }),
+        });
+      }
 
       const scoreProb = clamp(baseChance + (att - def) * 0.009, 0.08, 0.85);
       if (rng.chance(scoreProb)) {
@@ -390,7 +418,7 @@ function simulateTimedPeriodsMatch(
             scoreLabel: option.label,
           }),
         });
-      } else if (rng.chance(0.42)) {
+      } else if (rng.chance(0.55)) {
         const defenderSide: 'home' | 'away' = isHomeAttack ? 'away' : 'home';
         const isUserDefending = !isUserAttacking;
         const actor = pickActorName(isUserDefending, starters, 'defense', rng);
@@ -409,7 +437,7 @@ function simulateTimedPeriodsMatch(
             opponent: teamName,
           }),
         });
-      } else if (rng.chance(0.28)) {
+      } else if (addBuildupBeats || rng.chance(0.45)) {
         const actor = pickActorName(isUserAttacking, starters, 'attack', rng);
         events.push({
           id: createId('ev', rng),
