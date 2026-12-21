@@ -814,7 +814,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const playMatch = useCallback(
     (sportId: SportId, useExpressTokens = false) => {
       const current = franchiseRef.current;
-      if (!current) return;
+      if (!current || sessionRef.current) return;
       const ts = Date.now();
       const prep = prepareNextLeagueMatch(current, sportId, ts, useExpressTokens);
       if (!prep.ok || !prep.prepared) {
@@ -832,7 +832,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: prep.prepared.awayTeam,
         now: ts,
       });
-      setActiveMatchSession({
+      const nextSession: ActiveMatchSession = {
         mode: 'league',
         sportId,
         fixtureId: prep.prepared.fixtureId,
@@ -840,7 +840,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: prep.prepared.awayTeam,
         match,
         committed: false,
-      });
+      };
+      sessionRef.current = nextSession;
+      setActiveMatchSession(nextSession);
     },
     [commitFranchise, pushToast]
   );
@@ -848,7 +850,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const playScrimmage = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
-      if (!current) return;
+      if (!current || sessionRef.current) return;
       const div = current.sports[sportId];
       if (!div) return;
       const ts = Date.now();
@@ -864,14 +866,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: sparringOpp,
         now: ts,
       });
-      setActiveMatchSession({
+      const nextSession: ActiveMatchSession = {
         mode: 'scrimmage',
         sportId,
         homeTeam: userTeam,
         awayTeam: sparringOpp,
         match,
         committed: false,
-      });
+      };
+      sessionRef.current = nextSession;
+      setActiveMatchSession(nextSession);
     },
     []
   );
@@ -879,7 +883,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const challengeOnlineClub = useCallback(
     (opponent: PublicClubSnapshot, sportId: SportId) => {
       const current = franchiseRef.current;
-      if (!current) return;
+      if (!current || sessionRef.current) return;
       const division = current.sports[sportId];
       if (!division) {
         pushToast(`Unlock ${getSportConfig(sportId).shortName} first.`, 'error');
@@ -902,7 +906,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: oppTeam,
         now: ts,
       });
-      setActiveMatchSession({
+      const nextSession: ActiveMatchSession = {
         mode: 'pvp',
         sportId,
         pvpOpponent: opponent,
@@ -910,7 +914,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: oppTeam,
         match,
         committed: false,
-      });
+      };
+      sessionRef.current = nextSession;
+      setActiveMatchSession(nextSession);
     },
     [commitFranchise, pushToast]
   );
@@ -918,7 +924,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const playCupMatch = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
-      if (!current) return;
+      if (!current || sessionRef.current) return;
       const ts = Date.now();
       const prep = prepareCupMatch(current, sportId, ts);
       if (!prep.ok || !prep.prepared) {
@@ -937,7 +943,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: prep.prepared.awayTeam,
         now: ts,
       });
-      setActiveMatchSession({
+      const nextSession: ActiveMatchSession = {
         mode: 'cup',
         sportId,
         cupMatchId: prep.prepared.cupMatchId,
@@ -946,7 +952,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         awayTeam: prep.prepared.awayTeam,
         match,
         committed: false,
-      });
+      };
+      sessionRef.current = nextSession;
+      setActiveMatchSession(nextSession);
     },
     [commitFranchise, pushToast]
   );
@@ -1051,6 +1059,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (sess && !sess.committed && sess.mode !== 'replay') {
       finalizeLiveMatch(sess.match);
     }
+    sessionRef.current = null;
     setActiveMatchSession(null);
   }, [finalizeLiveMatch]);
 

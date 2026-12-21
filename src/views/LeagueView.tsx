@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Award,
   Calendar,
+  Clock,
+  Coins,
   Crown,
   Eye,
   Flame,
@@ -23,6 +25,7 @@ import { useGame } from '../context/GameContext';
 import { getLineupAverageRating } from '../engine/athlete';
 import { ensureDivisionCup, getUserActiveCupMatch } from '../engine/cup';
 import { buildOppositionScoutReport } from '../engine/fmSystems';
+import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
 import {
   computeStandings,
   getHeadToHead,
@@ -33,7 +36,7 @@ import { predictMatchProbability } from '../engine/matchSimulator';
 import type { CupMatch, LeagueTeam, TacticStyle } from '../types/game';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
-import { formatCurrency } from '../utils/format';
+import { formatCountdown, formatCurrency } from '../utils/format';
 
 type LeagueSubTab = 'standings' | 'cup' | 'leaders';
 
@@ -49,6 +52,7 @@ const TACTIC_BADGE_STYLE: Record<
 export const LeagueView: React.FC = () => {
   const {
     franchise,
+    now,
     setActiveSport,
     setTactic,
     playMatch,
@@ -70,6 +74,7 @@ export const LeagueView: React.FC = () => {
   const userTeam = division.teams.find((t) => t.isUser)!;
   const userOvr = getLineupAverageRating(division.roster, division.starterIds);
   const userTactic = division.detailedTactics?.mentality ?? division.tactic;
+  const nextWaitMs = getNextLeagueFixtureWaitMs(franchise, sportId, now);
 
   const oppReport = buildOppositionScoutReport(franchise, sportId);
   const upcomingRunIn = getUpcomingRunIn(division, 5);
@@ -252,16 +257,33 @@ export const LeagueView: React.FC = () => {
               })}
             </div>
 
-            {!division.pendingSeasonSummary && (
-              <button
-                type="button"
-                onClick={() => playMatch(sportId)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Play R{division.currentRound}/{totalRounds}</span>
-              </button>
-            )}
+            {!division.pendingSeasonSummary &&
+              (nextWaitMs > 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950/85 px-2.5 py-2 font-mono-num text-[11px] font-bold text-slate-300">
+                    <Clock className="h-3.5 w-3.5 text-sky-400" />
+                    <span>{formatCountdown(nextWaitMs)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => playMatch(sportId, true)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                    title={`Play Round ${division.currentRound} early using ${EXPRESS_MATCH_TOKEN_COST} Club Tokens`}
+                  >
+                    <Coins className="h-3.5 w-3.5" />
+                    <span>Express ({EXPRESS_MATCH_TOKEN_COST}T)</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => playMatch(sportId)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>Play R{division.currentRound}/{totalRounds}</span>
+                </button>
+              ))}
           </div>
         </div>
 
