@@ -713,6 +713,69 @@ export interface ManagerDilemma {
   createdAt: number;
 }
 
+export interface OmniShowdownLeg {
+  legNumber: number;
+  sportId: SportId;
+  userRating: number;
+  oppRating: number;
+  played: boolean;
+  userScore?: number;
+  oppScore?: number;
+  winner?: 'user' | 'opponent';
+  summary?: string;
+}
+
+export interface OmniShowdownState {
+  id: string;
+  opponentUid: string;
+  opponentName: string;
+  opponentShortCode: string;
+  opponentColor: string;
+  opponentCity: string;
+  bestOf: 3 | 5;
+  legs: OmniShowdownLeg[];
+  userWins: number;
+  oppWins: number;
+  status: 'in_progress' | 'won' | 'lost';
+  startedAt: number;
+  completedAt?: number;
+  rewardCash?: number;
+  rewardTokens?: number;
+  rewardPrestige?: number;
+  eloDelta?: number;
+}
+
+export type AssociationDivision = 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
+
+export interface AssociationMember {
+  uid: string;
+  clubName: string;
+  shortCode: string;
+  primaryColor: string;
+  pvpElo: number;
+  prestige: number;
+  weeklyPoints: number;
+  matchesPlayedThisWeek: number;
+  isBot?: boolean;
+  joinedAt: number;
+}
+
+export interface ClubAssociation {
+  id: string;
+  code: string;
+  name: string;
+  tag: string;
+  emblemColor: string;
+  founderUid: string;
+  division: AssociationDivision;
+  seasonWeekKey: string;
+  weeklyPoints: number;
+  tournamentWins: number;
+  members: AssociationMember[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
@@ -728,6 +791,12 @@ export interface FranchiseState {
   activeDilemma?: ManagerDilemma | null;
   dilemmaMatchBuff?: DilemmaMatchBuff | null;
   dilemmasResolved?: number;
+  activeOmniShowdown?: OmniShowdownState | null;
+  lastOmniShowdownAt?: number;
+  omniShowdownsWon?: number;
+  associationId?: string | null;
+  associationWeekKey?: string;
+  associationClaimedChests?: number[];
   hallOfFame?: HallOfFameEntry[];
   legacyMonumentLevel?: number; // Infinite post-max prestige & treasury sink!
   legendTrophies?: number; // Permanent Clash-style Legends League trophies

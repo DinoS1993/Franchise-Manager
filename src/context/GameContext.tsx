@@ -74,6 +74,21 @@ import {
   syncEnergy,
 } from '../engine/retention';
 import {
+  claimAssociationWeeklyChest,
+  createClubAssociation,
+  joinClubAssociation,
+  leaveClubAssociation,
+  playAssociationTournamentMatch,
+  recruitPartnerClubIntoAssociation,
+  syncAssociationWeek,
+} from '../engine/associations';
+import {
+  clearFinishedOmniShowdown,
+  playFullOmniShowdown,
+  playNextOmniShowdownLeg,
+  startOmniShowdown,
+} from '../engine/omniShowdown';
+import {
   buyTransferTarget,
   forceRefreshTransferMarket,
   refreshTransferMarketIfDue,
@@ -86,6 +101,7 @@ import {
   type StorageMode,
 } from '../services/storage';
 import type {
+  ClubAssociation,
   DivisionTactics,
   FacilityId,
   FranchiseState,
@@ -206,6 +222,19 @@ export interface GameContextValue {
   claimAchievement: (achievementId: string) => void;
   resolveDilemma: (choiceId: string) => void;
   assignLeadership: (sportId: SportId, role: 'captain' | 'specialist', athleteId: string) => void;
+  association: ClubAssociation | null;
+  loadingAssociation: boolean;
+  launchOmniShowdown: (opponent: PublicClubSnapshot) => void;
+  simOmniShowdownLeg: () => void;
+  simFullOmniShowdown: () => void;
+  dismissOmniShowdown: () => void;
+  refreshAssociation: () => Promise<void>;
+  createAssociation: (name: string, tag: string, emblemColor: string) => Promise<void>;
+  joinAssociationByCode: (code: string) => Promise<boolean>;
+  recruitAssociationPartner: () => Promise<void>;
+  leaveAssociation: () => Promise<void>;
+  playAssociationMatch: (sportId: SportId) => Promise<void>;
+  claimAssociationChest: (tier: 1 | 2 | 3) => void;
   refreshOnlineClubs: () => Promise<void>;
   advanceSeason: (sportId: SportId) => void;
   triggerRewardedAd: (
@@ -233,6 +262,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeMatchSession, setActiveMatchSession] = useState<ActiveMatchSession | null>(null);
   const [onlineClubs, setOnlineClubs] = useState<PublicClubSnapshot[]>(SEED_ONLINE_CLUBS);
   const [loadingOnlineClubs, setLoadingOnlineClubs] = useState(false);
+  const [association, setAssociation] = useState<ClubAssociation | null>(null);
+  const [loadingAssociation, setLoadingAssociation] = useState(false);
   const [pendingAd, setPendingAd] = useState<PendingRewardedAd | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
@@ -1177,6 +1208,232 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const resolveShowdownOpponent = useCallback(
+    (opponentUid: string): PublicClubSnapshot => {
+      const found = onlineClubs.find((c) => c.uid === opponentUid);
+      if (found) return found;
+      const active = franchiseRef.current?.activeOmniShowdown;
+      return {
+        uid: opponentUid,
+        clubName: active?.opponentName ?? 'Rival Club',
+        shortCode: active?.opponentShortCode ?? 'RVL',
+        city: active?.opponentCity ?? 'Metro',
+        primaryColor: active?.opponentColor ?? '#EF4444',
+        secondaryColor: '#F8FAFC',
+        prestige: 200,
+        pvpElo: 1050,
+        unlockedSports: ['football', 'basketball'],
+        sportRatings: {},
+        isBot: true,
+        updatedAt: Date.now(),
+      };
+    },
+    [onlineClubs]
+  );
+
+  const launchOmniShowdown = useCallback(
+    (opponent: PublicClubSnapshot) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = startOmniShowdown(current, opponent, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not start Omni-Sport Showdown.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `Best-of-${res.state.activeOmniShowdown?.bestOf} Omni-Sport Showdown vs ${opponent.clubName} is LIVE!`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const simOmniShowdownLeg = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current?.activeOmniShowdown) return;
+    const opp = resolveShowdownOpponent(current.activeOmniShowdown.opponentUid);
+    const res = playNextOmniShowdownLeg(current, opp, Date.now());
+    if (!res.ok) {
+      pushToast(res.reason ?? 'Could not play next leg.', 'info');
+      return;
+    }
+    commitFranchise(res.state);
+    const updated = res.state.activeOmniShowdown;
+    if (res.completedSeries && updated) {
+      pushToast(
+        updated.status === 'won'
+          ? `OMNI-DERBY VICTORY (${updated.userWins}–${updated.oppWins})! +${formatCurrency(updated.rewardCash ?? 0, true)} · +${updated.rewardTokens ?? 0} Tokens · +${updated.rewardPrestige ?? 0} Prestige`
+          : `Omni-Derby finished (${updated.userWins}–${updated.oppWins}). +${formatCurrency(updated.rewardCash ?? 0, true)} consolation gate.`,
+        updated.status === 'won' ? 'success' : 'info'
+      );
+    } else if (res.legMatch) {
+      const legCfg = getSportConfig(res.legMatch.sportId);
+      pushToast(
+        `${legCfg.shortName} Leg: ${res.legMatch.homeTeamName} ${res.legMatch.homeScore}–${res.legMatch.awayScore} ${res.legMatch.awayTeamName}`,
+        'info'
+      );
+    }
+  }, [commitFranchise, pushToast, resolveShowdownOpponent]);
+
+  const simFullOmniShowdown = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current?.activeOmniShowdown) return;
+    const opp = resolveShowdownOpponent(current.activeOmniShowdown.opponentUid);
+    const res = playFullOmniShowdown(current, opp, Date.now());
+    if (!res.ok) {
+      pushToast(res.reason ?? 'Could not simulate series.', 'info');
+      return;
+    }
+    commitFranchise(res.state);
+    const updated = res.state.activeOmniShowdown;
+    if (updated) {
+      pushToast(
+        updated.status === 'won'
+          ? `OMNI-DERBY VICTORY (${updated.userWins}–${updated.oppWins})! +${formatCurrency(updated.rewardCash ?? 0, true)} · +${updated.rewardTokens ?? 0} Tokens`
+          : `Omni-Derby concluded (${updated.userWins}–${updated.oppWins}).`,
+        updated.status === 'won' ? 'success' : 'info'
+      );
+    }
+  }, [commitFranchise, pushToast, resolveShowdownOpponent]);
+
+  const dismissOmniShowdown = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    commitFranchise(clearFinishedOmniShowdown(current));
+  }, [commitFranchise]);
+
+  const refreshAssociation = useCallback(async () => {
+    const assocId = franchiseRef.current?.associationId;
+    if (!assocId) {
+      setAssociation(null);
+      return;
+    }
+    setLoadingAssociation(true);
+    try {
+      const loaded = await adapterRef.current.loadAssociation(assocId);
+      if (loaded) {
+        const synced = syncAssociationWeek(loaded, Date.now());
+        setAssociation(synced);
+        if (synced.seasonWeekKey !== loaded.seasonWeekKey) {
+          await adapterRef.current.saveAssociation(synced);
+        }
+      } else {
+        setAssociation(null);
+      }
+    } finally {
+      setLoadingAssociation(false);
+    }
+  }, []);
+
+  const createAssociation = useCallback(
+    async (name: string, tag: string, emblemColor: string) => {
+      const current = franchiseRef.current;
+      const uid = user?.uid ?? 'local-demo-manager';
+      if (!current) return;
+      const created = createClubAssociation(current, uid, name, tag, emblemColor, Date.now());
+      await adapterRef.current.saveAssociation(created);
+      setAssociation(created);
+      commitFranchise({ ...current, associationId: created.id, updatedAt: Date.now() });
+      pushToast(`Founded Association "${created.name}" [${created.tag}] · Code: ${created.code}`, 'success');
+    },
+    [commitFranchise, pushToast, user?.uid]
+  );
+
+  const joinAssociationByCode = useCallback(
+    async (code: string): Promise<boolean> => {
+      const current = franchiseRef.current;
+      const uid = user?.uid ?? 'local-demo-manager';
+      if (!current || !code.trim()) return false;
+      const found = await adapterRef.current.findAssociationByCode(code);
+      if (!found) {
+        pushToast(`No Association found for code "${code.trim().toUpperCase()}".`, 'info');
+        return false;
+      }
+      const res = joinClubAssociation(found, current, uid, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not join Association.', 'info');
+        return false;
+      }
+      await adapterRef.current.saveAssociation(res.association);
+      setAssociation(res.association);
+      commitFranchise({ ...current, associationId: res.association.id, updatedAt: Date.now() });
+      pushToast(`Joined Association "${res.association.name}" [${res.association.tag}]!`, 'success');
+      return true;
+    },
+    [commitFranchise, pushToast, user?.uid]
+  );
+
+  const recruitAssociationPartner = useCallback(async () => {
+    if (!association) return;
+    const res = recruitPartnerClubIntoAssociation(association, onlineClubs, Date.now());
+    if (!res.ok) {
+      pushToast(res.reason ?? 'Could not recruit partner club.', 'info');
+      return;
+    }
+    await adapterRef.current.saveAssociation(res.association);
+    setAssociation(res.association);
+    pushToast(`${res.recruitedName} joined your Association roster!`, 'success');
+  }, [association, onlineClubs, pushToast]);
+
+  const leaveAssociation = useCallback(async () => {
+    const current = franchiseRef.current;
+    const uid = user?.uid ?? 'local-demo-manager';
+    if (!current || !association) return;
+    const { association: remaining } = leaveClubAssociation(association, uid, Date.now());
+    if (remaining) {
+      await adapterRef.current.saveAssociation(remaining);
+    } else {
+      await adapterRef.current.deleteAssociation(association.id);
+    }
+    setAssociation(null);
+    commitFranchise({ ...current, associationId: null, updatedAt: Date.now() });
+    pushToast(`Left Association "${association.name}".`, 'info');
+  }, [association, commitFranchise, pushToast, user?.uid]);
+
+  const playAssociationMatch = useCallback(
+    async (sportId: SportId) => {
+      const current = franchiseRef.current;
+      const uid = user?.uid ?? 'local-demo-manager';
+      if (!current || !association) return;
+      const res = playAssociationTournamentMatch(current, association, uid, sportId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Cannot play Association match right now.', 'info');
+        return;
+      }
+      await adapterRef.current.saveAssociation(res.association);
+      setAssociation(res.association);
+      commitFranchise(res.state);
+      const partnerNote =
+        res.partnerBonusPoints && res.partnerBonusPoints > 0
+          ? ` (+${res.partnerBonusPoints} partner pts!)`
+          : '';
+      pushToast(
+        `Association Tie: ${res.match?.homeScore}–${res.match?.awayScore} · +${res.pointsEarned} Assoc Pts${partnerNote}`,
+        'success'
+      );
+    },
+    [association, commitFranchise, pushToast, user?.uid]
+  );
+
+  const claimAssociationChest = useCallback(
+    (tier: 1 | 2 | 3) => {
+      const current = franchiseRef.current;
+      if (!current || !association) return;
+      const res = claimAssociationWeeklyChest(current, association, tier, Date.now());
+      if (!res.ok || !res.chest) {
+        pushToast(res.reason ?? 'Chest not ready yet.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `${res.chest.label} Claimed! +${formatCurrency(res.chest.rewardCash, true)} · +${res.chest.rewardTokens} Tokens · +${res.chest.rewardPrestige} Prestige`,
+        'success'
+      );
+    },
+    [association, commitFranchise, pushToast]
+  );
+
   const advanceSeason = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
@@ -1314,6 +1571,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       claimAchievement,
       resolveDilemma,
       assignLeadership,
+      association,
+      loadingAssociation,
+      launchOmniShowdown,
+      simOmniShowdownLeg,
+      simFullOmniShowdown,
+      dismissOmniShowdown,
+      refreshAssociation,
+      createAssociation,
+      joinAssociationByCode,
+      recruitAssociationPartner,
+      leaveAssociation,
+      playAssociationMatch,
+      claimAssociationChest,
       refreshOnlineClubs,
       advanceSeason,
       triggerRewardedAd,
@@ -1324,7 +1594,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }),
     [
       loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
-      loadingOnlineClubs, pendingAd, dismissToast, openMatchReplay, closeActiveMatch,
+      loadingOnlineClubs, association, loadingAssociation, pendingAd, dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
       toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, markInboxRead,
       claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, claimDailyLogin,
@@ -1333,7 +1603,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
-      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, resolveDilemma, assignLeadership, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
+      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, resolveDilemma, assignLeadership,
+      launchOmniShowdown, simOmniShowdownLeg, simFullOmniShowdown, dismissOmniShowdown,
+      refreshAssociation, createAssociation, joinAssociationByCode, recruitAssociationPartner,
+      leaveAssociation, playAssociationMatch, claimAssociationChest,
+      refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
   );

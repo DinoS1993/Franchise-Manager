@@ -16,9 +16,10 @@ import {
   orderBy,
   query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { buildPublicClubSnapshot, findClubByCodeOrName, SEED_ONLINE_CLUBS } from '../engine/pvp';
-import type { FranchiseState, PublicClubSnapshot } from '../types/game';
+import type { ClubAssociation, FranchiseState, PublicClubSnapshot } from '../types/game';
 import { getFirebaseBundle, isFirebaseConfigured } from './firebase';
 
 export type StorageMode = 'local' | 'firebase';
@@ -38,11 +39,34 @@ export interface StorageAdapter {
   deleteFranchise(uid: string): Promise<void>;
   fetchOnlineClubs(excludeUid: string): Promise<PublicClubSnapshot[]>;
   lookupOnlineClub(codeOrQuery: string, excludeUid: string): Promise<PublicClubSnapshot | null>;
+  loadAssociation(assocId: string): Promise<ClubAssociation | null>;
+  findAssociationByCode(code: string): Promise<ClubAssociation | null>;
+  saveAssociation(assoc: ClubAssociation): Promise<void>;
+  deleteAssociation(assocId: string): Promise<void>;
   signInWithGoogle?: () => Promise<AuthUserInfo>;
 }
 
 const LOCAL_STORAGE_KEY = 'franchise_manager_save_v1';
+const LOCAL_ASSOCIATIONS_KEY = 'franchise_manager_associations_v1';
 const LOCAL_DEMO_UID = 'local-demo-manager';
+
+function readLocalAssociations(): Record<string, ClubAssociation> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ASSOCIATIONS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, ClubAssociation>;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalAssociations(map: Record<string, ClubAssociation>): void {
+  try {
+    window.localStorage.setItem(LOCAL_ASSOCIATIONS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore quota errors
+  }
+}
 
 function stripUndefined<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -96,6 +120,28 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async lookupOnlineClub(codeOrQuery: string, _excludeUid: string): Promise<PublicClubSnapshot | null> {
     return findClubByCodeOrName(SEED_ONLINE_CLUBS, codeOrQuery);
+  }
+
+  async loadAssociation(assocId: string): Promise<ClubAssociation | null> {
+    return readLocalAssociations()[assocId] ?? null;
+  }
+
+  async findAssociationByCode(code: string): Promise<ClubAssociation | null> {
+    const norm = code.trim().toUpperCase();
+    const all = Object.values(readLocalAssociations());
+    return all.find((a) => a.code.toUpperCase() === norm || a.id === code.trim()) ?? null;
+  }
+
+  async saveAssociation(assoc: ClubAssociation): Promise<void> {
+    const all = readLocalAssociations();
+    all[assoc.id] = assoc;
+    writeLocalAssociations(all);
+  }
+
+  async deleteAssociation(assocId: string): Promise<void> {
+    const all = readLocalAssociations();
+    delete all[assocId];
+    writeLocalAssociations(all);
   }
 }
 
@@ -256,6 +302,76 @@ export class FirestoreStorageAdapter implements StorageAdapter {
       return { ...data, isBot: false };
     } catch {
       return null;
+    }
+  }
+
+  async loadAssociation(assocId: string): Promise<ClubAssociation | null> {
+    const bundle = getFirebaseBundle();
+    if (!bundle) return readLocalAssociations()[assocId] ?? null;
+    try {
+      const snap = await getDoc(doc(bundle.db, 'associations', assocId));
+      if (snap.exists()) {
+        const data = snap.data() as ClubAssociation;
+        const local = readLocalAssociations();
+        local[data.id] = data;
+        writeLocalAssociations(local);
+        return data;
+      }
+    } catch {
+      // Fallback gracefully if updated Firestore rules for associations aren't published yet
+    }
+    return readLocalAssociations()[assocId] ?? null;
+  }
+
+  async findAssociationByCode(code: string): Promise<ClubAssociation | null> {
+    const norm = code.trim().toUpperCase();
+    if (!norm) return null;
+    const bundle = getFirebaseBundle();
+    if (bundle) {
+      try {
+        const q = query(
+          collection(bundle.db, 'associations'),
+          where('code', '==', norm),
+          limit(1)
+        );
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          return snap.docs[0].data() as ClubAssociation;
+        }
+      } catch {
+        // Fallback to local cache
+      }
+    }
+    const all = Object.values(readLocalAssociations());
+    return all.find((a) => a.code.toUpperCase() === norm || a.id === code.trim()) ?? null;
+  }
+
+  async saveAssociation(assoc: ClubAssociation): Promise<void> {
+    const clean = stripUndefined(assoc);
+    const local = readLocalAssociations();
+    local[clean.id] = clean;
+    writeLocalAssociations(local);
+
+    const bundle = getFirebaseBundle();
+    if (!bundle) return;
+    try {
+      await setDoc(doc(bundle.db, 'associations', clean.id), clean);
+    } catch {
+      // Local copy persists smoothly if Firestore rules for associations aren't published yet
+    }
+  }
+
+  async deleteAssociation(assocId: string): Promise<void> {
+    const local = readLocalAssociations();
+    delete local[assocId];
+    writeLocalAssociations(local);
+
+    const bundle = getFirebaseBundle();
+    if (!bundle) return;
+    try {
+      await deleteDoc(doc(bundle.db, 'associations', assocId));
+    } catch {
+      // Ignore
     }
   }
 

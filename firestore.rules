@@ -88,6 +88,37 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    // Club Associations (4-6 managers, single compact doc per association)
+    match /associations/{assocId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isValidAssociation(data) {
+        return data.id == assocId
+          && data.name is string
+          && data.name.size() >= 2
+          && data.name.size() <= 40
+          && data.code is string
+          && data.code.size() >= 4
+          && data.code.size() <= 12
+          && data.members is list
+          && data.members.size() >= 1
+          && data.members.size() <= 6
+          && data.weeklyPoints is number
+          && data.weeklyPoints >= 0
+          && data.updatedAt is int
+          && data.updatedAt > 0;
+      }
+
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.founderUid == request.auth.uid
+        && isValidAssociation(request.resource.data);
+      allow update: if isSignedIn() && isValidAssociation(request.resource.data);
+      allow delete: if isSignedIn() && resource.data.founderUid == request.auth.uid;
+    }
+
     // Deny all other collections by default
     match /{document=**} {
       allow read, write: if false;

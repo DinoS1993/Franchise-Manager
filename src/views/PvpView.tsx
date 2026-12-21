@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Crown,
+  Flame,
   Gift,
   Globe2,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Swords,
   Trophy,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
@@ -23,23 +25,42 @@ import {
   snapshotToLeagueTeam,
 } from '../engine/pvp';
 import type { SportId } from '../types/game';
+import { AssociationPanel } from '../components/pvp/AssociationPanel';
+import { OmniShowdownPanel } from '../components/pvp/OmniShowdownPanel';
 import { ClubShield } from '../components/shared/ClubShield';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCurrency } from '../utils/format';
 
+type PvpHubTab = 'arena' | 'omni' | 'association';
+
 export const PvpView: React.FC = () => {
   const {
     franchise,
     user,
+    now,
     onlineClubs,
     loadingOnlineClubs,
+    association,
+    loadingAssociation,
     refreshOnlineClubs,
+    refreshAssociation,
     challengeOnlineClub,
     challengeClubByCode,
     claimPvpRank,
+    launchOmniShowdown,
+    simOmniShowdownLeg,
+    simFullOmniShowdown,
+    dismissOmniShowdown,
+    createAssociation,
+    joinAssociationByCode,
+    recruitAssociationPartner,
+    leaveAssociation,
+    playAssociationMatch,
+    claimAssociationChest,
   } = useGame();
 
+  const [pvpTab, setPvpTab] = useState<PvpHubTab>('arena');
   const [sportId, setSportId] = useState<SportId>(franchise?.activeSportId ?? 'football');
   const [friendQuery, setFriendQuery] = useState('');
   const [searchingFriend, setSearchingFriend] = useState(false);
@@ -47,7 +68,8 @@ export const PvpView: React.FC = () => {
 
   useEffect(() => {
     void refreshOnlineClubs();
-  }, [refreshOnlineClubs]);
+    void refreshAssociation();
+  }, [refreshOnlineClubs, refreshAssociation]);
 
   const leaderboard = useMemo(() => {
     if (!franchise) return [];
@@ -87,14 +109,14 @@ export const PvpView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-            Async Online Multiplayer · Firebase Spark clubs_public
+            Async Online Multiplayer · Firebase Spark
           </p>
           <h2 className="font-display text-2xl font-extrabold uppercase text-white">
-            Global PvP Arena &amp; Leaderboard
+            PvP Arena, Omni-Derby &amp; Associations
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs">
             <Trophy className="h-3.5 w-3.5 text-amber-400" />
             <span className="font-mono-num font-bold text-white">{franchise.pvp.elo} ELO</span>
@@ -107,15 +129,101 @@ export const PvpView: React.FC = () => {
           <button
             type="button"
             disabled={loadingOnlineClubs}
-            onClick={() => void refreshOnlineClubs()}
+            onClick={() => {
+              void refreshOnlineClubs();
+              void refreshAssociation();
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingOnlineClubs ? 'animate-spin' : ''}`} />
-            <span>Sync Clubs</span>
+            <span>Sync</span>
           </button>
         </div>
       </div>
 
+      {/* 3-Tab Multiplayer Mode Bar */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-950/80 p-1.5 text-xs">
+        {([
+          { id: 'arena', label: 'Ranked Arena', icon: Swords, badge: null },
+          {
+            id: 'omni',
+            label: 'Omni-Sport Derby',
+            icon: Flame,
+            badge:
+              franchise.activeOmniShowdown?.status === 'in_progress'
+                ? `${franchise.activeOmniShowdown.userWins}-${franchise.activeOmniShowdown.oppWins}`
+                : null,
+          },
+          {
+            id: 'association',
+            label: association ? `Association [${association.tag}]` : 'Associations (4-6)',
+            icon: Users,
+            badge: association ? `${association.weeklyPoints} pts` : null,
+          },
+        ] as const).map((tab) => {
+          const Icon = tab.icon;
+          const active = pvpTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setPvpTab(tab.id)}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 font-extrabold transition ${
+                active
+                  ? 'bg-sky-500 text-slate-950 shadow'
+                  : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+              {tab.badge && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-black ${
+                    active ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-400/20 text-amber-300'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 2: OMNI-SPORT CLUB VS CLUB SHOWDOWN */}
+      {pvpTab === 'omni' && (
+        <OmniShowdownPanel
+          franchise={franchise}
+          onlineClubs={onlineClubs}
+          now={now}
+          onLaunch={launchOmniShowdown}
+          onSimNextLeg={simOmniShowdownLeg}
+          onSimFull={simFullOmniShowdown}
+          onDismiss={dismissOmniShowdown}
+        />
+      )}
+
+      {/* TAB 3: CLUB ASSOCIATIONS (4-6 MANAGERS) */}
+      {pvpTab === 'association' && (
+        <AssociationPanel
+          franchise={franchise}
+          currentUid={myClubCode}
+          association={association}
+          loading={loadingAssociation}
+          activeSportId={sportId}
+          onSelectSport={setSportId}
+          onCreate={createAssociation}
+          onJoinCode={joinAssociationByCode}
+          onRecruitPartner={recruitAssociationPartner}
+          onLeave={leaveAssociation}
+          onPlayMatch={playAssociationMatch}
+          onClaimChest={claimAssociationChest}
+        />
+      )}
+
+      {/* TAB 1: RANKED ARENA & LEADERBOARD */}
+      {pvpTab === 'arena' && (
+        <div className="space-y-4">
       {/* PvP Ranked Division Progress & Direct Friend Challenge */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.35fr_1fr]">
         <section className="surface-card space-y-2.5 rounded-2xl p-4">
@@ -397,6 +505,8 @@ export const PvpView: React.FC = () => {
           </section>
         </div>
       </div>
+        </div>
+      )}
     </div>
   );
 };
