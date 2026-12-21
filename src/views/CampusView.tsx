@@ -4,8 +4,10 @@ import {
   ArrowUpCircle,
   BarChart3,
   Building2,
+  CheckCircle2,
   Clock,
   Coins,
+  Crown,
   Eye,
   GraduationCap,
   Hammer,
@@ -36,6 +38,7 @@ import {
   getSubUpgradeCost,
 } from '../engine/facilities';
 import {
+  FACILITY_MAP_ZONES,
   getCampusOverallEvolution,
   getFacilityStageMeta,
   getFacilityStageMetaByTier,
@@ -44,7 +47,6 @@ import {
   type FacilityVisualTier,
 } from '../engine/facilityVisuals';
 import type { FacilityId } from '../types/game';
-import { Campus3DScene } from '../components/campus/Campus3DScene';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getFacilityBackdrop } from '../utils/venueArt';
@@ -108,6 +110,7 @@ export const CampusView: React.FC = () => {
       ? getFacilityStageMetaByTier(selectedId, previewTier)
       : currentStage;
   const nextVisualMilestone = getNextVisualTierMilestone(selectedId, fac.level);
+  const isViewingUnlockedStage = fac.level >= shownStage.minLevel;
 
   const handleSelectFacility = (fid: FacilityId) => {
     setSelectedId(fid);
@@ -116,7 +119,7 @@ export const CampusView: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.45fr_1fr]">
-      {/* LEFT: True Interactive 3D WebGL Evolving Club Campus */}
+      {/* LEFT: High-Resolution Aerial Club Campus Map with Progressive Plot Masks & Lighting */}
       <section className="surface-card relative flex flex-col overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 px-4 py-2.5">
           <div>
@@ -124,7 +127,7 @@ export const CampusView: React.FC = () => {
               {campusEvo.title} · {campusEvo.totalLevels}/{campusEvo.maxLevels} Campus Lvls ({campusEvo.completionPct}%)
             </p>
             <h2 className="font-display text-xl font-extrabold uppercase text-white">
-              {franchise.club.name} 3D Campus
+              {franchise.club.name} Campus
             </h2>
           </div>
 
@@ -146,17 +149,173 @@ export const CampusView: React.FC = () => {
           </div>
         </div>
 
-        <Campus3DScene
-          franchise={franchise}
-          now={now}
-          selectedId={selectedId}
-          previewOverride={
-            previewTier !== null ? { facilityId: selectedId, tier: previewTier } : null
-          }
-          onSelectFacility={handleSelectFacility}
-        />
+        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0A101C]">
+          {/* High-Resolution Photorealistic Aerial Campus (illumination scales with campus evolution) */}
+          <img
+            src="/assets/campus_aerial.jpg"
+            alt="High-Resolution Multi-Sport Club Campus Aerial"
+            style={{ filter: campusEvo.mapFilterCss }}
+            className="h-full w-full select-none object-cover transition-[filter] duration-700"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B101B]/65 via-transparent to-[#0B101B]/25" />
 
-        {/* Quick 8-Facility Strip with Visual Tier Dots */}
+          {/* Per-Building Atmospheric Zones: Unbuilt Blueprint Veils (Lv.0) & Floodlight Glows (Tier II-IV) */}
+          {FACILITY_ORDER.map((fid) => {
+            const fSpec = FACILITY_SPECS[fid];
+            const fState = franchise.facilities[fid];
+            const lvl = fState?.level ?? fSpec.initialLevel;
+            const effectiveTier =
+              previewTier !== null && selectedId === fid
+                ? previewTier
+                : getFacilityStageMeta(fid, lvl).tier;
+            const zone = FACILITY_MAP_ZONES[fid];
+            const busy = getFacilityRemainingMs(fState, now) > 0;
+
+            if (effectiveTier === 0) {
+              // Feathered darkened blueprint fog masking unbuilt land until constructed
+              return (
+                <div
+                  key={`zone-${fid}`}
+                  style={{
+                    left: `${fSpec.mapPosition.xPct}%`,
+                    top: `${fSpec.mapPosition.yPct}%`,
+                    width: `${zone.wPct}%`,
+                    height: `${zone.hPct}%`,
+                    background:
+                      'radial-gradient(ellipse at center, rgba(6,11,22,0.92) 32%, rgba(9,16,31,0.72) 62%, rgba(6,11,22,0) 82%)',
+                  }}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-500"
+                >
+                  <div
+                    className="h-full w-full rounded-full opacity-35"
+                    style={{
+                      backgroundImage:
+                        'radial-gradient(rgba(56,189,248,0.45) 1px, transparent 1px)',
+                      backgroundSize: '8px 8px',
+                      maskImage:
+                        'radial-gradient(ellipse at center, black 35%, transparent 72%)',
+                      WebkitMaskImage:
+                        'radial-gradient(ellipse at center, black 35%, transparent 72%)',
+                    }}
+                  />
+                </div>
+              );
+            }
+
+            if (effectiveTier >= 2 || busy) {
+              const glowColor = busy
+                ? 'rgba(245,158,11,0.34)'
+                : effectiveTier === 4
+                  ? 'rgba(251,191,36,0.38)'
+                  : effectiveTier === 3
+                    ? `${franchise.club.primaryColor}55`
+                    : 'rgba(56,189,248,0.22)';
+              return (
+                <div
+                  key={`zone-${fid}`}
+                  style={{
+                    left: `${fSpec.mapPosition.xPct}%`,
+                    top: `${fSpec.mapPosition.yPct}%`,
+                    width: `${zone.wPct}%`,
+                    height: `${zone.hPct}%`,
+                    background: `radial-gradient(ellipse at center, ${glowColor} 0%, transparent 72%)`,
+                  }}
+                  className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 mix-blend-screen transition-all duration-500 ${
+                    busy ? 'animate-pulse' : ''
+                  }`}
+                />
+              );
+            }
+            return null;
+          })}
+
+          {/* Crisp Glassmorphic Architectural Map Pins */}
+          {FACILITY_ORDER.map((fid) => {
+            const fSpec = FACILITY_SPECS[fid];
+            const fState = franchise.facilities[fid];
+            const lvl = fState?.level ?? fSpec.initialLevel;
+            const FIcon = FACILITY_ICONS[fid];
+            const rem = getFacilityRemainingMs(fState, now);
+            const busy = rem > 0;
+            const isSel = selectedId === fid;
+            const subTotal = Object.values(fState?.subLevels ?? {}).reduce((a, b) => a + b, 0);
+            const stage =
+              previewTier !== null && selectedId === fid
+                ? getFacilityStageMetaByTier(fid, previewTier)
+                : getFacilityStageMeta(fid, lvl);
+
+            return (
+              <button
+                key={fid}
+                id={`campus-pin-${fid}`}
+                type="button"
+                onClick={() => handleSelectFacility(fid)}
+                style={{ left: `${fSpec.mapPosition.xPct}%`, top: `${fSpec.mapPosition.yPct}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
+                  isSel ? 'z-20 scale-110' : 'z-10 hover:scale-105'
+                }`}
+                title={`${fSpec.name} — ${stage.stageName} (Lv.${lvl})`}
+              >
+                <div
+                  className={`flex items-center gap-1.5 rounded-xl border px-2 py-1 shadow-xl backdrop-blur-md ${
+                    busy
+                      ? 'border-amber-400 bg-amber-950/90 text-amber-200'
+                      : isSel
+                        ? 'border-sky-400 bg-slate-950/94 text-white ring-2 ring-sky-400/50'
+                        : stage.tier === 0
+                          ? 'border-dashed border-sky-400/45 bg-slate-950/88 text-slate-300'
+                          : stage.tier === 4
+                            ? 'border-amber-300/80 bg-slate-950/92 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.3)]'
+                            : stage.tier === 3
+                              ? 'border-violet-400/70 bg-slate-950/90 text-white'
+                              : 'border-slate-700/90 bg-slate-950/88 text-white'
+                  }`}
+                >
+                  <FIcon
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      busy
+                        ? 'animate-bounce text-amber-400'
+                        : stage.tier === 4
+                          ? 'text-amber-300'
+                          : stage.tier === 0
+                            ? 'text-slate-400'
+                            : 'text-sky-400'
+                    }`}
+                  />
+                  <div className="text-left leading-tight">
+                    <div className="flex items-center gap-1">
+                      <p className="whitespace-nowrap text-[10px] font-bold">{fSpec.shortName}</p>
+                      {stage.tier > 0 && (
+                        <span
+                          className={`inline-flex items-center rounded px-1 font-mono-num text-[8px] font-black ${
+                            stage.tier === 4
+                              ? 'bg-amber-400/25 text-amber-300'
+                              : stage.tier === 3
+                                ? 'bg-violet-500/25 text-violet-200'
+                                : stage.tier === 2
+                                  ? 'bg-sky-500/25 text-sky-300'
+                                  : 'bg-emerald-500/20 text-emerald-300'
+                          }`}
+                        >
+                          {stage.tier === 4 ? <Crown className="h-2.5 w-2.5" /> : stage.roman}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono-num text-[9px] font-semibold text-slate-300">
+                      {busy
+                        ? formatCountdown(rem)
+                        : lvl === 0
+                          ? 'Build Plot'
+                          : `Lv.${lvl}${subTotal > 0 ? ` +${subTotal}` : ''}`}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quick 8-Facility Strip with Visual Tier Progress Bars */}
         <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/90 bg-[#0D1424] p-2.5 sm:grid-cols-8">
           {FACILITY_ORDER.map((fid) => {
             const fSpec = FACILITY_SPECS[fid];
@@ -188,7 +347,11 @@ export const CampusView: React.FC = () => {
                         tier >= dot
                           ? dot === 4
                             ? 'bg-amber-300'
-                            : 'bg-sky-400'
+                            : dot === 3
+                              ? 'bg-violet-400'
+                              : dot === 2
+                                ? 'bg-sky-400'
+                                : 'bg-emerald-400'
                           : 'bg-slate-800'
                       }`}
                     />
@@ -200,34 +363,56 @@ export const CampusView: React.FC = () => {
         </div>
       </section>
 
-      {/* RIGHT: Selected Facility Banner + 3D Stage Preview + Sub-Department Wings + Academy */}
+      {/* RIGHT: High-Res Facility Evolution Card + Sub-Department Wings + Academy */}
       <div className="flex flex-col gap-4">
         <section className="surface-card overflow-hidden rounded-2xl">
           {(() => {
-            const hero = getFacilityBackdrop(selectedId);
+            const hero = getFacilityBackdrop(
+              selectedId,
+              shownStage.tier,
+              franchise.club.primaryColor
+            );
             return (
-              <div className="relative h-32 w-full overflow-hidden border-b border-slate-800">
+              <div className="relative h-36 w-full overflow-hidden border-b border-slate-800">
                 <img
                   src={hero.imageUrl}
                   alt={spec.name}
                   style={{ filter: hero.filterCss }}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover transition-[filter] duration-500"
                 />
-                <div className="absolute inset-0" style={{ background: hero.overlayGradient }} />
+                <div className="absolute inset-0 transition-all duration-500" style={{ background: hero.overlayGradient }} />
 
-                {/* Top Left Visual Stage Badge */}
-                <div className="absolute left-3.5 top-3 flex items-center gap-1.5">
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-extrabold uppercase backdrop-blur-md ${shownStage.badgeClass}`}
-                  >
-                    {shownStage.tierLabel}
-                  </span>
-                  {previewTier !== null && previewTier !== currentStage.tier && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
-                      <Eye className="h-2.5 w-2.5" />
-                      3D Map Previewing Lv.{shownStage.minLevel}+
+                {/* Subtle Architectural Blueprint Grid when viewing Tier 0 Unbuilt Plot */}
+                {shownStage.tier === 0 && (
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-25"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(to right, rgba(56,189,248,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.35) 1px, transparent 1px)',
+                      backgroundSize: '18px 18px',
+                    }}
+                  />
+                )}
+
+                {/* Top Badges: Stage Tier + Capacity Scale */}
+                <div className="absolute inset-x-3.5 top-3 flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-extrabold uppercase backdrop-blur-md ${shownStage.badgeClass}`}
+                    >
+                      {shownStage.tier === 4 && <Crown className="h-3 w-3" />}
+                      {shownStage.tierLabel}
                     </span>
-                  )}
+                    {previewTier !== null && previewTier !== currentStage.tier && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
+                        <Eye className="h-2.5 w-2.5" />
+                        Preview (Lv.{shownStage.minLevel}+)
+                      </span>
+                    )}
+                  </div>
+                  <span className="rounded-md border border-white/15 bg-slate-950/80 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300 backdrop-blur-md">
+                    {shownStage.capacityLabel}
+                  </span>
                 </div>
 
                 {/* Bottom Title Overlay */}
@@ -253,20 +438,21 @@ export const CampusView: React.FC = () => {
             );
           })()}
 
-          {/* 5-Stage Live 3D Evolution Preview Switcher */}
-          <div className="border-b border-slate-800/80 bg-slate-950/70 px-4 py-2">
-            <div className="mb-1.5 flex items-center justify-between text-[10px]">
+          {/* 5-Stage Architectural Evolution Timeline & Feature Unlocks */}
+          <div className="space-y-2 border-b border-slate-800/80 bg-slate-950/70 px-4 py-2.5">
+            <div className="flex items-center justify-between text-[10px]">
               <span className="font-bold uppercase tracking-wider text-slate-400">
-                Preview 3D Look by Level
+                Facility Evolution
               </span>
               {nextVisualMilestone ? (
                 <span className="text-sky-300">
-                  Next 3D upgrade at <strong className="font-mono-num">Lv.{nextVisualMilestone.requiredLevel}</strong> ({nextVisualMilestone.stageName})
+                  Next tier at <strong className="font-mono-num">Lv.{nextVisualMilestone.requiredLevel}</strong> ({nextVisualMilestone.stageName})
                 </span>
               ) : (
-                <span className="font-bold text-amber-300">Max Iconic 3D Landmark!</span>
+                <span className="font-bold text-amber-300">Max Iconic Landmark Unlocked!</span>
               )}
             </div>
+
             <div className="grid grid-cols-5 gap-1">
               {VISUAL_TIER_THRESHOLDS.map((t) => {
                 const unlocked = fac.level >= t.minLevel;
@@ -289,11 +475,32 @@ export const CampusView: React.FC = () => {
                       {t.minLevel === 0 ? 'Plot' : `Lv.${t.minLevel}+`}
                     </p>
                     <p className="truncate text-[9px]">
-                      {isCurrent ? 'Current' : t.tier === 0 ? 'Empty' : t.tier === 4 ? 'Iconic' : `Tier ${t.tier}`}
+                      {isCurrent ? 'Active' : t.tier === 0 ? 'Empty' : t.tier === 4 ? 'Iconic' : `Tier ${t.roman}`}
                     </p>
                   </button>
                 );
               })}
+            </div>
+
+            {/* Concrete Architectural Features for Viewed Tier */}
+            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+              {shownStage.architecturalFeatures.map((feat) => (
+                <div
+                  key={feat}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[9px] font-semibold leading-tight ${
+                    isViewingUnlockedStage
+                      ? 'border-emerald-500/25 bg-emerald-950/25 text-emerald-200'
+                      : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                  }`}
+                >
+                  {isViewingUnlockedStage ? (
+                    <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Lock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                  )}
+                  <span className="truncate">{feat}</span>
+                </div>
+              ))}
             </div>
           </div>
 
