@@ -64,6 +64,13 @@ export interface ClubPreset {
   primaryColor: string;
   secondaryColor: string;
   tagline: string;
+  crest: {
+    shape: 'classic' | 'hexagon' | 'circle' | 'royal' | 'diamond' | 'vanguard';
+    pattern: 'solid' | 'stripes' | 'sash' | 'half' | 'chevron' | 'quartered';
+    icon: 'star' | 'crown' | 'wings' | 'bolt' | 'flame' | 'trophy' | 'swords' | 'laurel';
+    frame: 'gold' | 'platinum' | 'carbon';
+    accentColor: string;
+  };
 }
 
 export const CLUB_PRESETS: ClubPreset[] = [
@@ -71,25 +78,37 @@ export const CLUB_PRESETS: ClubPreset[] = [
     id: 'cataluna',
     name: 'FC Cataluna',
     city: 'Barcelona',
-    primaryColor: '#0EA5E9',
+    primaryColor: '#0284C7',
     secondaryColor: '#DC2626',
     tagline: 'Mediterranean multi-sport powerhouse',
+    crest: { shape: 'classic', pattern: 'stripes', icon: 'crown', frame: 'gold', accentColor: '#FDE047' },
   },
   {
     id: 'beograd',
     name: 'SK Beograd Crest',
     city: 'Belgrade',
-    primaryColor: '#EF4444',
+    primaryColor: '#DC2626',
     secondaryColor: '#F8FAFC',
     tagline: 'Relentless Balkan arena & pitch tradition',
+    crest: { shape: 'vanguard', pattern: 'sash', icon: 'wings', frame: 'gold', accentColor: '#FBBF24' },
   },
   {
     id: 'nordic',
     name: 'Nordic Athletic Union',
     city: 'Stockholm',
-    primaryColor: '#10B981',
-    secondaryColor: '#F59E0B',
+    primaryColor: '#059669',
+    secondaryColor: '#0F172A',
     tagline: 'Modern data-driven sports campus',
+    crest: { shape: 'hexagon', pattern: 'chevron', icon: 'bolt', frame: 'platinum', accentColor: '#38BDF8' },
+  },
+  {
+    id: 'imperial',
+    name: 'AC Milano Nova',
+    city: 'Milan',
+    primaryColor: '#1E293B',
+    secondaryColor: '#E11D48',
+    tagline: 'Tactical elegance & European silverware',
+    crest: { shape: 'circle', pattern: 'half', icon: 'laurel', frame: 'gold', accentColor: '#F59E0B' },
   },
 ];
 
@@ -98,6 +117,7 @@ export interface CreateClubInput {
   city: string;
   primaryColor: string;
   secondaryColor: string;
+  crest?: ClubIdentity['crest'];
 }
 
 function deriveShortCode(name: string): string {
@@ -202,8 +222,9 @@ export function createNewFranchise(
     name: input.name.trim() || 'Franchise United',
     shortCode: deriveShortCode(input.name.trim() || 'Franchise United'),
     city: input.city.trim() || 'Metro City',
-    primaryColor: input.primaryColor || '#0EA5E9',
+    primaryColor: input.primaryColor || '#0284C7',
     secondaryColor: input.secondaryColor || '#F59E0B',
+    crest: input.crest ?? CLUB_PRESETS[0].crest,
     foundedAt: now,
   };
 

@@ -338,14 +338,22 @@ function createLedBoardTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+type AnimState = 'idle' | 'run' | 'kick' | 'celebrate';
+
 interface ArticulatedPlayer {
   root: THREE.Group;
   fallbackGroup: THREE.Group;
+  modelRoot: THREE.Object3D | null;
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   mixer: THREE.AnimationMixer | null;
+  actions: Partial<Record<AnimState, THREE.AnimationAction>>;
+  currentAnim: AnimState | null;
+  kickUntilMs: number;
+  isGk: boolean;
+  playerIdx: number;
   baseX: number;
   baseZ: number;
   isHome: boolean;
@@ -366,7 +374,10 @@ function buildArticulatedAthlete(
   shortHex: string,
   idx: number,
   isPool: boolean
-): Omit<ArticulatedPlayer, 'baseX' | 'baseZ' | 'isHome' | 'phase' | 'prevX' | 'prevZ'> {
+): Omit<
+  ArticulatedPlayer,
+  'baseX' | 'baseZ' | 'isHome' | 'phase' | 'prevX' | 'prevZ' | 'isGk' | 'playerIdx'
+> {
   const root = new THREE.Group();
   const fallbackGroup = new THREE.Group();
   root.add(fallbackGroup);
@@ -470,7 +481,19 @@ function buildArticulatedAthlete(
   rightArm.position.set(0.34, isPool ? 0.32 : 1.15, 0);
   fallbackGroup.add(leftArm, rightArm);
 
-  return { root, fallbackGroup, leftLeg, rightLeg, leftArm, rightArm, mixer: null };
+  return {
+    root,
+    fallbackGroup,
+    modelRoot: null,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    mixer: null,
+    actions: {},
+    currentAnim: null,
+    kickUntilMs: 0,
+  };
 }
 
 export const Match3DScene: React.FC<Match3DSceneProps> = ({
@@ -489,6 +512,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [modelUrl, setModelUrl] = useState<string>('/models/athlete.glb');
   const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
+  const [loadedAnims, setLoadedAnims] = useState<string[]>([]);
   const stateRef = useRef({
     userTactic,
     cameraMode,
@@ -783,17 +807,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const spawnFromPreset = (isHome: boolean) => {
       const kit = isHome ? homeColor : awayColor;
       const shorts = isHome ? '#0F172A' : '#F8FAFC';
+      const hasGk = !dims.hasHoops && !dims.hasNetCenter;
       for (let i = 0; i < dims.playersPerSide; i++) {
+        const isGk = hasGk && i === 0;
+        const playerKit = isGk ? (isHome ? '#84CC16' : '#F59E0B') : kit;
         const slot = preset.slots[i % preset.slots.length];
-        // Map normalized 0..100 board into half-field coordinates
-        const normX = (slot.x / 100) * 0.85; // keep on own half initially
+        const normX = (slot.x / 100) * 0.85;
         const bx = isHome ? -halfLen + normX * dims.length : halfLen - normX * dims.length;
         const bz = ((slot.y - 50) / 50) * (halfWid * 0.86);
-        const rig = buildArticulatedAthlete(kit, shorts, i + (isHome ? 0 : 12), dims.isPool);
+        const rig = buildArticulatedAthlete(playerKit, shorts, i + (isHome ? 0 : 12), dims.isPool);
         rig.root.position.set(bx, 0, bz);
         scene.add(rig.root);
         const entry: ArticulatedPlayer = {
           ...rig,
+          isGk,
+          playerIdx: i + (isHome ? 0 : 12),
           baseX: bx,
           baseZ: bz,
           isHome,
@@ -809,75 +837,175 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     spawnFromPreset(false);
     const allPlayers = [...homePlayers, ...awayPlayers];
 
-    // Async Rigged 3D Humanoid (.glb) Hydration:
-    // If /models/athlete.glb (Mixamo / Ready Player Me) exists in public/models/,
-    // seamlessly swap all players on the pitch/court to skeletal animated 3D humans!
+    const switchPlayerAnim = (p: ArticulatedPlayer, next: AnimState, timeScale = 1) => {
+      const targetAction = p.actions[next] ?? p.actions.run;
+      if (!targetAction) return;
+      targetAction.setEffectiveTimeScale(timeScale);
+      if (p.currentAnim === next) return;
+      const prevAction = p.currentAnim ? p.actions[p.currentAnim] : null;
+      targetAction.reset().play();
+      if (prevAction && prevAction !== targetAction) {
+        prevAction.crossFadeTo(targetAction, 0.2, false);
+      }
+      p.currentAnim = next;
+    };
+
+    // Async Rigged 3D Humanoid (.glb) Hydration with Multi-Clip Support:
+    // Supports merged multi-clip GLB (`idle`, `run`, `kick`, `celebrate`) AND optional
+    // companion animation files (`/models/athlete_idle.glb`, `_kick.glb`, `_celebrate.glb`, `_women.glb`)!
     const gltfLoader = new GLTFLoader();
-    gltfLoader.load(
-      modelUrl,
-      (gltf) => {
-        if (disposed) return;
-        const sourceScene = gltf.scene;
-        const box = new THREE.Box3().setFromObject(sourceScene);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        const targetHeight = 2.02;
-        const normScale = size.y > 0.05 ? targetHeight / size.y : 1;
+    const preferredUrl =
+      modelUrl === '/models/athlete.glb' && sportId === 'womens_football'
+        ? '/models/athlete_women.glb'
+        : modelUrl;
 
-        const runClip =
-          gltf.animations.find((c) => /run|jog|sprint/i.test(c.name)) ?? gltf.animations[0] ?? null;
+    const hydrateFromGltf = (gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => {
+      if (disposed) return;
+      const sourceScene = gltf.scene;
+      const box = new THREE.Box3().setFromObject(sourceScene);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const baseTargetHeight = 2.02;
+      const baseNormScale = size.y > 0.05 ? baseTargetHeight / size.y : 1;
 
-        allPlayers.forEach((p) => {
-          const cloned = cloneSkinned(sourceScene);
-          cloned.scale.setScalar(normScale);
-          if (dims.isPool) cloned.position.y = -0.82;
-          const teamTint = new THREE.Color(p.isHome ? homeColor : awayColor);
-          const shortTint = new THREE.Color(p.isHome ? '#0F172A' : '#F8FAFC');
-          cloned.traverse((node) => {
-            if ((node as THREE.Mesh).isMesh) {
-              const mesh = node as THREE.Mesh;
-              mesh.castShadow = true;
-              mesh.receiveShadow = true;
-              if (mesh.material) {
-                const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
-                const std = mat as THREE.MeshStandardMaterial;
-                const lname = `${mesh.name} ${std.name ?? ''}`.toLowerCase();
-                if ('color' in std) {
-                  if (/shirt|jersey|torso|top|cloth|uniform|kit|surface/i.test(lname)) {
-                    // Clear dark grey base shirt map (e.g. Mixamo Remy's charcoal tee) so vibrant club kits shine!
-                    std.map = null;
-                    std.color.copy(teamTint);
-                    std.emissive = teamTint.clone().multiplyScalar(0.12);
-                    std.roughness = 0.54;
-                    std.needsUpdate = true;
-                  } else if (/short|pant|bottom|joint/i.test(lname)) {
-                    std.map = null;
-                    std.color.copy(shortTint);
-                    std.roughness = 0.62;
-                    std.needsUpdate = true;
-                  } else if (!std.map && !/head|face|skin|hair|eye|shoe|boot|body/i.test(lname)) {
-                    std.color.lerp(teamTint, 0.75);
-                  }
+      const findClip = (rx: RegExp) => gltf.animations.find((c) => rx.test(c.name)) ?? null;
+      const runClip = findClip(/run|jog|sprint|locomotion/i) ?? gltf.animations[0] ?? null;
+      const idleClip = findClip(/idle|stand|breath|wait/i);
+      const kickClip = findClip(/kick|pass|shoot|shot|dribble|throw|swing|strike/i);
+      const celebrateClip = findClip(/celebrat|victory|cheer|fist|jump|win|dance/i);
+
+      const detected = new Set<string>();
+      if (runClip) detected.add('Run');
+      if (idleClip) detected.add('Idle');
+      if (kickClip) detected.add('Kick');
+      if (celebrateClip) detected.add('Celebrate');
+
+      allPlayers.forEach((p) => {
+        const cloned = cloneSkinned(sourceScene);
+        // Subtle per-player physical variety (height 0.94x - 1.07x) so 22 players don't look identical!
+        const heightVar = 0.94 + ((p.playerIdx * 17) % 13) * 0.01;
+        const buildVar = 0.96 + ((p.playerIdx * 7) % 9) * 0.01;
+        cloned.scale.set(
+          baseNormScale * buildVar,
+          baseNormScale * heightVar,
+          baseNormScale * buildVar
+        );
+        if (dims.isPool) cloned.position.y = -0.82;
+
+        const kitHex = p.isGk
+          ? p.isHome
+            ? '#84CC16'
+            : '#F59E0B'
+          : p.isHome
+            ? homeColor
+            : awayColor;
+        const teamTint = new THREE.Color(kitHex);
+        const shortTint = new THREE.Color(p.isHome ? '#0F172A' : '#F8FAFC');
+        const hairTint = new THREE.Color(HAIR_TONES[p.playerIdx % HAIR_TONES.length]);
+
+        cloned.traverse((node) => {
+          if ((node as THREE.Mesh).isMesh) {
+            const mesh = node as THREE.Mesh;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            if (mesh.material) {
+              const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
+              const std = mat as THREE.MeshStandardMaterial;
+              const lname = `${mesh.name} ${std.name ?? ''}`.toLowerCase();
+              if ('color' in std) {
+                if (/shirt|jersey|torso|top|cloth|uniform|kit|surface/i.test(lname)) {
+                  std.map = null;
+                  std.color.copy(teamTint);
+                  std.emissive = teamTint.clone().multiplyScalar(0.12);
+                  std.roughness = 0.54;
+                  std.needsUpdate = true;
+                } else if (/short|pant|bottom|joint/i.test(lname)) {
+                  std.map = null;
+                  std.color.copy(shortTint);
+                  std.roughness = 0.62;
+                  std.needsUpdate = true;
+                } else if (/hair/i.test(lname)) {
+                  std.color.lerp(hairTint, 0.58);
+                  std.needsUpdate = true;
+                } else if (!std.map && !/head|face|skin|eye|shoe|boot|body/i.test(lname)) {
+                  std.color.lerp(teamTint, 0.75);
                 }
-                mesh.material = std;
               }
+              mesh.material = std;
             }
-          });
-          p.fallbackGroup.visible = false;
-          p.root.add(cloned);
-          if (runClip) {
-            const mixer = new THREE.AnimationMixer(cloned);
-            const action = mixer.clipAction(runClip);
-            action.time = (p.phase % 1) * runClip.duration;
-            action.play();
-            p.mixer = mixer;
           }
         });
-        setGlbStatus('loaded');
-      },
+
+        p.fallbackGroup.visible = false;
+        p.modelRoot = cloned;
+        p.root.add(cloned);
+
+        const mixer = new THREE.AnimationMixer(cloned);
+        p.mixer = mixer;
+        if (runClip) {
+          const act = mixer.clipAction(runClip);
+          act.time = (p.phase % 1) * runClip.duration;
+          p.actions.run = act;
+        }
+        if (idleClip) p.actions.idle = mixer.clipAction(idleClip);
+        if (kickClip) {
+          const kAct = mixer.clipAction(kickClip);
+          kAct.setLoop(THREE.LoopOnce, 1);
+          kAct.clampWhenFinished = false;
+          p.actions.kick = kAct;
+        }
+        if (celebrateClip) p.actions.celebrate = mixer.clipAction(celebrateClip);
+
+        if (p.actions.run) {
+          p.actions.run.play();
+          p.currentAnim = 'run';
+        }
+      });
+
+      setLoadedAnims(Array.from(detected));
+      setGlbStatus('loaded');
+
+      // Also check optional standalone Mixamo companion animation GLBs in public/models/
+      const companions: { state: AnimState; label: string; url: string; once?: boolean }[] = [
+        { state: 'idle', label: 'Idle', url: '/models/athlete_idle.glb' },
+        { state: 'kick', label: 'Kick', url: '/models/athlete_kick.glb', once: true },
+        { state: 'celebrate', label: 'Celebrate', url: '/models/athlete_celebrate.glb' },
+      ];
+      for (const comp of companions) {
+        if (detected.has(comp.label)) continue;
+        gltfLoader.load(
+          comp.url,
+          (extraGltf) => {
+            if (disposed || !extraGltf.animations[0]) return;
+            const clip = extraGltf.animations[0];
+            allPlayers.forEach((p) => {
+              if (!p.mixer) return;
+              const act = p.mixer.clipAction(clip);
+              if (comp.once) act.setLoop(THREE.LoopOnce, 1);
+              p.actions[comp.state] = act;
+            });
+            setLoadedAnims((prev) => (prev.includes(comp.label) ? prev : [...prev, comp.label]));
+          },
+          undefined,
+          () => {
+            /* Companion animation optional — ignore 404 */
+          }
+        );
+      }
+    };
+
+    gltfLoader.load(
+      preferredUrl,
+      hydrateFromGltf,
       undefined,
       () => {
-        if (!disposed) setGlbStatus('fallback');
+        if (preferredUrl !== modelUrl) {
+          gltfLoader.load(modelUrl, hydrateFromGltf, undefined, () => {
+            if (!disposed) setGlbStatus('fallback');
+          });
+        } else if (!disposed) {
+          setGlbStatus('fallback');
+        }
       }
     );
 
@@ -987,6 +1115,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         } else {
           const teamPool = ev.team === 'home' ? homePlayers : awayPlayers;
           const holder = teamPool[Math.floor(t) % teamPool.length];
+          if (sinceEv < 0.35 && holder) holder.kickUntilMs = timeMs + 650;
           ballTarget.set(
             holder.root.position.x + dir * 1.2,
             dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.1 + Math.abs(Math.sin(t * 6)) * 0.9 : dims.ballRadius,
@@ -996,7 +1125,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         }
       } else {
         goalFlash.intensity *= 0.9;
-        if (timeMs - lastPassSwitch > 1750) {
+        if (timeMs - lastPassSwitch > 1650) {
+          const passer = allPlayers[passIdx];
+          if (passer) passer.kickUntilMs = timeMs + 650;
           lastPassSwitch = timeMs;
           passIdx = (passIdx + 1) % allPlayers.length;
         }
@@ -1026,9 +1157,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       for (const p of allPlayers) {
         const isUserPlayer = p.isHome === userIsHome;
         const shift = isUserPlayer ? (p.isHome ? tacticShift : -tacticShift) : 0;
-        const pull = dims.hasNetCenter ? 0.09 : 0.28;
-        let tx = p.baseX + shift + (ball.position.x - p.baseX) * pull + Math.sin(t * 1.4 + p.phase) * 1.1;
-        const tz = p.baseZ + (ball.position.z - p.baseZ) * 0.25 + Math.cos(t * 1.3 + p.phase) * 0.9;
+        const pull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.09 : 0.3;
+        let tx = p.baseX + shift * (p.isGk ? 0.15 : 1) + (ball.position.x - p.baseX) * pull + Math.sin(t * 1.4 + p.phase) * (p.isGk ? 0.35 : 1.2);
+        const tz = p.baseZ + (ball.position.z - p.baseZ) * (p.isGk ? 0.2 : 0.26) + Math.cos(t * 1.3 + p.phase) * (p.isGk ? 0.45 : 0.95);
 
         if (dims.hasNetCenter) {
           tx = p.isHome ? Math.min(-1.5, tx) : Math.max(1.5, tx);
@@ -1049,23 +1180,46 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
         const faceX = speedMag > 0.015 ? vx : ball.position.x - nx;
         const faceZ = speedMag > 0.015 ? vz : ball.position.z - nz;
-        p.root.rotation.y = Math.atan2(faceX, faceZ);
+        const celeb =
+          isScorePulse && ((ev?.team === 'home' && p.isHome) || (ev?.team === 'away' && !p.isHome));
+        const isKicking = p.kickUntilMs > timeMs && !celeb;
 
-        // Update skeletal GLB AnimationMixer if loaded, else drive smooth sculpted stride
+        p.root.rotation.y = celeb && !p.actions.celebrate
+          ? Math.atan2(faceX, faceZ) + Math.sin(t * 6 + p.phase) * 0.65
+          : Math.atan2(faceX, faceZ);
+
+        // Multi-Clip Skeletal State Machine + Expressive Procedural Flourishes
         if (p.mixer) {
-          p.mixer.update(dt * Math.max(0.45, Math.min(1.8, speedMag * 16)));
+          if (celeb) {
+            switchPlayerAnim(p, 'celebrate', 1.1);
+            p.mixer.update(dt);
+          } else if (isKicking) {
+            switchPlayerAnim(p, 'kick', 1.35);
+            p.mixer.update(dt);
+          } else if (speedMag < 0.022) {
+            switchPlayerAnim(p, 'idle', p.actions.idle ? 1.0 : 0.18);
+            p.mixer.update(dt);
+          } else {
+            const runTempo = Math.max(0.55, Math.min(1.85, speedMag * 17));
+            switchPlayerAnim(p, 'run', runTempo);
+            p.mixer.update(dt);
+          }
+
+          // Expressive strike lunge / celebration lean even on single-clip models!
+          if (p.modelRoot) {
+            const targetTilt = isKicking && !p.actions.kick ? 0.24 : celeb && !p.actions.celebrate ? -0.14 : 0;
+            p.modelRoot.rotation.x += (targetTilt - p.modelRoot.rotation.x) * 0.22;
+          }
         } else {
-          const strideAmp = Math.min(0.75, speedMag * 7.5 + 0.18);
+          const strideAmp = isKicking ? 0.95 : Math.min(0.75, speedMag * 7.5 + 0.15);
           const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
           p.leftLeg.rotation.x = swing;
           p.rightLeg.rotation.x = -swing;
-          p.leftArm.rotation.x = -swing * 0.85;
-          p.rightArm.rotation.x = swing * 0.85;
+          p.leftArm.rotation.x = celeb ? -2.4 : -swing * 0.85;
+          p.rightArm.rotation.x = celeb ? -2.4 : swing * 0.85;
         }
 
-        const celeb =
-          isScorePulse && ((ev?.team === 'home' && p.isHome) || (ev?.team === 'away' && !p.isHome));
-        p.root.position.y = celeb ? Math.abs(Math.sin(t * 11 + p.phase)) * 0.95 : 0;
+        p.root.position.y = celeb ? Math.abs(Math.sin(t * 11 + p.phase)) * (p.actions.celebrate ? 0.35 : 0.9) : 0;
 
         const d = Math.hypot(ball.position.x - nx, ball.position.z - nz);
         if (d < bestDist) {
@@ -1140,7 +1294,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/85 px-2.5 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
         <span>
           {glbStatus === 'loaded'
-            ? '3D Engine · Rigged GLB Humans Active'
+            ? `3D Rigged GLB · Clips: ${loadedAnims.length > 0 ? loadedAnims.join(' · ') : 'Active'}`
             : 'PBR 3D Engine · No athlete.glb loaded yet'}
         </span>
         <input

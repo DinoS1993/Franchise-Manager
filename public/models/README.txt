@@ -1,16 +1,27 @@
-Franchise Manager — Rigged 3D Human Athlete Models (GLB)
-========================================================
+Franchise Manager — Multi-Animation 3D Human Athlete Models (GLB)
+=================================================================
 
-The Three.js 3D Stadium Engine (`src/components/match/Match3DScene.tsx`) natively
-supports rigged skeletal 3D human models with Mixamo / Ready Player Me animations!
+The 3D Stadium Engine (`src/components/match/Match3DScene.tsx`) natively supports:
+  • Multi-clip skeletal animations (`idle`, `run`, `kick`, `celebrate`) with smooth crossfades
+  • Vibrant automatic Home vs Away club jerseys & distinct Goalkeeper kits
+  • Per-player height/build & hair color variation
 
-How to activate real 3D motion-captured athletes in 60 seconds:
-1. Go to https://www.mixamo.com (free Adobe account) or Ready Player Me / Sketchfab (CC0).
-2. Download any humanoid athlete rigged with a "Running" or "Jogging" animation as `.glb`
-   (or convert FBX -> GLB via Blender: File -> Export -> glTF 2.0 .glb).
-3. Save the file right here as:
+OPTION A — Single Merged GLB (Recommended, 1 file):
+1. On https://www.mixamo.com, pick your character (e.g. Remy) and download:
+   - Character + Running (In Place, FBX Binary, With Skin)
+   - Soccer Pass / Kick (FBX Binary, Without Skin)
+   - Idle (FBX Binary, Without Skin)
+   - Victory / Cheering (FBX Binary, Without Skin)
+2. Drop ALL of those .fbx files together into:
+      https://almighty.you/mixamo-to-glb
+3. Download the merged .glb and save it right here as:
       public/models/athlete.glb
 
-The 3D Stadium Engine automatically detects `/models/athlete.glb`, clones the rigged
-skeleton for every player on the pitch/court, tints each club's kit colors, and plays
-the skeletal running animations live in sync with movement speed!
+OPTION B — Separate Animation Files (No merging needed!):
+Keep your running character as `public/models/athlete.glb`, and optionally drop
+extra Mixamo animations (converted to .glb via https://almighty.you/fbx-to-glb)
+right alongside it using these exact names:
+  • public/models/athlete_idle.glb       (Standing / Ready stance)
+  • public/models/athlete_kick.glb       (Pass / Shot / Dunk motion)
+  • public/models/athlete_celebrate.glb  (Goal / Score celebration)
+  • public/models/athlete_women.glb      (Optional female model for Women's divisions)

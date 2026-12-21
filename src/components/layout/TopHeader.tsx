@@ -51,6 +51,7 @@ export const TopHeader: React.FC = () => {
               shortCode={franchise.club.shortCode}
               primaryColor={franchise.club.primaryColor}
               secondaryColor={franchise.club.secondaryColor}
+              crest={franchise.club.crest}
               size="sm"
             />
             <div className="min-w-0">

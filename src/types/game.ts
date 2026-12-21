@@ -185,12 +185,26 @@ export interface Athlete {
   lastTrainedAt?: number;
 }
 
+export type CrestShapeId = 'classic' | 'hexagon' | 'circle' | 'royal' | 'diamond' | 'vanguard';
+export type CrestPatternId = 'solid' | 'stripes' | 'sash' | 'half' | 'chevron' | 'quartered';
+export type CrestIconId = 'star' | 'crown' | 'wings' | 'bolt' | 'flame' | 'trophy' | 'swords' | 'laurel';
+export type CrestFrameStyle = 'gold' | 'platinum' | 'carbon';
+
+export interface ClubCrestConfig {
+  shape: CrestShapeId;
+  pattern: CrestPatternId;
+  icon: CrestIconId;
+  frame: CrestFrameStyle;
+  accentColor: string;
+}
+
 export interface ClubIdentity {
   name: string;
   shortCode: string;
   city: string;
   primaryColor: string;
   secondaryColor: string;
+  crest?: ClubCrestConfig;
   foundedAt: number;
 }
 
