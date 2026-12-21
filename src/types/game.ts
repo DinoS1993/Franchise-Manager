@@ -164,6 +164,14 @@ export type AthleteRegion =
   | 'balkans_east'
   | 'oceania';
 
+export interface AthleteSeasonStats {
+  matches: number;
+  goalsOrPoints: number;
+  stops: number;
+  ratingSum: number;
+  motm: number;
+}
+
 /**
  * Unified Athlete Schema across all 8 sports + FM Depth attributes.
  */
@@ -196,6 +204,7 @@ export interface Athlete {
   contractSeasons?: number;
   lastPraisedAt?: number;
   lastTrainedAt?: number;
+  seasonStats?: AthleteSeasonStats;
 }
 
 export type CrestShapeId = 'classic' | 'hexagon' | 'circle' | 'royal' | 'diamond' | 'vanguard';
@@ -362,10 +371,53 @@ export interface MatchFinancials {
   attendance: number;
 }
 
+export interface MatchBoxStats {
+  homePossession: number;
+  awayPossession: number;
+  homeChances: number;
+  awayChances: number;
+  homeSaves: number;
+  awaySaves: number;
+  homeXg: number;
+  awayXg: number;
+}
+
+export interface MatchPlayerRating {
+  athleteId: string;
+  name: string;
+  position: string;
+  rating: number;
+  goalsOrPoints: number;
+  stops: number;
+  isMotm?: boolean;
+}
+
+export interface MatchOddsEdge {
+  label: string;
+  tone: 'positive' | 'negative' | 'neutral';
+}
+
+export interface MatchPrediction {
+  winPct: number;
+  drawPct: number;
+  lossPct: number;
+  userIsHome: boolean;
+  userEffectiveOvr: number;
+  oppEffectiveOvr: number;
+  userAttack: number;
+  userDefense: number;
+  userControl: number;
+  oppAttack: number;
+  oppDefense: number;
+  oppControl: number;
+  edges: MatchOddsEdge[];
+  allowDraws: boolean;
+}
+
 export interface MatchResult {
   id: string;
   sportId: SportId;
-  mode?: 'league' | 'pvp' | 'scrimmage';
+  mode?: 'league' | 'pvp' | 'scrimmage' | 'cup';
   season: number;
   round: number;
   homeTeamId: string;
@@ -385,6 +437,8 @@ export interface MatchResult {
     team: 'home' | 'away';
     contribution: string;
   }[];
+  stats?: MatchBoxStats;
+  playerRatings?: MatchPlayerRating[];
   financials: MatchFinancials;
   playedAt: number;
 }
@@ -404,6 +458,12 @@ export interface StandingRow {
   teamName: string;
   shortCode: string;
   isUser: boolean;
+  isOnlineGhost?: boolean;
+  primaryColor: string;
+  rating: number;
+  tactic: TacticStyle;
+  styleLabel: string;
+  form: ('W' | 'D' | 'L')[];
   played: number;
   won: number;
   drawn: number;
@@ -412,6 +472,31 @@ export interface StandingRow {
   conceded: number;
   diff: number;
   points: number;
+}
+
+export type CupStage = 'quarterfinal' | 'semifinal' | 'final' | 'complete';
+
+export interface CupMatch {
+  id: string;
+  stage: 'quarterfinal' | 'semifinal' | 'final';
+  slot: number;
+  homeTeamId: string | null;
+  awayTeamId: string | null;
+  played: boolean;
+  homeScore?: number;
+  awayScore?: number;
+  winnerTeamId?: string;
+}
+
+export interface DivisionCupState {
+  season: number;
+  name: string;
+  stage: CupStage;
+  matches: CupMatch[];
+  championTeamId?: string;
+  championName?: string;
+  userEliminated: boolean;
+  rewardClaimed?: boolean;
 }
 
 export interface SeasonSummary {
@@ -440,6 +525,7 @@ export interface SportDivisionState {
   starterIds: string[];
   teams: LeagueTeam[];
   fixtures: Fixture[];
+  cup?: DivisionCupState;
   lastMatchResult: MatchResult | null;
   pendingSeasonSummary: SeasonSummary | null;
   history: SeasonSummary[];

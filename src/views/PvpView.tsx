@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Globe2, RefreshCw, Shield, Swords, Trophy, UserCheck } from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
-import { buildPublicClubSnapshot } from '../engine/pvp';
+import { predictMatchProbability } from '../engine/matchSimulator';
+import { buildPublicClubSnapshot, snapshotToLeagueTeam } from '../engine/pvp';
 import type { SportId } from '../types/game';
 import { ClubShield } from '../components/shared/ClubShield';
+import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
 
 export const PvpView: React.FC = () => {
@@ -32,6 +34,8 @@ export const PvpView: React.FC = () => {
   if (!franchise) return null;
 
   const activeConfig = getSportConfig(sportId);
+  const division = franchise.sports[sportId];
+  const userTeam = division?.teams.find((t) => t.isUser);
   const opponentsForSport = onlineClubs.filter((c) => Boolean(c.sportRatings[sportId]));
 
   return (
@@ -86,49 +90,71 @@ export const PvpView: React.FC = () => {
 
           {opponentsForSport.map((opp) => {
             const meta = opp.sportRatings[sportId]!;
+            const prediction = userTeam
+              ? predictMatchProbability({
+                  state: franchise,
+                  sportId,
+                  homeTeam: userTeam,
+                  awayTeam: snapshotToLeagueTeam(opp, sportId),
+                })
+              : null;
             return (
               <div
                 key={opp.uid}
-                className="surface-card flex items-center justify-between gap-3 rounded-2xl p-3.5"
+                className="surface-card space-y-2.5 rounded-2xl p-3.5"
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <ClubShield
-                    shortCode={opp.shortCode}
-                    primaryColor={opp.primaryColor}
-                    secondaryColor={opp.secondaryColor}
-                    size="sm"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h4 className="truncate text-sm font-bold text-white">{opp.clubName}</h4>
-                      {!opp.isBot ? (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
-                          <UserCheck className="h-2.5 w-2.5" />
-                          Live Player
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-400">
-                          Global Rival
-                        </span>
-                      )}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ClubShield
+                      shortCode={opp.shortCode}
+                      primaryColor={opp.primaryColor}
+                      secondaryColor={opp.secondaryColor}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h4 className="truncate text-sm font-bold text-white">{opp.clubName}</h4>
+                        {!opp.isBot ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                            <UserCheck className="h-2.5 w-2.5" />
+                            Live Player
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-400">
+                            Global Rival
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        {opp.city} · <strong className="font-mono-num text-amber-300">{opp.pvpElo} ELO</strong> ·{' '}
+                        <strong className="font-mono-num text-sky-300">{meta.rating} OVR</strong> ·{' '}
+                        <span className="capitalize">{meta.tactic}</span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">Star: {meta.starPlayer}</p>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      {opp.city} · <strong className="font-mono-num text-amber-300">{opp.pvpElo} ELO</strong> ·{' '}
-                      <strong className="font-mono-num text-sky-300">{meta.rating} OVR</strong> ·{' '}
-                      <span className="capitalize">{meta.tactic}</span>
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">Star: {meta.starPlayer}</p>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => challengeOnlineClub(opp, sportId)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-sky-400"
+                  >
+                    <Swords className="h-3.5 w-3.5" />
+                    <span>3D Match</span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => challengeOnlineClub(opp, sportId)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-sky-400"
-                >
-                  <Swords className="h-3.5 w-3.5" />
-                  <span>3D Match</span>
-                </button>
+                {prediction && (
+                  <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2">
+                    <MatchOddsBar
+                      prediction={prediction}
+                      compact
+                      showEdges={false}
+                      userLabel="Your Win"
+                      oppLabel={`${opp.shortCode} Win`}
+                    />
+                  </div>
+                )}
               </div>
             );
           })}

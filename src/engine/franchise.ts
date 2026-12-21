@@ -34,6 +34,7 @@ import {
   syncSponsorWithPrestige,
 } from './economy';
 import { createInitialFacilities, FACILITY_ORDER, FACILITY_SPECS, resolveCompletedUpgrades } from './facilities';
+import { ensureDivisionCup } from './cup';
 import { buildSeasonSummary, createSportDivision, simulateAiScoreline } from './league';
 import { simulateMatch } from './matchSimulator';
 import { createInitialPvpRecord } from './pvp';
@@ -134,6 +135,7 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
     cohesion: div.cohesion ?? 68,
     detailedTactics: div.detailedTactics ?? getDefaultDetailedTactics(div.sportId),
     prep: div.prep ?? createInitialPrep(),
+    cup: ensureDivisionCup(div),
     roster: div.roster.map((a, idx) => {
       const origin = inferOriginForAthlete(a);
       return {
@@ -586,17 +588,37 @@ export function commitLeagueMatchResult(
   const resultMoraleShift = userScore > oppScore ? 4 : userScore === oppScore ? 1 : -3;
   const recoveryBoost = Math.floor(medLabLvl * 0.8);
 
+  const ratingMap = new Map(
+    (matchResult.playerRatings ?? []).map((r) => [r.athleteId, r])
+  );
   const nextRoster = division.roster.map((a) => {
-    const played = division.starterIds.includes(a.id);
+    const pr = ratingMap.get(a.id);
+    const played = division.starterIds.includes(a.id) || Boolean(pr);
     const condDelta = played
       ? a.specialAbility === 'iron_lungs'
         ? -7
         : -12
       : 6;
+    const prevStats = a.seasonStats ?? {
+      matches: 0,
+      goalsOrPoints: 0,
+      stops: 0,
+      ratingSum: 0,
+      motm: 0,
+    };
     return {
       ...a,
       morale: clamp(a.morale + resultMoraleShift + recoveryBoost, 40, 100),
       condition: clamp((a.condition ?? 90) + condDelta, 25, 100),
+      seasonStats: pr
+        ? {
+            matches: prevStats.matches + 1,
+            goalsOrPoints: prevStats.goalsOrPoints + pr.goalsOrPoints,
+            stops: prevStats.stops + pr.stops,
+            ratingSum: Math.round((prevStats.ratingSum + pr.rating) * 10) / 10,
+            motm: prevStats.motm + (pr.isMotm ? 1 : 0),
+          }
+        : a.seasonStats,
     };
   });
 

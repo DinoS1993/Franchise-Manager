@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Award,
+  BarChart3,
   Box,
   Camera,
   Clock,
@@ -12,15 +13,18 @@ import {
   Scale,
   Shield,
   SkipForward,
+  Star,
   Swords,
   Ticket,
   TrendingUp,
+  Trophy,
   Tv,
   Users,
   X,
 } from 'lucide-react';
 import { getSportConfig } from '../../data/sports';
 import { useGame, type ActiveMatchSession } from '../../context/GameContext';
+import { computeLiveWinProbability, predictMatchProbability } from '../../engine/matchSimulator';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
 import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
@@ -80,6 +84,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [teamTalkDone, setTeamTalkDone] = useState(isReplay);
   const [periodBreakPrompt, setPeriodBreakPrompt] = useState<string | null>(null);
   const [bannerAlert, setBannerAlert] = useState<string | null>(null);
+  const [rightPaneTab, setRightPaneTab] = useState<'commentary' | 'stats'>('commentary');
   const feedRef = useRef<HTMLDivElement | null>(null);
   const finalizedRef = useRef(session.committed);
   const wasPlayingBeforeSubsRef = useRef(false);
@@ -196,7 +201,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     nextStarters: string[],
     nextAtt: number,
     nextDef: number,
-    calloutText: string
+    calloutText: string,
+    nextFormation: string = liveFormation
   ) => {
     if (isFinished || isReplay) return;
     const playedSoFar = match.events.slice(0, visibleCount);
@@ -205,6 +211,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
     const recalc = recalculateLiveMatch({
       tactic: nextTactic,
+      formation: nextFormation,
       starterIds: nextStarters,
       attackDelta: nextAtt,
       defenseDelta: nextDef,
@@ -271,16 +278,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     if (!preset) return;
     setLiveFormation(formationId);
     updateDetailedTactics(session.sportId, { formation: formationId });
-    const nextAtt = attackDelta + Math.round(preset.attackMod * 0.5);
-    const nextDef = defenseDelta + Math.round(preset.defenseMod * 0.5);
-    setAttackDelta(nextAtt);
-    setDefenseDelta(nextDef);
     applyLiveCoachingImpact(
       liveTactic,
       liveStarterIds,
-      nextAtt,
-      nextDef,
-      `FORMATION CHANGE: Team reorganizes into ${preset.name}!`
+      attackDelta,
+      defenseDelta,
+      `FORMATION CHANGE: Team reorganizes into ${preset.name}!`,
+      formationId
     );
   };
 
@@ -362,8 +366,52 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const liveAwayScore = isFinished ? match.awayScore : (latestEvent?.awayScore ?? 0);
   const userScore = match.userIsHome ? match.homeScore : match.awayScore;
   const oppScore = match.userIsHome ? match.awayScore : match.homeScore;
+  const liveUserScore = match.userIsHome ? liveHomeScore : liveAwayScore;
+  const liveOppScore = match.userIsHome ? liveAwayScore : liveHomeScore;
   const outcomeLabel =
     userScore > oppScore ? 'VICTORY' : userScore === oppScore ? 'DRAW' : 'DEFEAT';
+
+  const liveOdds = useMemo(() => {
+    if (!franchise || !division) return null;
+    const basePrediction = predictMatchProbability({
+      state: franchise,
+      sportId: session.sportId,
+      homeTeam: session.homeTeam,
+      awayTeam: session.awayTeam,
+      allowDrawsOverride: session.mode === 'cup' ? false : undefined,
+      overrideUserTactic: liveTactic,
+      overrideFormation: liveFormation,
+      overrideStarterIds: liveStarterIds,
+      liveBoost: { attackDelta, defenseDelta },
+    });
+    return {
+      allowDraws: basePrediction.allowDraws,
+      ...computeLiveWinProbability({
+        basePrediction,
+        userScore: liveUserScore,
+        oppScore: liveOppScore,
+        progressFraction: isFinished ? 1 : progressPct / 100,
+        sportId: session.sportId,
+        allowDrawsOverride: session.mode === 'cup' ? false : undefined,
+      }),
+    };
+  }, [
+    franchise,
+    division,
+    session.sportId,
+    session.homeTeam,
+    session.awayTeam,
+    session.mode,
+    liveTactic,
+    liveFormation,
+    liveStarterIds,
+    attackDelta,
+    defenseDelta,
+    liveUserScore,
+    liveOppScore,
+    isFinished,
+    progressPct,
+  ]);
 
   const activeStarters = useMemo(
     () => (division?.roster ?? []).filter((a) => liveStarterIds.includes(a.id)),
@@ -392,9 +440,17 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             <span className="font-display text-base font-bold uppercase tracking-wider text-white">
               {session.mode === 'pvp'
                 ? 'Online PvP 3D Broadcast'
-                : session.mode === 'scrimmage'
-                  ? `Tactical Scrimmage · ${config.shortName}`
-                  : `${config.name} · S${match.season} R${match.round}`}
+                : session.mode === 'cup'
+                  ? `${config.shortName} Cup · ${
+                      session.cupStage === 'final'
+                        ? 'CHAMPIONSHIP FINAL'
+                        : session.cupStage === 'semifinal'
+                          ? 'Semifinal'
+                          : 'Quarterfinal'
+                    }`
+                  : session.mode === 'scrimmage'
+                    ? `Tactical Scrimmage · ${config.shortName}`
+                    : `${config.name} · S${match.season} R${match.round}`}
             </span>
           </div>
 
@@ -800,12 +856,34 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             )}
           </div>
 
-          {/* RIGHT PANE: Commentary + Full-Time Summary */}
+          {/* RIGHT PANE: Live Win Probability + Commentary / Box Score & Ratings */}
           <div className="flex min-h-0 flex-col bg-[#0E1525]">
-            <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                Live Commentary
-              </span>
+            <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
+              <div className="flex items-center gap-1 rounded-lg bg-slate-950/80 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setRightPaneTab('commentary')}
+                  className={`rounded-md px-2.5 py-1 font-bold transition ${
+                    rightPaneTab === 'commentary'
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Commentary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPaneTab('stats')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold transition ${
+                    rightPaneTab === 'stats'
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <BarChart3 className="h-3 w-3" />
+                  <span>Stats &amp; Ratings</span>
+                </button>
+              </div>
               {isFinished && (
                 <span
                   className={`rounded-md px-2 py-0.5 font-display text-xs font-bold tracking-wider ${
@@ -820,6 +898,41 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 </span>
               )}
             </div>
+
+            {/* Live Shifting Win Probability & Momentum Strip */}
+            {liveOdds && (
+              <div className="border-b border-slate-800/90 bg-slate-950/65 px-3 py-2">
+                <div className="mb-1 flex items-center justify-between text-[10px]">
+                  <span className="font-bold uppercase tracking-wider text-slate-400">
+                    Live Win Odds ·{' '}
+                    <span className="text-sky-300">{liveOdds.momentumLabel}</span>
+                  </span>
+                  <span className="font-mono-num font-extrabold">
+                    <span className="text-emerald-300">{liveOdds.winPct}%</span>
+                    {liveOdds.allowDraws && liveOdds.drawPct > 0 && (
+                      <span className="text-slate-400"> / {liveOdds.drawPct}%</span>
+                    )}
+                    <span className="text-rose-300"> / {liveOdds.lossPct}%</span>
+                  </span>
+                </div>
+                <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
+                  <div
+                    className="bg-emerald-400 transition-all duration-500"
+                    style={{ width: `${liveOdds.winPct}%` }}
+                  />
+                  {liveOdds.allowDraws && liveOdds.drawPct > 0 && (
+                    <div
+                      className="bg-slate-500 transition-all duration-500"
+                      style={{ width: `${liveOdds.drawPct}%` }}
+                    />
+                  )}
+                  <div
+                    className="bg-rose-400 transition-all duration-500"
+                    style={{ width: `${liveOdds.lossPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             {!teamTalkDone && !isFinished && !isReplay && (
               <div className="border-b border-amber-500/30 bg-amber-950/20 p-3">
@@ -858,25 +971,155 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               </div>
             )}
 
-            <div ref={feedRef} className="flex-1 space-y-1.5 overflow-y-auto p-3">
-              {visibleEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs leading-snug ${
-                    ev.type === 'score'
-                      ? 'border-sky-500/40 bg-sky-950/35 text-white'
-                      : ev.type === 'tactic'
-                        ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                        : 'border-slate-800/80 bg-slate-900/60 text-slate-300'
-                  }`}
-                >
-                  <span className="mt-0.5 shrink-0 rounded bg-slate-950 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-400">
-                    {ev.clock}
-                  </span>
-                  <span className="flex-1">{ev.text}</span>
-                </div>
-              ))}
-            </div>
+            {rightPaneTab === 'commentary' ? (
+              <div ref={feedRef} className="flex-1 space-y-1.5 overflow-y-auto p-3">
+                {visibleEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs leading-snug ${
+                      ev.type === 'score'
+                        ? 'border-sky-500/40 bg-sky-950/35 text-white'
+                        : ev.type === 'tactic'
+                          ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
+                          : 'border-slate-800/80 bg-slate-900/60 text-slate-300'
+                    }`}
+                  >
+                    <span className="mt-0.5 shrink-0 rounded bg-slate-950 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-400">
+                      {ev.clock}
+                    </span>
+                    <span className="flex-1">{ev.text}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+                {/* Match Box Score */}
+                {match.stats && (
+                  <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="truncate text-sky-300">{match.homeTeamName}</span>
+                      <span>Match Stats</span>
+                      <span className="truncate text-rose-300">{match.awayTeamName}</span>
+                    </div>
+                    {[
+                      {
+                        label: 'Possession %',
+                        h: match.stats.homePossession,
+                        a: match.stats.awayPossession,
+                        suffix: '%',
+                      },
+                      {
+                        label: 'Chances',
+                        h: isFinished ? match.stats.homeChances : Math.max(1, Math.round(match.stats.homeChances * (progressPct / 100))),
+                        a: isFinished ? match.stats.awayChances : Math.max(1, Math.round(match.stats.awayChances * (progressPct / 100))),
+                        suffix: '',
+                      },
+                      {
+                        label: 'Saves / Stops',
+                        h: isFinished ? match.stats.homeSaves : Math.round(match.stats.homeSaves * (progressPct / 100)),
+                        a: isFinished ? match.stats.awaySaves : Math.round(match.stats.awaySaves * (progressPct / 100)),
+                        suffix: '',
+                      },
+                      {
+                        label: 'Expected (xG)',
+                        h: isFinished ? match.stats.homeXg : Math.round(match.stats.homeXg * (progressPct / 100) * 10) / 10,
+                        a: isFinished ? match.stats.awayXg : Math.round(match.stats.awayXg * (progressPct / 100) * 10) / 10,
+                        suffix: '',
+                      },
+                    ].map((stat) => {
+                      const tot = Math.max(0.1, Number(stat.h) + Number(stat.a));
+                      const hPct = Math.round((Number(stat.h) / tot) * 100);
+                      return (
+                        <div key={stat.label} className="space-y-1">
+                          <div className="flex items-center justify-between font-mono-num text-[11px]">
+                            <span className="font-bold text-white">
+                              {stat.h}
+                              {stat.suffix}
+                            </span>
+                            <span className="font-sans text-[10px] text-slate-400">{stat.label}</span>
+                            <span className="font-bold text-white">
+                              {stat.a}
+                              {stat.suffix}
+                            </span>
+                          </div>
+                          <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-900">
+                            <div className="bg-sky-400" style={{ width: `${hPct}%` }} />
+                            <div className="bg-rose-400" style={{ width: `${100 - hPct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Player Match Ratings (6.0 - 10.0) & MOTM */}
+                {match.playerRatings && match.playerRatings.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        <Star className="h-3 w-3" />
+                        Squad Match Ratings (6.0–10.0)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {isFinished ? 'Final' : 'Projected Live'}
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      {match.playerRatings.map((pr) => {
+                        const badgeClass =
+                          pr.rating >= 8.0
+                            ? 'bg-emerald-500/25 text-emerald-300 ring-emerald-400/40'
+                            : pr.rating >= 7.0
+                              ? 'bg-sky-500/20 text-sky-300 ring-sky-400/35'
+                              : pr.rating >= 6.4
+                                ? 'bg-amber-500/20 text-amber-300 ring-amber-400/30'
+                                : 'bg-slate-800 text-slate-300 ring-slate-700';
+                        return (
+                          <div
+                            key={pr.athleteId}
+                            className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-[11px] ${
+                              pr.isMotm
+                                ? 'border border-amber-400/40 bg-amber-500/10'
+                                : 'bg-slate-900/70'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="rounded bg-slate-950 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
+                                {pr.position}
+                              </span>
+                              <span className="truncate font-semibold text-white">{pr.name}</span>
+                              {pr.isMotm && (
+                                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-400/25 px-1 py-0.5 text-[9px] font-extrabold text-amber-300">
+                                  <Trophy className="h-2.5 w-2.5" />
+                                  MOTM
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 font-mono-num">
+                              {pr.goalsOrPoints > 0 && (
+                                <span className="text-[10px] text-emerald-300">
+                                  +{pr.goalsOrPoints}
+                                </span>
+                              )}
+                              {pr.stops > 0 && (
+                                <span className="text-[10px] text-sky-300">
+                                  {pr.stops}S
+                                </span>
+                              )}
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-extrabold ring-1 ${badgeClass}`}
+                              >
+                                {pr.rating.toFixed(1)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {isFinished && (
               <div className="space-y-2.5 border-t border-slate-800 bg-[#0B101B] p-3">

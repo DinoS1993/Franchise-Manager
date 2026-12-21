@@ -1,19 +1,28 @@
 import { getSportConfig } from '../data/sports';
 import type {
   Athlete,
+  DivisionTactics,
+  FocusZone,
   FranchiseState,
   LeagueTeam,
+  MatchBoxStats,
   MatchEvent,
+  MatchOddsEdge,
   MatchPeriodScore,
+  MatchPlayerRating,
+  MatchPrediction,
   MatchResult,
+  PassingStyle,
+  PressingStyle,
   SportConfig,
   SportId,
   TacticStyle,
 } from '../types/game';
 import { calculateMatchFinancials } from './economy';
 import { clamp, createId, createRng, type Rng } from './rng';
+import { getDefaultDetailedTactics, getFormationPreset } from './tactics';
 
-interface TeamStrength {
+export interface TeamStrength {
   attack: number;
   defense: number;
   control: number;
@@ -30,19 +39,87 @@ const TACTIC_MODIFIERS: Record<
   defensive: { attack: 0.92, defense: 1.1, pace: 0.89 },
 };
 
-function getTacticCounterBonus(mine: TacticStyle, opp: TacticStyle): number {
+const PASSING_MODS: Record<PassingStyle, { att: number; def: number; ctrl: number; pace: number }> = {
+  short: { att: 0, def: 0.5, ctrl: 1.8, pace: -0.04 },
+  mixed: { att: 0.4, def: 0.4, ctrl: 0.4, pace: 0 },
+  direct: { att: 1.8, def: -0.4, ctrl: -0.4, pace: 0.06 },
+};
+
+const PRESSING_MODS: Record<PressingStyle, { att: number; def: number; ctrl: number; pace: number }> = {
+  high: { att: 1.4, def: 0.8, ctrl: 0.4, pace: 0.07 },
+  medium: { att: 0.4, def: 0.4, ctrl: 0.4, pace: 0 },
+  low: { att: -0.8, def: 1.8, ctrl: 0, pace: -0.06 },
+};
+
+const FOCUS_MODS: Record<FocusZone, { att: number; def: number; ctrl: number; pace: number }> = {
+  wings: { att: 1.1, def: -0.2, ctrl: 0.2, pace: 0.03 },
+  center: { att: 0.3, def: 0.2, ctrl: 1.2, pace: 0 },
+  balanced: { att: 0.4, def: 0.7, ctrl: 0.4, pace: 0 },
+};
+
+export function getTacticCounterBonus(mine: TacticStyle, opp: TacticStyle): number {
   if (mine === 'attacking' && opp === 'balanced') return 1.03;
   if (mine === 'balanced' && opp === 'defensive') return 1.03;
   if (mine === 'defensive' && opp === 'attacking') return 1.03;
   return 1.0;
 }
 
+function computeAbilityBonuses(starters: Athlete[]): {
+  att: number;
+  def: number;
+  ctrl: number;
+  count: number;
+} {
+  let att = 0;
+  let def = 0;
+  let ctrl = 0;
+  let count = 0;
+  for (const a of starters) {
+    if (!a.specialAbility) continue;
+    count += 1;
+    switch (a.specialAbility) {
+      case 'clinical_finisher':
+        att += 2.2;
+        break;
+      case 'playmaker':
+        ctrl += 2.2;
+        att += 0.8;
+        break;
+      case 'defensive_wall':
+        def += 2.2;
+        break;
+      case 'clutch_shooter':
+        att += 1.8;
+        ctrl += 0.5;
+        break;
+      case 'set_piece_master':
+        att += 1.8;
+        break;
+      case 'shot_stopper':
+        def += 2.6;
+        break;
+      case 'iron_lungs':
+        ctrl += 1.0;
+        def += 0.5;
+        break;
+    }
+  }
+  return {
+    att: Math.min(7, att),
+    def: Math.min(7, def),
+    ctrl: Math.min(6, ctrl),
+    count,
+  };
+}
+
 function computeUserStrength(
+  sportId: SportId,
   roster: Athlete[],
   starterIds: string[],
   tactic: TacticStyle,
   oppTactic: TacticStyle,
-  isHome: boolean
+  isHome: boolean,
+  detailedTactics?: DivisionTactics
 ): TeamStrength {
   const starters = roster.filter((a) => starterIds.includes(a.id));
   const pool = starters.length > 0 ? starters : roster;
@@ -55,13 +132,32 @@ function computeUserStrength(
   const mod = TACTIC_MODIFIERS[tactic];
   const counter = getTacticCounterBonus(tactic, oppTactic);
 
-  const attack = avg((a) => a.attack) * mod.attack * moraleFactor * homeFactor * counter;
-  const defense = avg((a) => a.defense) * mod.defense * moraleFactor * homeFactor * counter;
-  const control =
-    (avg((a) => a.tacticalIQ) * 0.55 + avg((a) => a.physical) * 0.45) * moraleFactor * homeFactor;
-  const overall = (attack + defense + control) / 3;
+  const dt = detailedTactics ?? getDefaultDetailedTactics(sportId);
+  const formation = getFormationPreset(sportId, dt.formation);
+  const passMod = PASSING_MODS[dt.passing ?? 'mixed'];
+  const pressMod = PRESSING_MODS[dt.pressing ?? 'medium'];
+  const focusMod = FOCUS_MODS[dt.focusZone ?? 'balanced'];
+  const traitBonus = computeAbilityBonuses(pool);
 
-  return { attack, defense, control, overall, paceModifier: mod.pace };
+  const tacticalAttDelta =
+    formation.attackMod * 0.4 + passMod.att + pressMod.att + focusMod.att + traitBonus.att;
+  const tacticalDefDelta =
+    formation.defenseMod * 0.4 + passMod.def + pressMod.def + focusMod.def + traitBonus.def;
+  const tacticalCtrlDelta =
+    formation.controlMod * 0.4 + passMod.ctrl + pressMod.ctrl + focusMod.ctrl + traitBonus.ctrl;
+
+  const attack =
+    (avg((a) => a.attack) + tacticalAttDelta) * mod.attack * moraleFactor * homeFactor * counter;
+  const defense =
+    (avg((a) => a.defense) + tacticalDefDelta) * mod.defense * moraleFactor * homeFactor * counter;
+  const control =
+    (avg((a) => a.tacticalIQ) * 0.55 + avg((a) => a.physical) * 0.45 + tacticalCtrlDelta) *
+    moraleFactor *
+    homeFactor;
+  const overall = (attack + defense + control) / 3;
+  const paceModifier = clamp(mod.pace + passMod.pace + pressMod.pace + focusMod.pace, 0.78, 1.3);
+
+  return { attack, defense, control, overall, paceModifier };
 }
 
 function computeAiStrength(team: LeagueTeam, oppTactic: TacticStyle, isHome: boolean): TeamStrength {
@@ -83,70 +179,54 @@ function computeAiStrength(team: LeagueTeam, oppTactic: TacticStyle, isHome: boo
   };
 }
 
-function formatTemplate(template: string, vars: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
-    vars[key] !== undefined ? String(vars[key]) : `{${key}}`
-  );
+export interface ComputedMatchStrengths {
+  homeStrength: TeamStrength;
+  awayStrength: TeamStrength;
+  userStrength: TeamStrength;
+  oppStrength: TeamStrength;
+  userIsHome: boolean;
+  starters: Athlete[];
+  activeTactic: TacticStyle;
+  activeDetailed: DivisionTactics;
+  avgCond: number;
+  traitCount: number;
+  tacticCounterActive: boolean;
+  oppCounterActive: boolean;
 }
 
-const AI_ACTOR_POOL = [
-  'Kovalev', 'Mendes', 'Dragic', 'Alonso', 'Babic', 'Conti', 'Lind', 'Ramos',
-  'Novak', 'Tadic', 'Varela', 'Ferrer', 'Keller', 'Sato', 'Moreau', 'Sosa',
-];
-
-function pickActorName(
-  isUserSide: boolean,
-  starters: Athlete[],
-  role: 'attack' | 'defense',
-  rng: Rng
-): string {
-  if (!isUserSide || starters.length === 0) {
-    return rng.pick(AI_ACTOR_POOL);
-  }
-  const weighted = starters.map((a) => ({
-    athlete: a,
-    weight: Math.max(10, role === 'attack' ? a.attack * 1.4 - a.defense * 0.3 : a.defense * 1.3),
-  }));
-  return rng.weightedPick(weighted).athlete.name;
-}
-
-export interface SimulateMatchParams {
+export function computeMatchTeamStrengths(params: {
   state: FranchiseState;
   sportId: SportId;
-  mode?: 'league' | 'pvp' | 'scrimmage';
-  season: number;
-  round: number;
   homeTeam: LeagueTeam;
   awayTeam: LeagueTeam;
-  now: number;
-  seed?: number;
   overrideUserTactic?: TacticStyle;
+  overrideFormation?: string;
   overrideStarterIds?: string[];
   liveBoost?: { attackDelta: number; defenseDelta: number };
-}
-
-export function simulateMatch(params: SimulateMatchParams): MatchResult {
+}): ComputedMatchStrengths {
   const {
     state,
     sportId,
-    mode = 'league',
-    season,
-    round,
     homeTeam,
     awayTeam,
-    now,
-    seed,
     overrideUserTactic,
+    overrideFormation,
     overrideStarterIds,
     liveBoost,
   } = params;
-  const rng = createRng(seed);
-  const config = getSportConfig(sportId);
+
   const division = state.sports[sportId]!;
   const userIsHome = homeTeam.isUser;
   const activeStarterIds = overrideStarterIds ?? division.starterIds;
-  const activeTactic = overrideUserTactic ?? division.detailedTactics?.mentality ?? division.tactic;
+  const baseDetailed = division.detailedTactics ?? getDefaultDetailedTactics(sportId);
+  const activeTactic = overrideUserTactic ?? baseDetailed.mentality ?? division.tactic;
+  const activeDetailed: DivisionTactics = {
+    ...baseDetailed,
+    mentality: activeTactic,
+    formation: overrideFormation ?? baseDetailed.formation,
+  };
   const starters = division.roster.filter((a) => activeStarterIds.includes(a.id));
+  const oppTeam = userIsHome ? awayTeam : homeTeam;
 
   // Total Manager + FM modifiers: Training Prep, Staff Tactician, Condition, Team Cohesion & Campus Sub-Wings
   const prep = division.prep;
@@ -179,17 +259,355 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
 
   const homeStrength = applyBoost(
     homeTeam.isUser
-      ? computeUserStrength(division.roster, activeStarterIds, activeTactic, awayTeam.tactic, true)
+      ? computeUserStrength(
+          sportId,
+          division.roster,
+          activeStarterIds,
+          activeTactic,
+          awayTeam.tactic,
+          true,
+          activeDetailed
+        )
       : computeAiStrength(homeTeam, activeTactic, true),
     homeTeam.isUser
   );
 
   const awayStrength = applyBoost(
     awayTeam.isUser
-      ? computeUserStrength(division.roster, activeStarterIds, activeTactic, homeTeam.tactic, false)
+      ? computeUserStrength(
+          sportId,
+          division.roster,
+          activeStarterIds,
+          activeTactic,
+          homeTeam.tactic,
+          false,
+          activeDetailed
+        )
       : computeAiStrength(awayTeam, activeTactic, false),
     awayTeam.isUser
   );
+
+  const userStrength = userIsHome ? homeStrength : awayStrength;
+  const oppStrength = userIsHome ? awayStrength : homeStrength;
+  const traitCount = starters.filter((a) => Boolean(a.specialAbility)).length;
+
+  return {
+    homeStrength,
+    awayStrength,
+    userStrength,
+    oppStrength,
+    userIsHome,
+    starters,
+    activeTactic,
+    activeDetailed,
+    avgCond,
+    traitCount,
+    tacticCounterActive: getTacticCounterBonus(activeTactic, oppTeam.tactic) > 1,
+    oppCounterActive: getTacticCounterBonus(oppTeam.tactic, activeTactic) > 1,
+  };
+}
+
+/**
+ * Predicts pre-match Win / Draw / Loss probabilities directly from the engine's
+ * exact TeamStrength math, returning calibrated percentages + key tactical edges.
+ */
+export function predictMatchProbability(params: {
+  state: FranchiseState;
+  sportId: SportId;
+  homeTeam: LeagueTeam;
+  awayTeam: LeagueTeam;
+  allowDrawsOverride?: boolean;
+  overrideUserTactic?: TacticStyle;
+  overrideFormation?: string;
+  overrideStarterIds?: string[];
+  liveBoost?: { attackDelta: number; defenseDelta: number };
+}): MatchPrediction {
+  const config = getSportConfig(params.sportId);
+  const allowDraws = params.allowDrawsOverride ?? config.allowDraws;
+  const computed = computeMatchTeamStrengths(params);
+  const {
+    userStrength,
+    oppStrength,
+    userIsHome,
+    avgCond,
+    traitCount,
+    tacticCounterActive,
+    oppCounterActive,
+    activeDetailed,
+  } = computed;
+
+  const delta = userStrength.overall - oppStrength.overall;
+  // Steepness calibrated per sport format (sets/high-scoring sports amplify OVR edge more than low-scoring football)
+  const scale =
+    config.matchFormat === 'sets' || config.matchFormat === 'club_tie'
+      ? 0.14
+      : config.id === 'basketball' || config.id === 'handball'
+        ? 0.125
+        : 0.105;
+
+  const rawWinShare = 1 / (1 + Math.exp(-delta * scale));
+
+  let winPct: number;
+  let drawPct: number;
+  let lossPct: number;
+
+  if (allowDraws) {
+    // Draw probability peaks (~26% football, ~14% handball) when teams are evenly matched and shrinks with rating gap
+    const peakDraw = config.id === 'handball' ? 0.14 : 0.27;
+    const rawDraw = clamp(peakDraw * Math.exp(-Math.pow(delta / 11, 2)), 0.06, peakDraw);
+    const nonDraw = 1 - rawDraw;
+    winPct = Math.round(clamp(rawWinShare * nonDraw, 0.05, 0.9) * 100);
+    drawPct = Math.round(rawDraw * 100);
+    lossPct = Math.max(1, 100 - winPct - drawPct);
+    // Keep total exactly 100%
+    if (winPct + drawPct + lossPct !== 100) {
+      winPct = 100 - drawPct - lossPct;
+    }
+  } else {
+    drawPct = 0;
+    winPct = Math.round(clamp(rawWinShare, 0.06, 0.94) * 100);
+    lossPct = 100 - winPct;
+  }
+
+  const edges: MatchOddsEdge[] = [];
+  if (userIsHome) {
+    edges.push({ label: 'Home Crowd +4%', tone: 'positive' });
+  } else {
+    edges.push({ label: 'Away Venue', tone: 'neutral' });
+  }
+  if (tacticCounterActive) {
+    edges.push({ label: 'Tactic Counter +3%', tone: 'positive' });
+  } else if (oppCounterActive) {
+    edges.push({ label: 'Countered -3%', tone: 'negative' });
+  }
+  if (avgCond < 70) {
+    edges.push({ label: `Fatigue (${Math.round(avgCond)}%)`, tone: 'negative' });
+  } else if (avgCond >= 90) {
+    edges.push({ label: 'Fresh Legs', tone: 'positive' });
+  }
+  if (traitCount > 0) {
+    edges.push({ label: `${traitCount} Trait${traitCount > 1 ? 's' : ''} Active`, tone: 'positive' });
+  }
+  const prep = params.state.sports[params.sportId]?.prep;
+  if (prep && prep.attackBonus + prep.defenseBonus >= 10) {
+    edges.push({ label: 'Sharp Prep', tone: 'positive' });
+  }
+  const formation = getFormationPreset(params.sportId, activeDetailed.formation);
+  if (formation) {
+    edges.push({ label: formation.id.toUpperCase(), tone: 'neutral' });
+  }
+
+  return {
+    winPct,
+    drawPct,
+    lossPct,
+    userIsHome,
+    userEffectiveOvr: Math.round(userStrength.overall),
+    oppEffectiveOvr: Math.round(oppStrength.overall),
+    userAttack: Math.round(userStrength.attack),
+    userDefense: Math.round(userStrength.defense),
+    userControl: Math.round(userStrength.control),
+    oppAttack: Math.round(oppStrength.attack),
+    oppDefense: Math.round(oppStrength.defense),
+    oppControl: Math.round(oppStrength.control),
+    edges: edges.slice(0, 4),
+    allowDraws,
+  };
+}
+
+/**
+ * Computes live shifting in-match Win / Draw / Loss probability based on current score,
+ * remaining match progress (0 = kickoff, 1 = full time), and current tactical strength.
+ */
+export function computeLiveWinProbability(params: {
+  basePrediction: MatchPrediction;
+  userScore: number;
+  oppScore: number;
+  progressFraction: number; // 0..1
+  sportId: SportId;
+  allowDrawsOverride?: boolean;
+}): { winPct: number; drawPct: number; lossPct: number; momentumLabel: string } {
+  const { basePrediction, userScore, oppScore, progressFraction, sportId, allowDrawsOverride } = params;
+  const config = getSportConfig(sportId);
+  const allowDraws = allowDrawsOverride ?? config.allowDraws;
+  const p = clamp(progressFraction, 0, 1);
+
+  if (p >= 1) {
+    if (userScore > oppScore) return { winPct: 100, drawPct: 0, lossPct: 0, momentumLabel: 'Victory Sealed' };
+    if (userScore < oppScore) return { winPct: 0, drawPct: 0, lossPct: 100, momentumLabel: 'Full Time Defeat' };
+    return { winPct: 0, drawPct: 100, lossPct: 0, momentumLabel: 'Points Shared' };
+  }
+
+  const scoreDiff = userScore - oppScore;
+  // Normalize 1-score impact by sport scoring scale
+  const scoreUnit =
+    config.id === 'basketball'
+      ? 10
+      : config.id === 'handball'
+        ? 4
+        : config.id === 'water_polo'
+          ? 2.2
+          : config.matchFormat === 'sets' || config.matchFormat === 'club_tie'
+            ? 1.1
+            : 1.0;
+
+  const baseStrengthDelta = (basePrediction.userEffectiveOvr - basePrediction.oppEffectiveOvr) * 0.08;
+  // As time progresses, remaining pre-match strength fades while actual score lead dominates
+  const timeWeight = 0.75 + p * 2.15;
+  const remainingWeight = 1 - p * 0.82;
+  const combinedLogit = baseStrengthDelta * remainingWeight + (scoreDiff / scoreUnit) * timeWeight;
+  const rawWinShare = 1 / (1 + Math.exp(-combinedLogit * 1.15));
+
+  let winPct: number;
+  let drawPct: number;
+  let lossPct: number;
+
+  if (allowDraws) {
+    const absScore = Math.abs(scoreDiff) / scoreUnit;
+    // If tied late, draw probability rises sharply; if leading/trailing, draw shrinks
+    const baseDraw = scoreDiff === 0 ? 0.26 + p * 0.38 : Math.max(0.03, (0.24 - absScore * 0.11) * (1 - p * 0.55));
+    const clampedDraw = clamp(baseDraw, 0.02, 0.68);
+    const nonDraw = 1 - clampedDraw;
+    winPct = Math.round(clamp(rawWinShare * nonDraw, 0.02, 0.96) * 100);
+    drawPct = Math.round(clampedDraw * 100);
+    lossPct = Math.max(1, 100 - winPct - drawPct);
+    if (winPct + drawPct + lossPct !== 100) {
+      winPct = Math.max(1, 100 - drawPct - lossPct);
+    }
+  } else {
+    drawPct = 0;
+    winPct = Math.round(clamp(rawWinShare, 0.03, 0.97) * 100);
+    lossPct = 100 - winPct;
+  }
+
+  const momentumLabel =
+    winPct >= 72
+      ? 'Commanding Control'
+      : winPct >= 56
+        ? 'Edge in Your Favor'
+        : lossPct >= 72
+          ? 'Under Heavy Pressure'
+          : lossPct >= 56
+            ? 'Chasing the Game'
+            : 'Knife-Edge Contest';
+
+  return { winPct, drawPct, lossPct, momentumLabel };
+}
+
+function formatTemplate(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
+    vars[key] !== undefined ? String(vars[key]) : `{${key}}`
+  );
+}
+
+const AI_ACTOR_POOL = [
+  'Kovalev', 'Mendes', 'Dragic', 'Alonso', 'Babic', 'Conti', 'Lind', 'Ramos',
+  'Novak', 'Tadic', 'Varela', 'Ferrer', 'Keller', 'Sato', 'Moreau', 'Sosa',
+];
+
+function pickActorName(
+  isUserSide: boolean,
+  starters: Athlete[],
+  role: 'attack' | 'defense',
+  rng: Rng
+): string {
+  if (!isUserSide || starters.length === 0) {
+    return rng.pick(AI_ACTOR_POOL);
+  }
+  const weighted = starters.map((a) => ({
+    athlete: a,
+    weight: Math.max(10, role === 'attack' ? a.attack * 1.4 - a.defense * 0.3 : a.defense * 1.3),
+  }));
+  return rng.weightedPick(weighted).athlete.name;
+}
+
+function computeMatchPlayerRatings(
+  starters: Athlete[],
+  userWon: boolean,
+  userDrew: boolean,
+  scorerCounts: Map<string, { team: 'home' | 'away'; points: number }>,
+  defenseCounts: Map<string, number>,
+  userSide: 'home' | 'away',
+  rng: Rng
+): MatchPlayerRating[] {
+  const baseTeamRating = userWon ? 7.1 : userDrew ? 6.6 : 6.2;
+  const rows: MatchPlayerRating[] = starters.map((a) => {
+    const scoreInfo = scorerCounts.get(a.name);
+    const goalsOrPoints = scoreInfo && scoreInfo.team === userSide ? scoreInfo.points : 0;
+    const stops = defenseCounts.get(a.name) ?? 0;
+    const ovrFactor = (a.overall - 62) * 0.015;
+    const scoreBoost = Math.min(2.2, goalsOrPoints > 0 ? 0.65 + Math.log2(goalsOrPoints + 1) * 0.55 : 0);
+    const stopBoost = Math.min(1.2, stops * 0.38);
+    const noise = (rng.next() - 0.45) * 0.55;
+    const raw = clamp(baseTeamRating + ovrFactor + scoreBoost + stopBoost + noise, 5.4, 9.9);
+    return {
+      athleteId: a.id,
+      name: a.name,
+      position: a.position,
+      rating: Math.round(raw * 10) / 10,
+      goalsOrPoints,
+      stops,
+    };
+  });
+
+  rows.sort((a, b) => b.rating - a.rating);
+  if (rows.length > 0) {
+    rows[0].isMotm = true;
+  }
+  return rows;
+}
+
+export interface SimulateMatchParams {
+  state: FranchiseState;
+  sportId: SportId;
+  mode?: 'league' | 'pvp' | 'scrimmage' | 'cup';
+  season: number;
+  round: number;
+  homeTeam: LeagueTeam;
+  awayTeam: LeagueTeam;
+  now: number;
+  seed?: number;
+  allowDrawsOverride?: boolean;
+  overrideUserTactic?: TacticStyle;
+  overrideFormation?: string;
+  overrideStarterIds?: string[];
+  liveBoost?: { attackDelta: number; defenseDelta: number };
+}
+
+export function simulateMatch(params: SimulateMatchParams): MatchResult {
+  const {
+    state,
+    sportId,
+    mode = 'league',
+    season,
+    round,
+    homeTeam,
+    awayTeam,
+    now,
+    seed,
+    allowDrawsOverride,
+    overrideUserTactic,
+    overrideFormation,
+    overrideStarterIds,
+    liveBoost,
+  } = params;
+  const rng = createRng(seed);
+  const baseConfig = getSportConfig(sportId);
+  const config: SportConfig =
+    allowDrawsOverride !== undefined
+      ? { ...baseConfig, allowDraws: allowDrawsOverride }
+      : baseConfig;
+
+  const { homeStrength, awayStrength, userIsHome, starters } = computeMatchTeamStrengths({
+    state,
+    sportId,
+    homeTeam,
+    awayTeam,
+    overrideUserTactic,
+    overrideFormation,
+    overrideStarterIds,
+    liveBoost,
+  });
 
   let resultCore: {
     homeScore: number;
@@ -198,6 +616,8 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     periodScores: MatchPeriodScore[];
     events: MatchEvent[];
     scorerCounts: Map<string, { team: 'home' | 'away'; points: number }>;
+    defenseCounts: Map<string, number>;
+    stats: MatchBoxStats;
   };
 
   if (config.matchFormat === 'sets') {
@@ -261,6 +681,16 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
       contribution: `${info.points} ${unitLabel}`,
     }));
 
+  const playerRatings = computeMatchPlayerRatings(
+    starters,
+    outcome === 'win',
+    outcome === 'draw',
+    resultCore.scorerCounts,
+    resultCore.defenseCounts,
+    userIsHome ? 'home' : 'away',
+    rng
+  );
+
   return {
     id: createId('match', rng),
     sportId,
@@ -280,6 +710,8 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     periodScores: resultCore.periodScores,
     events: resultCore.events,
     topPerformers,
+    stats: resultCore.stats,
+    playerRatings,
     financials,
     playedAt: now,
   };
@@ -298,9 +730,16 @@ function simulateTimedPeriodsMatch(
   const events: MatchEvent[] = [];
   const periodScores: MatchPeriodScore[] = [];
   const scorerCounts = new Map<string, { team: 'home' | 'away'; points: number }>();
+  const defenseCounts = new Map<string, number>();
 
   let homeScore = 0;
   let awayScore = 0;
+  let homeChances = 0;
+  let awayChances = 0;
+  let homeSaves = 0;
+  let awaySaves = 0;
+  let homeXg = 0;
+  let awayXg = 0;
 
   events.push({
     id: createId('ev', rng),
@@ -383,6 +822,14 @@ function simulateTimedPeriodsMatch(
       }
 
       const scoreProb = clamp(baseChance + (att - def) * 0.009, 0.08, 0.85);
+      if (isHomeAttack) {
+        homeChances += 1;
+        homeXg += scoreProb;
+      } else {
+        awayChances += 1;
+        awayXg += scoreProb;
+      }
+
       if (rng.chance(scoreProb)) {
         const option = rng.weightedPick(scoreOptions);
         const actor = pickActorName(isUserAttacking, starters, 'attack', rng);
@@ -422,6 +869,11 @@ function simulateTimedPeriodsMatch(
         const defenderSide: 'home' | 'away' = isHomeAttack ? 'away' : 'home';
         const isUserDefending = !isUserAttacking;
         const actor = pickActorName(isUserDefending, starters, 'defense', rng);
+        if (defenderSide === 'home') homeSaves += 1;
+        else awaySaves += 1;
+        if (isUserDefending) {
+          defenseCounts.set(actor, (defenseCounts.get(actor) ?? 0) + 1);
+        }
         events.push({
           id: createId('ev', rng),
           clock,
@@ -531,7 +983,29 @@ function simulateTimedPeriodsMatch(
     }),
   });
 
-  return { homeScore, awayScore, overtime, periodScores, events, scorerCounts };
+  const totalChances = Math.max(1, homeChances + awayChances);
+  const ctrlShare = clamp(0.5 + (homeStrength.control - awayStrength.control) * 0.008, 0.34, 0.66);
+  const homePossession = clamp(Math.round((ctrlShare * 0.65 + (homeChances / totalChances) * 0.35) * 100), 32, 68);
+
+  return {
+    homeScore,
+    awayScore,
+    overtime,
+    periodScores,
+    events,
+    scorerCounts,
+    defenseCounts,
+    stats: {
+      homePossession,
+      awayPossession: 100 - homePossession,
+      homeChances,
+      awayChances,
+      homeSaves,
+      awaySaves,
+      homeXg: Math.round(homeXg * 10) / 10,
+      awayXg: Math.round(awayXg * 10) / 10,
+    },
+  };
 }
 
 function simulateSetsMatch(
@@ -662,6 +1136,11 @@ function simulateSetsMatch(
     }),
   });
 
+  const totalHomePts = periodScores.reduce((s, p) => s + p.home, 0);
+  const totalAwayPts = periodScores.reduce((s, p) => s + p.away, 0);
+  const totalPts = Math.max(1, totalHomePts + totalAwayPts);
+  const homePossession = clamp(Math.round((totalHomePts / totalPts) * 100), 34, 66);
+
   return {
     homeScore: homeSets,
     awayScore: awaySets,
@@ -669,6 +1148,17 @@ function simulateSetsMatch(
     periodScores,
     events,
     scorerCounts,
+    defenseCounts: new Map<string, number>(),
+    stats: {
+      homePossession,
+      awayPossession: 100 - homePossession,
+      homeChances: totalHomePts,
+      awayChances: totalAwayPts,
+      homeSaves: Math.max(2, Math.round(totalHomePts * 0.14)),
+      awaySaves: Math.max(2, Math.round(totalAwayPts * 0.14)),
+      homeXg: Math.round((totalHomePts / 25) * 10) / 10,
+      awayXg: Math.round((totalAwayPts / 25) * 10) / 10,
+    },
   };
 }
 
@@ -790,6 +1280,8 @@ function simulateClubTieMatch(
     }),
   });
 
+  const homePossession = clamp(Math.round((homeRubbers / Math.max(1, rubbersCount)) * 100), 30, 70);
+
   return {
     homeScore: homeRubbers,
     awayScore: awayRubbers,
@@ -797,5 +1289,16 @@ function simulateClubTieMatch(
     periodScores,
     events,
     scorerCounts,
+    defenseCounts: new Map<string, number>(),
+    stats: {
+      homePossession,
+      awayPossession: 100 - homePossession,
+      homeChances: homeRubbers * 12 + rng.int(4, 9),
+      awayChances: awayRubbers * 12 + rng.int(4, 9),
+      homeSaves: rng.int(4, 10),
+      awaySaves: rng.int(4, 10),
+      homeXg: Math.round((homeRubbers + 0.4) * 10) / 10,
+      awayXg: Math.round((awayRubbers + 0.4) * 10) / 10,
+    },
   };
 }

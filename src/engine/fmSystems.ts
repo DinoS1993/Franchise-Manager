@@ -5,12 +5,16 @@ import type {
   BoardState,
   FranchiseState,
   InboxMessage,
+  LeagueTeam,
+  MatchPrediction,
   SportId,
   TacticStyle,
   TeamTalkType,
   TrainingFocus,
 } from '../types/game';
 import { getSubUpgradeLevel } from './facilities';
+import { getTeamPlayStyle } from './league';
+import { predictMatchProbability } from './matchSimulator';
 import { clamp, createId } from './rng';
 
 const PERSONALITIES: AthletePersonality[] = [
@@ -199,12 +203,16 @@ export function claimBoardObjective(
 }
 
 export interface OppositionScoutReport {
+  opponentTeam: LeagueTeam;
   opponentName: string;
   opponentRating: number;
   opponentTactic: TacticStyle;
+  opponentStyleLabel: string;
+  userIsHome: boolean;
   recommendedCounter: TacticStyle;
   keyInsight: string;
   scoutDepthLevel: number;
+  prediction: MatchPrediction;
 }
 
 export function buildOppositionScoutReport(
@@ -222,37 +230,45 @@ export function buildOppositionScoutReport(
       (f.homeTeamId === userTeam.id || f.awayTeamId === userTeam.id)
   );
   if (!fix) return null;
-  const oppId = fix.homeTeamId === userTeam.id ? fix.awayTeamId : fix.homeTeamId;
+  const userIsHome = fix.homeTeamId === userTeam.id;
+  const oppId = userIsHome ? fix.awayTeamId : fix.homeTeamId;
   const opp = div.teams.find((t) => t.id === oppId);
   if (!opp) return null;
 
-  const counterMap: Record<TacticStyle, TacticStyle> = {
-    attacking: 'defensive',
-    balanced: 'attacking',
-    defensive: 'balanced',
-  };
-  const recommendedCounter = counterMap[opp.tactic];
+  const styleMeta = getTeamPlayStyle(opp, sportId);
+  const recommendedCounter = styleMeta.recommendedCounter;
   const analyticsLvl = state.facilities.analytics_hub?.level ?? 1;
   const oppVideoLvl = getSubUpgradeLevel(state, 'analytics_hub', 'opp_scouting');
   const depth = analyticsLvl + oppVideoLvl;
 
   const keyInsight =
     opp.tactic === 'attacking'
-      ? `${opp.name} press high and leave space in behind. Sit compact (Defensive) and hit on fast transitions.`
+      ? `${opp.name} play ${styleMeta.label} and leave space in behind. Sit compact (Defensive) and hit on fast transitions.`
       : opp.tactic === 'defensive'
-        ? `${opp.name} sit deep in a low block. Use patient Balanced buildup and high possession prep to unlock them.`
-        : `${opp.name} rely on balanced midfield control. Attacking mentality disrupts their rhythm early.`;
+        ? `${opp.name} use ${styleMeta.label}. Use patient Balanced buildup and high possession prep to unlock them.`
+        : `${opp.name} rely on ${styleMeta.label}. Attacking mentality disrupts their rhythm early.`;
+
+  const prediction = predictMatchProbability({
+    state,
+    sportId,
+    homeTeam: userIsHome ? userTeam : opp,
+    awayTeam: userIsHome ? opp : userTeam,
+  });
 
   return {
+    opponentTeam: opp,
     opponentName: opp.name,
     opponentRating: opp.rating,
     opponentTactic: opp.tactic,
+    opponentStyleLabel: styleMeta.label,
+    userIsHome,
     recommendedCounter,
     keyInsight:
       depth >= 2
         ? `${keyInsight} (Video Scout Bonus: +${(oppVideoLvl * 1.5).toFixed(1)}% matchup edge active)`
         : keyInsight,
     scoutDepthLevel: depth,
+    prediction,
   };
 }
 

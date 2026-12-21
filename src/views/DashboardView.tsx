@@ -56,6 +56,7 @@ import type { SponsorContractStyle } from '../types/game';
 import type { NavTab } from '../components/layout/BottomNav';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { ClubShield } from '../components/shared/ClubShield';
+import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCountdown, formatCurrency } from '../utils/format';
 import { getSportVenueBackdrop } from '../utils/venueArt';
@@ -400,27 +401,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </div>
             </div>
 
-            {/* Compact FM Pre-Match Opposition Scout Strip */}
+            {/* Compact FM Pre-Match Opposition Scout & Live Win Probability Strip */}
             {oppReport && !activeDivision.pendingSeasonSummary && (
-              <div className="mt-4 flex w-full max-w-md flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/25 bg-slate-950/80 px-3.5 py-2 text-left text-[11px] backdrop-blur-md">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-sky-300">
-                    <Eye className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate font-bold">
-                      Next: {oppReport.opponentName} ({oppReport.opponentRating} OVR · {oppReport.opponentTactic.toUpperCase()})
-                    </span>
+              <div className="mt-4 w-full max-w-md space-y-2 rounded-2xl border border-sky-400/25 bg-slate-950/85 px-3.5 py-2.5 text-left text-[11px] backdrop-blur-md">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sky-300">
+                      <Eye className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate font-bold">
+                        {oppReport.userIsHome ? 'HOME' : 'AWAY'} vs {oppReport.opponentName} ({oppReport.opponentRating} OVR)
+                      </span>
+                    </div>
+                    <p className="truncate text-[10px] text-slate-400">
+                      Style: <strong className="text-slate-200">{oppReport.opponentStyleLabel}</strong> · Counter:{' '}
+                      <strong className="text-emerald-300">{oppReport.recommendedCounter.toUpperCase()}</strong>
+                    </p>
                   </div>
-                  <p className="truncate text-[10px] text-slate-400">
-                    Counter: <strong className="text-emerald-300">{oppReport.recommendedCounter.toUpperCase()}</strong>
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTactic(franchise.activeSportId, oppReport.recommendedCounter)}
+                    disabled={(activeDivision.detailedTactics?.mentality ?? activeDivision.tactic) === oppReport.recommendedCounter}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase transition ${
+                      (activeDivision.detailedTactics?.mentality ?? activeDivision.tactic) === oppReport.recommendedCounter
+                        ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                        : 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/60 hover:bg-emerald-500/35'
+                    }`}
+                  >
+                    {(activeDivision.detailedTactics?.mentality ?? activeDivision.tactic) === oppReport.recommendedCounter
+                      ? 'Counter Ready'
+                      : 'Apply Counter'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setTactic(franchise.activeSportId, oppReport.recommendedCounter)}
-                  className="shrink-0 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase text-emerald-300 ring-1 ring-emerald-400/50 hover:bg-emerald-500/30"
-                >
-                  Apply Counter
-                </button>
+                <MatchOddsBar
+                  prediction={oppReport.prediction}
+                  compact
+                  userLabel="Win"
+                  oppLabel="Loss"
+                />
               </div>
             )}
           </div>

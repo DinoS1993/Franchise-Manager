@@ -52,6 +52,7 @@ import {
   unlockSportDivision,
   type CreateClubInput,
 } from '../engine/franchise';
+import { commitCupMatchResult, prepareCupMatch } from '../engine/cup';
 import { startNextSeason } from '../engine/league';
 import { simulateMatch } from '../engine/matchSimulator';
 import {
@@ -104,9 +105,11 @@ export interface ToastMessage {
 }
 
 export interface ActiveMatchSession {
-  mode: 'league' | 'pvp' | 'scrimmage' | 'replay';
+  mode: 'league' | 'pvp' | 'scrimmage' | 'cup' | 'replay';
   sportId: SportId;
   fixtureId?: string;
+  cupMatchId?: string;
+  cupStage?: 'quarterfinal' | 'semifinal' | 'final';
   pvpOpponent?: PublicClubSnapshot;
   homeTeam: LeagueTeam;
   awayTeam: LeagueTeam;
@@ -138,6 +141,7 @@ export interface GameContextValue {
   closeActiveMatch: () => void;
   recalculateLiveMatch: (opts: {
     tactic: TacticStyle;
+    formation?: string;
     starterIds: string[];
     attackDelta: number;
     defenseDelta: number;
@@ -190,6 +194,7 @@ export interface GameContextValue {
   trainPlayer: (sportId: SportId, athleteId: string) => void;
   unlockSport: (sportId: SportId) => void;
   playMatch: (sportId: SportId, useExpressTokens?: boolean) => void;
+  playCupMatch: (sportId: SportId) => void;
   playScrimmage: (sportId: SportId) => void;
   playMatchday: () => void;
   challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
@@ -907,8 +912,50 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const playCupMatch = useCallback(
+    (sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const ts = Date.now();
+      const prep = prepareCupMatch(current, sportId, ts);
+      if (!prep.ok || !prep.prepared) {
+        pushToast(prep.reason ?? 'Cannot start Cup match.', 'error');
+        return;
+      }
+      commitFranchise(prep.state);
+      const match = simulateMatch({
+        state: prep.state,
+        sportId,
+        mode: 'cup',
+        allowDrawsOverride: false,
+        season: prep.prepared.season,
+        round: prep.prepared.stage === 'quarterfinal' ? 1 : prep.prepared.stage === 'semifinal' ? 2 : 3,
+        homeTeam: prep.prepared.homeTeam,
+        awayTeam: prep.prepared.awayTeam,
+        now: ts,
+      });
+      setActiveMatchSession({
+        mode: 'cup',
+        sportId,
+        cupMatchId: prep.prepared.cupMatchId,
+        cupStage: prep.prepared.stage,
+        homeTeam: prep.prepared.homeTeam,
+        awayTeam: prep.prepared.awayTeam,
+        match,
+        committed: false,
+      });
+    },
+    [commitFranchise, pushToast]
+  );
+
   const recalculateLiveMatch = useCallback(
-    (opts: { tactic: TacticStyle; starterIds: string[]; attackDelta: number; defenseDelta: number }): MatchResult | null => {
+    (opts: {
+      tactic: TacticStyle;
+      formation?: string;
+      starterIds: string[];
+      attackDelta: number;
+      defenseDelta: number;
+    }): MatchResult | null => {
       const current = franchiseRef.current;
       const sess = sessionRef.current;
       if (!current || !sess || sess.committed || sess.mode === 'replay') return null;
@@ -916,12 +963,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         state: current,
         sportId: sess.sportId,
         mode: sess.mode,
+        allowDrawsOverride: sess.mode === 'cup' ? false : undefined,
         season: sess.match.season,
         round: sess.match.round,
         homeTeam: sess.homeTeam,
         awayTeam: sess.awayTeam,
         now: Date.now(),
         overrideUserTactic: opts.tactic,
+        overrideFormation: opts.formation,
         overrideStarterIds: opts.starterIds,
         liveBoost: { attackDelta: opts.attackDelta, defenseDelta: opts.defenseDelta },
       });
@@ -938,6 +987,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const ts = Date.now();
       if (sess.mode === 'league' && sess.fixtureId) {
         commitFranchise(commitLeagueMatchResult(current, sess.sportId, sess.fixtureId, finalMatch, ts));
+      } else if (sess.mode === 'cup' && sess.cupMatchId) {
+        commitFranchise(commitCupMatchResult(current, sess.sportId, sess.cupMatchId, finalMatch, ts));
       } else if (sess.mode === 'pvp' && sess.pvpOpponent) {
         commitFranchise(applyPvpMatchResult(current, sess.pvpOpponent, finalMatch, ts));
       } else if (sess.mode === 'scrimmage') {
@@ -1136,6 +1187,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       trainPlayer,
       unlockSport,
       playMatch,
+      playCupMatch,
       playScrimmage,
       playMatchday,
       challengeOnlineClub,
@@ -1157,7 +1209,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       swapPlayers, setTactic, updateDetailedTactics, runTeamDrill, useSupply, unlockAbility,
       hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
-      claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playScrimmage,
+      claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
       playMatchday, challengeOnlineClub, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
