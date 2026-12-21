@@ -38,12 +38,14 @@ import {
   getSubUpgradeCost,
 } from '../engine/facilities';
 import {
-  FACILITY_MAP_ZONES,
+  CAMPUS_EVOLUTION_STAGES,
   getCampusOverallEvolution,
+  getCampusStageByNumber,
   getFacilityStageMeta,
   getFacilityStageMetaByTier,
   getNextVisualTierMilestone,
   VISUAL_TIER_THRESHOLDS,
+  type CampusStageNumber,
   type FacilityVisualTier,
 } from '../engine/facilityVisuals';
 import type { FacilityId } from '../types/game';
@@ -75,6 +77,7 @@ export const CampusView: React.FC = () => {
   } = useGame();
   const [selectedId, setSelectedId] = useState<FacilityId>('youth_academy');
   const [previewTier, setPreviewTier] = useState<FacilityVisualTier | null>(null);
+  const [previewCampusStage, setPreviewCampusStage] = useState<CampusStageNumber | null>(null);
 
   if (!franchise) return null;
 
@@ -104,6 +107,13 @@ export const CampusView: React.FC = () => {
   const scoutCountdown = Math.max(0, franchise.academy.nextScoutingAt - now);
 
   const campusEvo = getCampusOverallEvolution(franchise);
+  const shownCampusStage =
+    previewCampusStage !== null
+      ? getCampusStageByNumber(previewCampusStage)
+      : getCampusStageByNumber(campusEvo.stage);
+  const isPreviewingCampus =
+    previewCampusStage !== null && previewCampusStage !== campusEvo.stage;
+
   const currentStage = getFacilityStageMeta(selectedId, fac.level);
   const shownStage =
     previewTier !== null
@@ -119,29 +129,45 @@ export const CampusView: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.45fr_1fr]">
-      {/* LEFT: High-Resolution Aerial Club Campus Map with Progressive Plot Masks & Lighting */}
+      {/* LEFT: 4-Stage Evolving Photorealistic Aerial Club Campus */}
       <section className="surface-card relative flex flex-col overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 px-4 py-2.5">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-              {campusEvo.title} · {campusEvo.totalLevels}/{campusEvo.maxLevels} Campus Lvls ({campusEvo.completionPct}%)
+              Stage {shownCampusStage.roman}: {shownCampusStage.title} · {campusEvo.totalLevels}/{campusEvo.maxLevels} Campus Lvls
             </p>
             <h2 className="font-display text-xl font-extrabold uppercase text-white">
               {franchise.club.name} Campus
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[10px] text-slate-300 sm:flex">
-              <span className="font-bold text-emerald-300">{campusEvo.builtCount}/8</span>
-              <span>Built</span>
-              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-300"
-                  style={{ width: `${Math.max(4, campusEvo.completionPct)}%` }}
-                />
-              </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 4-Stage Whole-Campus Evolution Switcher / Preview */}
+            <div className="flex items-center gap-0.5 rounded-lg border border-slate-800 bg-slate-950/85 p-0.5 text-[10px] font-bold">
+              {CAMPUS_EVOLUTION_STAGES.map((st) => {
+                const unlocked = campusEvo.totalLevels >= st.minTotalLevels;
+                const isCurrent = campusEvo.stage === st.stage;
+                const isActiveView = shownCampusStage.stage === st.stage;
+                return (
+                  <button
+                    key={st.stage}
+                    type="button"
+                    onClick={() => setPreviewCampusStage(isCurrent ? null : st.stage)}
+                    title={`${st.title} (${st.minTotalLevels}+ total Campus levels)`}
+                    className={`rounded-md px-2 py-1 transition ${
+                      isActiveView
+                        ? 'bg-sky-500 text-slate-950'
+                        : unlocked
+                          ? 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                          : 'text-slate-500 hover:bg-slate-900 hover:text-slate-300'
+                    }`}
+                  >
+                    S{st.stage}
+                  </button>
+                );
+              })}
             </div>
+
             <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-300">
               <Hammer className="h-3.5 w-3.5" />
               Builders {activeBuilders}/{maxBuilders}
@@ -150,84 +176,46 @@ export const CampusView: React.FC = () => {
         </div>
 
         <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0A101C]">
-          {/* High-Resolution Photorealistic Aerial Campus (illumination scales with campus evolution) */}
-          <img
-            src="/assets/campus_aerial.jpg"
-            alt="High-Resolution Multi-Sport Club Campus Aerial"
-            style={{ filter: campusEvo.mapFilterCss }}
-            className="h-full w-full select-none object-cover transition-[filter] duration-700"
-          />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B101B]/65 via-transparent to-[#0B101B]/25" />
+          {/* Stacked Full-HD Photorealistic Campus Stages with Smooth Crossfade */}
+          {CAMPUS_EVOLUTION_STAGES.map((st) => (
+            <img
+              key={st.stage}
+              src={st.imageUrl}
+              alt={`${st.title} — Photorealistic Aerial Club Campus`}
+              className={`absolute inset-0 h-full w-full select-none object-cover transition-opacity duration-700 ${
+                shownCampusStage.stage === st.stage ? 'opacity-100' : 'pointer-events-none opacity-0'
+              }`}
+            />
+          ))}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B101B]/60 via-transparent to-[#0B101B]/20" />
 
-          {/* Per-Building Atmospheric Zones: Unbuilt Blueprint Veils (Lv.0) & Floodlight Glows (Tier II-IV) */}
-          {FACILITY_ORDER.map((fid) => {
-            const fSpec = FACILITY_SPECS[fid];
-            const fState = franchise.facilities[fid];
-            const lvl = fState?.level ?? fSpec.initialLevel;
-            const effectiveTier =
-              previewTier !== null && selectedId === fid
-                ? previewTier
-                : getFacilityStageMeta(fid, lvl).tier;
-            const zone = FACILITY_MAP_ZONES[fid];
-            const busy = getFacilityRemainingMs(fState, now) > 0;
-
-            if (effectiveTier === 0) {
-              // Feathered darkened blueprint fog masking unbuilt land until constructed
-              return (
-                <div
-                  key={`zone-${fid}`}
-                  style={{
-                    left: `${fSpec.mapPosition.xPct}%`,
-                    top: `${fSpec.mapPosition.yPct}%`,
-                    width: `${zone.wPct}%`,
-                    height: `${zone.hPct}%`,
-                    background:
-                      'radial-gradient(ellipse at center, rgba(6,11,22,0.92) 32%, rgba(9,16,31,0.72) 62%, rgba(6,11,22,0) 82%)',
-                  }}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-500"
-                >
-                  <div
-                    className="h-full w-full rounded-full opacity-35"
-                    style={{
-                      backgroundImage:
-                        'radial-gradient(rgba(56,189,248,0.45) 1px, transparent 1px)',
-                      backgroundSize: '8px 8px',
-                      maskImage:
-                        'radial-gradient(ellipse at center, black 35%, transparent 72%)',
-                      WebkitMaskImage:
-                        'radial-gradient(ellipse at center, black 35%, transparent 72%)',
-                    }}
-                  />
-                </div>
-              );
-            }
-
-            if (effectiveTier >= 2 || busy) {
-              const glowColor = busy
-                ? 'rgba(245,158,11,0.34)'
-                : effectiveTier === 4
-                  ? 'rgba(251,191,36,0.38)'
-                  : effectiveTier === 3
-                    ? `${franchise.club.primaryColor}55`
-                    : 'rgba(56,189,248,0.22)';
-              return (
-                <div
-                  key={`zone-${fid}`}
-                  style={{
-                    left: `${fSpec.mapPosition.xPct}%`,
-                    top: `${fSpec.mapPosition.yPct}%`,
-                    width: `${zone.wPct}%`,
-                    height: `${zone.hPct}%`,
-                    background: `radial-gradient(ellipse at center, ${glowColor} 0%, transparent 72%)`,
-                  }}
-                  className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 mix-blend-screen transition-all duration-500 ${
-                    busy ? 'animate-pulse' : ''
-                  }`}
-                />
-              );
-            }
-            return null;
-          })}
+          {/* Preview Banner / Next Whole-Campus Evolution Progress Chip */}
+          <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
+            {isPreviewingCampus ? (
+              <button
+                type="button"
+                onClick={() => setPreviewCampusStage(null)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-amber-950/90 px-2.5 py-1 text-[10px] font-bold text-amber-200 shadow-lg backdrop-blur-md hover:bg-amber-900/90"
+              >
+                <Eye className="h-3 w-3" />
+                <span>
+                  Previewing Stage {shownCampusStage.roman} (Unlocks at {shownCampusStage.minTotalLevels} Lvls) · Return to Active
+                </span>
+              </button>
+            ) : campusEvo.nextStage ? (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] text-slate-200 backdrop-blur-md">
+                <span className="font-bold text-sky-300">
+                  {Math.max(0, campusEvo.nextStage.minTotalLevels - campusEvo.totalLevels)} lvls
+                </span>
+                <span className="text-slate-400">to {campusEvo.nextStage.title}</span>
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1 rounded-lg border border-amber-300/60 bg-slate-950/80 px-2.5 py-1 text-[10px] font-bold text-amber-300 backdrop-blur-md">
+                <Crown className="h-3 w-3" />
+                <span>World-Class Sports City Achieved</span>
+              </div>
+            )}
+          </div>
 
           {/* Crisp Glassmorphic Architectural Map Pins */}
           {FACILITY_ORDER.map((fid) => {
@@ -239,10 +227,7 @@ export const CampusView: React.FC = () => {
             const busy = rem > 0;
             const isSel = selectedId === fid;
             const subTotal = Object.values(fState?.subLevels ?? {}).reduce((a, b) => a + b, 0);
-            const stage =
-              previewTier !== null && selectedId === fid
-                ? getFacilityStageMetaByTier(fid, previewTier)
-                : getFacilityStageMeta(fid, lvl);
+            const stage = getFacilityStageMeta(fid, lvl);
 
             return (
               <button

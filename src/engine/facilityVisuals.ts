@@ -204,13 +204,67 @@ export function getNextVisualTierMilestone(
   };
 }
 
-export function getCampusOverallEvolution(state: FranchiseState): {
+export type CampusStageNumber = 1 | 2 | 3 | 4;
+
+export interface CampusEvolutionStageSpec {
+  stage: CampusStageNumber;
+  roman: string;
   title: string;
+  minTotalLevels: number;
+  imageUrl: string;
+  tagline: string;
+}
+
+export const CAMPUS_EVOLUTION_STAGES: CampusEvolutionStageSpec[] = [
+  {
+    stage: 1,
+    roman: 'I',
+    title: 'Rising Club Complex',
+    minTotalLevels: 0,
+    imageUrl: '/assets/campus_stage1.jpg',
+    tagline: 'Municipal pitch, brick sports hall & cleared expansion plots',
+  },
+  {
+    stage: 2,
+    roman: 'II',
+    title: 'Pro Multi-Sport Park',
+    minTotalLevels: 14,
+    imageUrl: '/assets/campus_stage2.jpg',
+    tagline: 'Covered twin grandstands, glass natatorium & clay courts',
+  },
+  {
+    stage: 3,
+    roman: 'III',
+    title: 'Continental Athletics HQ',
+    minTotalLevels: 36,
+    imageUrl: '/assets/campus_aerial.jpg',
+    tagline: 'Full elliptical stadium bowl & flagship glass performance HQ',
+  },
+  {
+    stage: 4,
+    roman: 'IV',
+    title: 'World-Class Sports City',
+    minTotalLevels: 70,
+    imageUrl: '/assets/campus_stage4.jpg',
+    tagline: 'Golden LED mega-stadium, iconic megadome & indoor academy bubble',
+  },
+];
+
+export function getCampusStageByNumber(stage: CampusStageNumber): CampusEvolutionStageSpec {
+  return CAMPUS_EVOLUTION_STAGES[stage - 1] ?? CAMPUS_EVOLUTION_STAGES[0];
+}
+
+export function getCampusOverallEvolution(state: FranchiseState): {
+  stage: CampusStageNumber;
+  roman: string;
+  title: string;
+  imageUrl: string;
+  tagline: string;
   totalLevels: number;
   maxLevels: number;
   completionPct: number;
   builtCount: number;
-  mapFilterCss: string;
+  nextStage: CampusEvolutionStageSpec | null;
 } {
   let totalLevels = 0;
   let maxLevels = 0;
@@ -225,26 +279,25 @@ export function getCampusOverallEvolution(state: FranchiseState): {
   }
 
   const completionPct = Math.round((totalLevels / Math.max(1, maxLevels)) * 100);
-  const title =
-    completionPct >= 75
-      ? 'World-Class Sports City'
-      : completionPct >= 45
-        ? 'Continental Athletics HQ'
-        : completionPct >= 20
-          ? 'Pro Multi-Sport Park'
-          : 'Rising Club Complex';
-
-  // High-res aerial campus illumination smoothly intensifies as your club grows
-  const brightness = (0.78 + (completionPct / 100) * 0.34).toFixed(2);
-  const saturate = (0.8 + (completionPct / 100) * 0.36).toFixed(2);
-  const contrast = (1.02 + (completionPct / 100) * 0.08).toFixed(2);
+  let active = CAMPUS_EVOLUTION_STAGES[0];
+  let nextStage: CampusEvolutionStageSpec | null = null;
+  for (let i = 0; i < CAMPUS_EVOLUTION_STAGES.length; i++) {
+    if (totalLevels >= CAMPUS_EVOLUTION_STAGES[i].minTotalLevels) {
+      active = CAMPUS_EVOLUTION_STAGES[i];
+      nextStage = CAMPUS_EVOLUTION_STAGES[i + 1] ?? null;
+    }
+  }
 
   return {
-    title,
+    stage: active.stage,
+    roman: active.roman,
+    title: active.title,
+    imageUrl: active.imageUrl,
+    tagline: active.tagline,
     totalLevels,
     maxLevels,
     completionPct,
     builtCount,
-    mapFilterCss: `brightness(${brightness}) saturate(${saturate}) contrast(${contrast})`,
+    nextStage,
   };
 }
