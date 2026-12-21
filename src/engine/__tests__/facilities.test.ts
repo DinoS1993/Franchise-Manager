@@ -20,9 +20,9 @@ describe('timestamp facility upgrades', () => {
     );
 
     const expectedCost = getFacilityUpgradeCost('stadium', 1);
-    const expectedDuration = getFacilityUpgradeDurationMs('stadium', 1);
-    expect(expectedDuration).toBeGreaterThanOrEqual(30_000);
-    expect(expectedDuration).toBeLessThanOrEqual(60_000);
+    const expectedDuration = getFacilityUpgradeDurationMs('stadium', 1, false);
+    expect(expectedDuration).toBeGreaterThanOrEqual(300_000);
+    expect(getFacilityUpgradeDurationMs('stadium', 1, true)).toBe(15_000);
 
     const startRes = startFacilityUpgrade(state, 'stadium', t0);
     expect(startRes.ok).toBe(true);

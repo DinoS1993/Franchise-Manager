@@ -2,7 +2,9 @@ import { DEFAULT_UNLOCKED_SPORTS, getSportConfig } from '../data/sports';
 import type {
   ClubIdentity,
   FranchiseState,
+  LeagueTeam,
   MatchResult,
+  PublicClubSnapshot,
   SportDivisionState,
   SportId,
   TacticStyle,
@@ -18,11 +20,22 @@ import {
 import { createInitialFacilities, resolveCompletedUpgrades } from './facilities';
 import { buildSeasonSummary, createSportDivision, simulateAiScoreline } from './league';
 import { simulateMatch } from './matchSimulator';
+import { createInitialPvpRecord } from './pvp';
+import {
+  consumeMatchEnergy,
+  createInitialDaily,
+  createInitialEnergy,
+  createInitialVip,
+  recordQuestProgress,
+  syncDailyState,
+  syncEnergy,
+} from './retention';
 import { clamp, createRng, type Rng } from './rng';
 import { createInitialTransferMarket, generateTransferPool } from './transfers';
 
-export const FRANCHISE_SCHEMA_VERSION = 1;
+export const FRANCHISE_SCHEMA_VERSION = 2;
 export const STARTING_TREASURY = 1_800_000;
+export const STARTING_TOKENS = 50;
 export const STARTING_PRESTIGE = 100;
 
 export interface ClubPreset {
@@ -76,6 +89,27 @@ function deriveShortCode(name: string): string {
   return (parts[0] ?? 'FMC').slice(0, 3).toUpperCase();
 }
 
+/**
+ * Seamlessly upgrades v1 saved franchises (from localStorage or Firestore) to v2
+ * with Club Tokens, Match Energy, Daily Quests, VIP, and PvP Record.
+ */
+export function migrateFranchiseState(
+  raw: FranchiseState,
+  now: number = Date.now()
+): FranchiseState {
+  const migrated: FranchiseState = {
+    ...raw,
+    schemaVersion: FRANCHISE_SCHEMA_VERSION,
+    tokens: typeof raw.tokens === 'number' ? raw.tokens : STARTING_TOKENS,
+    energy: raw.energy ?? createInitialEnergy(now),
+    daily: raw.daily ?? createInitialDaily(now),
+    vip: raw.vip ?? createInitialVip(),
+    pvp: raw.pvp ?? createInitialPvpRecord(),
+    devFastMode: typeof raw.devFastMode === 'boolean' ? raw.devFastMode : false,
+  };
+  return syncDailyState(syncEnergy(migrated, now), now);
+}
+
 export function createNewFranchise(
   input: CreateClubInput,
   now: number = Date.now(),
@@ -101,7 +135,13 @@ export function createNewFranchise(
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
     club,
     treasury: STARTING_TREASURY,
+    tokens: STARTING_TOKENS,
     prestige: STARTING_PRESTIGE,
+    energy: createInitialEnergy(now),
+    daily: createInitialDaily(now),
+    vip: createInitialVip(),
+    pvp: createInitialPvpRecord(),
+    devFastMode: false,
     activeSportId: unlockedSports[0],
     unlockedSports,
     facilities: createInitialFacilities(),
@@ -203,10 +243,8 @@ export function trainDivisionAthlete(
   const nextRoster = division.roster.map((a) => (a.id === athleteId ? res.athlete! : a));
   const userRating = getLineupAverageRating(nextRoster, division.starterIds);
 
-  return {
-    ok: true,
-    improvedStats: res.improvedStats,
-    state: {
+  const nextState = recordQuestProgress(
+    {
       ...state,
       sports: {
         ...state.sports,
@@ -218,6 +256,14 @@ export function trainDivisionAthlete(
       },
       updatedAt: now,
     },
+    'train',
+    1
+  );
+
+  return {
+    ok: true,
+    improvedStats: res.improvedStats,
+    state: nextState,
   };
 }
 
@@ -225,7 +271,8 @@ export function unlockSportDivision(
   state: FranchiseState,
   sportId: SportId,
   now: number,
-  rng: Rng = createRng()
+  rng: Rng = createRng(),
+  _onlineGhosts: PublicClubSnapshot[] = []
 ): { ok: boolean; reason?: string; state: FranchiseState } {
   const resolved = resolveCompletedUpgrades(state, now).state;
   const check = checkSportUnlock(resolved, sportId, now);
@@ -238,7 +285,6 @@ export function unlockSportDivision(
   const nextUnlocked = [...resolved.unlockedSports, sportId];
   const nextPrestige = resolved.prestige + 25;
 
-  // Add immediate transfer targets for the newly unlocked division
   const freshTargets = generateTransferPool([sportId], nextPrestige, now, rng);
 
   return {
@@ -263,12 +309,23 @@ export function unlockSportDivision(
   };
 }
 
-export function playNextMatch(
+export interface PreparedLeagueMatch {
+  sportId: SportId;
+  fixtureId: string;
+  season: number;
+  round: number;
+  homeTeam: LeagueTeam;
+  awayTeam: LeagueTeam;
+}
+
+/**
+ * Validates energy & fixture readiness for launching an interactive 3D League Match.
+ */
+export function prepareNextLeagueMatch(
   state: FranchiseState,
   sportId: SportId,
-  now: number,
-  seed?: number
-): { ok: boolean; reason?: string; match?: MatchResult; state: FranchiseState } {
+  now: number
+): { ok: boolean; reason?: string; prepared?: PreparedLeagueMatch; state: FranchiseState } {
   const resolved = resolveCompletedUpgrades(state, now).state;
   const division = resolved.sports[sportId];
   if (!division) {
@@ -281,36 +338,54 @@ export function playNextMatch(
   const roundFixtures = division.fixtures.filter(
     (f) => f.round === division.currentRound && !f.played
   );
-  if (roundFixtures.length === 0) {
-    return { ok: false, reason: 'No remaining fixtures in this season.', state: resolved };
+  const userTeam = division.teams.find((t) => t.isUser);
+  const userFixture = roundFixtures.find(
+    (f) => f.homeTeamId === userTeam?.id || f.awayTeamId === userTeam?.id
+  );
+  if (!userFixture || !userTeam) {
+    return { ok: false, reason: 'No fixture found for current round.', state: resolved };
   }
 
-  const userTeam = division.teams.find((t) => t.isUser)!;
-  const userFixture = roundFixtures.find(
-    (f) => f.homeTeamId === userTeam.id || f.awayTeamId === userTeam.id
-  );
-  if (!userFixture) {
-    return { ok: false, reason: 'User fixture not found for current round.', state: resolved };
+  const energyCheck = consumeMatchEnergy(resolved, 1, now);
+  if (!energyCheck.ok) {
+    return { ok: false, reason: energyCheck.reason, state: energyCheck.state };
   }
 
   const homeTeam = division.teams.find((t) => t.id === userFixture.homeTeamId)!;
   const awayTeam = division.teams.find((t) => t.id === userFixture.awayTeamId)!;
 
-  const matchResult = simulateMatch({
-    state: resolved,
-    sportId,
-    season: division.season,
-    round: division.currentRound,
-    homeTeam,
-    awayTeam,
-    now,
-    seed,
-  });
+  return {
+    ok: true,
+    state: energyCheck.state,
+    prepared: {
+      sportId,
+      fixtureId: userFixture.id,
+      season: division.season,
+      round: division.currentRound,
+      homeTeam,
+      awayTeam,
+    },
+  };
+}
+
+/**
+ * Commits a completed League MatchResult (whether from interactive 3D live coaching or quick sim).
+ */
+export function commitLeagueMatchResult(
+  state: FranchiseState,
+  sportId: SportId,
+  fixtureId: string,
+  matchResult: MatchResult,
+  now: number,
+  seed?: number
+): FranchiseState {
+  const division = state.sports[sportId];
+  if (!division) return state;
 
   const rng = createRng(seed ? seed + 7919 : undefined);
 
   const nextFixtures = division.fixtures.map((fix) => {
-    if (fix.id === userFixture.id) {
+    if (fix.id === fixtureId) {
       return {
         ...fix,
         played: true,
@@ -332,8 +407,7 @@ export function playNextMatch(
     return fix;
   });
 
-  // Post-match morale adjustment boosted by Medical & Performance Lab
-  const medLabLvl = resolved.facilities.medical_lab?.level ?? 1;
+  const medLabLvl = state.facilities.medical_lab?.level ?? 1;
   const userScore = matchResult.userIsHome ? matchResult.homeScore : matchResult.awayScore;
   const oppScore = matchResult.userIsHome ? matchResult.awayScore : matchResult.homeScore;
   const resultMoraleShift = userScore > oppScore ? 4 : userScore === oppScore ? 1 : -3;
@@ -360,33 +434,72 @@ export function playNextMatch(
     updatedDivision.pendingSeasonSummary = buildSeasonSummary(updatedDivision, now);
   }
 
-  const nextTreasury = Math.max(0, resolved.treasury + matchResult.financials.netProfit);
-  const nextPrestige = resolved.prestige + matchResult.financials.prestigeDelta;
+  const nextTreasury = Math.max(0, state.treasury + matchResult.financials.netProfit);
+  const nextPrestige = state.prestige + matchResult.financials.prestigeDelta;
   const nextSponsor = {
-    ...syncSponsorWithPrestige(resolved.sponsor, nextPrestige),
-    matchesSinceClaim: resolved.sponsor.matchesSinceClaim + 1,
+    ...syncSponsorWithPrestige(state.sponsor, nextPrestige),
+    matchesSinceClaim: state.sponsor.matchesSinceClaim + 1,
   };
 
-  return {
-    ok: true,
-    match: matchResult,
-    state: {
-      ...resolved,
-      treasury: nextTreasury,
-      prestige: nextPrestige,
-      sponsor: nextSponsor,
-      sports: {
-        ...resolved.sports,
-        [sportId]: updatedDivision,
-      },
-      academy: {
-        ...resolved.academy,
-        matchesSinceScout: resolved.academy.matchesSinceScout + 1,
-      },
-      totalMatchesPlayed: resolved.totalMatchesPlayed + 1,
-      updatedAt: now,
+  const committed: FranchiseState = {
+    ...state,
+    treasury: nextTreasury,
+    prestige: nextPrestige,
+    sponsor: nextSponsor,
+    sports: {
+      ...state.sports,
+      [sportId]: updatedDivision,
     },
+    academy: {
+      ...state.academy,
+      matchesSinceScout: state.academy.matchesSinceScout + 1,
+    },
+    totalMatchesPlayed: state.totalMatchesPlayed + 1,
+    updatedAt: now,
   };
+
+  return recordQuestProgress(committed, 'match', 1);
+}
+
+/**
+ * Pure single-call match play (used by unit tests & quick matchday sim).
+ * Bypasses energy check only when ignoreEnergy is passed (for deterministic 14-round unit tests).
+ */
+export function playNextMatch(
+  state: FranchiseState,
+  sportId: SportId,
+  now: number,
+  seed?: number,
+  ignoreEnergy = true
+): { ok: boolean; reason?: string; match?: MatchResult; state: FranchiseState } {
+  const prepState = ignoreEnergy ? { ...state, devFastMode: true } : state;
+  const prep = prepareNextLeagueMatch(prepState, sportId, now);
+  if (!prep.ok || !prep.prepared) {
+    return { ok: false, reason: prep.reason, state };
+  }
+
+  const matchResult = simulateMatch({
+    state: prep.state,
+    sportId,
+    mode: 'league',
+    season: prep.prepared.season,
+    round: prep.prepared.round,
+    homeTeam: prep.prepared.homeTeam,
+    awayTeam: prep.prepared.awayTeam,
+    now,
+    seed,
+  });
+
+  const nextState = commitLeagueMatchResult(
+    ignoreEnergy ? { ...prep.state, devFastMode: state.devFastMode } : prep.state,
+    sportId,
+    prep.prepared.fixtureId,
+    matchResult,
+    now,
+    seed
+  );
+
+  return { ok: true, match: matchResult, state: nextState };
 }
 
 export function playFullClubMatchday(
@@ -397,7 +510,7 @@ export function playFullClubMatchday(
   const results: MatchResult[] = [];
 
   for (const sportId of working.unlockedSports) {
-    const res = playNextMatch(working, sportId, now);
+    const res = playNextMatch(working, sportId, now, undefined, false);
     if (res.ok && res.match) {
       working = res.state;
       results.push(res.match);

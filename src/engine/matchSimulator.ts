@@ -113,29 +113,61 @@ function pickActorName(
 export interface SimulateMatchParams {
   state: FranchiseState;
   sportId: SportId;
+  mode?: 'league' | 'pvp';
   season: number;
   round: number;
   homeTeam: LeagueTeam;
   awayTeam: LeagueTeam;
   now: number;
   seed?: number;
+  overrideUserTactic?: TacticStyle;
+  overrideStarterIds?: string[];
+  liveBoost?: { attackDelta: number; defenseDelta: number };
 }
 
 export function simulateMatch(params: SimulateMatchParams): MatchResult {
-  const { state, sportId, season, round, homeTeam, awayTeam, now, seed } = params;
+  const {
+    state,
+    sportId,
+    mode = 'league',
+    season,
+    round,
+    homeTeam,
+    awayTeam,
+    now,
+    seed,
+    overrideUserTactic,
+    overrideStarterIds,
+    liveBoost,
+  } = params;
   const rng = createRng(seed);
   const config = getSportConfig(sportId);
   const division = state.sports[sportId]!;
   const userIsHome = homeTeam.isUser;
-  const starters = division.roster.filter((a) => division.starterIds.includes(a.id));
+  const activeStarterIds = overrideStarterIds ?? division.starterIds;
+  const activeTactic = overrideUserTactic ?? division.tactic;
+  const starters = division.roster.filter((a) => activeStarterIds.includes(a.id));
 
-  const homeStrength = homeTeam.isUser
-    ? computeUserStrength(division.roster, division.starterIds, division.tactic, awayTeam.tactic, true)
-    : computeAiStrength(homeTeam, division.tactic, true);
+  const applyBoost = (str: TeamStrength, isUser: boolean): TeamStrength => {
+    if (!isUser || !liveBoost) return str;
+    const attack = str.attack + liveBoost.attackDelta;
+    const defense = str.defense + liveBoost.defenseDelta;
+    return { ...str, attack, defense, overall: (attack + defense + str.control) / 3 };
+  };
 
-  const awayStrength = awayTeam.isUser
-    ? computeUserStrength(division.roster, division.starterIds, division.tactic, homeTeam.tactic, false)
-    : computeAiStrength(awayTeam, division.tactic, false);
+  const homeStrength = applyBoost(
+    homeTeam.isUser
+      ? computeUserStrength(division.roster, activeStarterIds, activeTactic, awayTeam.tactic, true)
+      : computeAiStrength(homeTeam, activeTactic, true),
+    homeTeam.isUser
+  );
+
+  const awayStrength = applyBoost(
+    awayTeam.isUser
+      ? computeUserStrength(division.roster, activeStarterIds, activeTactic, homeTeam.tactic, false)
+      : computeAiStrength(awayTeam, activeTactic, false),
+    awayTeam.isUser
+  );
 
   let resultCore: {
     homeScore: number;
@@ -210,12 +242,15 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
   return {
     id: createId('match', rng),
     sportId,
+    mode,
     season,
     round,
     homeTeamId: homeTeam.id,
     homeTeamName: homeTeam.name,
+    homeColor: homeTeam.primaryColor,
     awayTeamId: awayTeam.id,
     awayTeamName: awayTeam.name,
+    awayColor: awayTeam.primaryColor,
     userIsHome,
     homeScore: resultCore.homeScore,
     awayScore: resultCore.awayScore,

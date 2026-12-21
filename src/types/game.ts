@@ -18,7 +18,11 @@ export type FacilityId =
 
 export type TacticStyle = 'attacking' | 'balanced' | 'defensive';
 
+export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control';
+
 export type MatchFormat = 'timed_periods' | 'sets' | 'club_tie';
+
+export type StadiumThemeId = 'classic_night' | 'champions_gold' | 'cyber_arena';
 
 export interface AttributeWeights {
   attack: number;
@@ -42,16 +46,13 @@ export interface ScoreOption {
 }
 
 export interface ScoringModel {
-  // Timed periods (Football, Basketball, Handball, Water Polo, Ice Hockey)
   eventsPerPeriod?: number;
   baseScoreChance?: number;
   scoreOptions?: ScoreOption[];
-  // Set-based sports (Volleyball)
   setsToWin?: number;
   pointsPerSet?: number;
   decidingSetPoints?: number;
   winBy?: number;
-  // Club Tie format (Tennis Academy: multi-rubber singles & doubles tie)
   rubbersCount?: number;
   setsToWinRubber?: number;
   rubberLabels?: string[];
@@ -152,6 +153,7 @@ export interface LeagueTeam {
   name: string;
   shortCode: string;
   isUser: boolean;
+  isOnlineGhost?: boolean;
   rating: number;
   tactic: TacticStyle;
   primaryColor: string;
@@ -169,7 +171,7 @@ export interface MatchEvent {
   clock: string;
   period: number;
   team: 'home' | 'away' | 'neutral';
-  type: 'kickoff' | 'score' | 'defense' | 'highlight' | 'period_end' | 'full_time';
+  type: 'kickoff' | 'score' | 'defense' | 'highlight' | 'tactic' | 'period_end' | 'full_time';
   actorName?: string;
   points?: number;
   homeScore: number;
@@ -188,12 +190,15 @@ export interface MatchFinancials {
 export interface MatchResult {
   id: string;
   sportId: SportId;
+  mode?: 'league' | 'pvp';
   season: number;
   round: number;
   homeTeamId: string;
   homeTeamName: string;
+  homeColor?: string;
   awayTeamId: string;
   awayTeamName: string;
+  awayColor?: string;
   userIsHome: boolean;
   homeScore: number;
   awayScore: number;
@@ -287,11 +292,108 @@ export interface AcademyState {
   matchesSinceScout: number;
 }
 
+export interface EnergyState {
+  current: number;
+  max: number;
+  lastRegenAt: number;
+}
+
+export interface DailyQuest {
+  id: string;
+  title: string;
+  type: 'match' | 'train' | 'upgrade' | 'pvp';
+  target: number;
+  progress: number;
+  rewardCash: number;
+  rewardTokens: number;
+  claimed: boolean;
+}
+
+export interface DailyState {
+  dayKey: string;
+  streak: number;
+  loginClaimed: boolean;
+  adsWatchedToday: number;
+  maxAdsPerDay: number;
+  quests: DailyQuest[];
+}
+
+export interface VipState {
+  active: boolean;
+  expiresAt: number | null;
+  bannerAdsRemoved: boolean;
+  extraBuilderSlot: boolean;
+  theme: StadiumThemeId;
+}
+
+export interface PvpMatchLog {
+  id: string;
+  sportId: SportId;
+  opponentUid: string;
+  opponentName: string;
+  userScore: number;
+  oppScore: number;
+  eloDelta: number;
+  playedAt: number;
+}
+
+export interface PvpRecord {
+  elo: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  history: PvpMatchLog[];
+}
+
+/**
+ * Compact public club profile stored in Firestore clubs_public/{uid}
+ * for async Online PvP challenges, Global Leaderboard, and Ghost Leagues.
+ */
+export interface PublicClubSnapshot {
+  uid: string;
+  clubName: string;
+  shortCode: string;
+  city: string;
+  primaryColor: string;
+  secondaryColor: string;
+  prestige: number;
+  pvpElo: number;
+  unlockedSports: SportId[];
+  sportRatings: Partial<
+    Record<SportId, { rating: number; tactic: TacticStyle; starPlayer: string }>
+  >;
+  isBot?: boolean;
+  updatedAt: number;
+}
+
+export type RewardedAdType =
+  | 'energy_refill'
+  | 'facility_speedup'
+  | 'sponsor_double'
+  | 'free_tokens'
+  | 'free_scout';
+
+export type StoreSkuId =
+  | 'tokens_starter'
+  | 'tokens_director'
+  | 'tokens_president'
+  | 'vip_chairman_monthly'
+  | 'bundle_campus_starter'
+  | 'pack_energy_medical'
+  | 'theme_champions_gold'
+  | 'theme_cyber_arena';
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
   treasury: number;
+  tokens: number;
   prestige: number;
+  energy: EnergyState;
+  daily: DailyState;
+  vip: VipState;
+  pvp: PvpRecord;
+  devFastMode: boolean;
   activeSportId: SportId;
   unlockedSports: SportId[];
   facilities: Record<FacilityId, FacilityState>;

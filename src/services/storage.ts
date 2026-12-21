@@ -6,8 +6,19 @@ import {
   signInWithPopup,
   type User,
 } from 'firebase/auth';
-import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
-import type { FranchiseState } from '../types/game';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+} from 'firebase/firestore';
+import { buildPublicClubSnapshot, SEED_ONLINE_CLUBS } from '../engine/pvp';
+import type { FranchiseState, PublicClubSnapshot } from '../types/game';
 import { getFirebaseBundle, isFirebaseConfigured } from './firebase';
 
 export type StorageMode = 'local' | 'firebase';
@@ -25,16 +36,13 @@ export interface StorageAdapter {
   loadFranchise(uid: string): Promise<FranchiseState | null>;
   saveFranchise(uid: string, state: FranchiseState): Promise<void>;
   deleteFranchise(uid: string): Promise<void>;
+  fetchOnlineClubs(excludeUid: string): Promise<PublicClubSnapshot[]>;
   signInWithGoogle?: () => Promise<AuthUserInfo>;
 }
 
 const LOCAL_STORAGE_KEY = 'franchise_manager_save_v1';
 const LOCAL_DEMO_UID = 'local-demo-manager';
 
-/**
- * Strips undefined values cleanly before writing to Firestore,
- * ensuring compact single-document serialization under Spark limits.
- */
 function stripUndefined<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -80,6 +88,10 @@ export class LocalStorageAdapter implements StorageAdapter {
       // Ignore
     }
   }
+
+  async fetchOnlineClubs(_excludeUid: string): Promise<PublicClubSnapshot[]> {
+    return [...SEED_ONLINE_CLUBS];
+  }
 }
 
 function toUserInfo(user: User): AuthUserInfo {
@@ -93,8 +105,8 @@ function toUserInfo(user: User): AuthUserInfo {
 
 /**
  * Clash-of-Clans Low-Read Firestore Adapter (Firebase Spark $0):
- * Stores the entire franchise in ONE compact document: franchises/{uid}.
- * Opening the app = 1 read; saving state = 1 write.
+ * - Private franchise: ONE compact document franchises/{uid} (1 read launch, 1 write save).
+ * - Public PvP snapshot: clubs_public/{uid} for Online PvP Arena, Global Leaderboard & Ghost Leagues.
  */
 export class FirestoreStorageAdapter implements StorageAdapter {
   public readonly mode: StorageMode = 'firebase';
@@ -136,16 +148,61 @@ export class FirestoreStorageAdapter implements StorageAdapter {
     const clean = stripUndefined({
       ...state,
       treasury: Math.max(0, state.treasury),
+      tokens: Math.max(0, state.tokens ?? 0),
       prestige: Math.max(0, state.prestige),
     });
 
     await setDoc(doc(bundle.db, 'franchises', uid), clean);
+
+    // Best-effort sync of lightweight public club card for Online PvP & Leaderboard
+    try {
+      const pub = stripUndefined(buildPublicClubSnapshot(uid, clean));
+      await setDoc(doc(bundle.db, 'clubs_public', uid), pub);
+    } catch {
+      // Ignore if rules for clubs_public are not published yet
+    }
   }
 
   async deleteFranchise(uid: string): Promise<void> {
     const bundle = getFirebaseBundle();
     if (!bundle) return;
     await deleteDoc(doc(bundle.db, 'franchises', uid));
+    try {
+      await deleteDoc(doc(bundle.db, 'clubs_public', uid));
+    } catch {
+      // Ignore
+    }
+  }
+
+  async fetchOnlineClubs(excludeUid: string): Promise<PublicClubSnapshot[]> {
+    const bundle = getFirebaseBundle();
+    if (!bundle) return [...SEED_ONLINE_CLUBS];
+
+    try {
+      const q = query(
+        collection(bundle.db, 'clubs_public'),
+        orderBy('pvpElo', 'desc'),
+        limit(25)
+      );
+      const snap = await getDocs(q);
+      const liveClubs: PublicClubSnapshot[] = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as PublicClubSnapshot;
+        if (data && data.uid && data.uid !== excludeUid) {
+          liveClubs.push({ ...data, isBot: false });
+        }
+      });
+
+      // Blend real online clubs first, topped up with curated rivals so PvP is always lively
+      const merged = [...liveClubs];
+      for (const seed of SEED_ONLINE_CLUBS) {
+        if (merged.length >= 12) break;
+        merged.push(seed);
+      }
+      return merged;
+    } catch {
+      return [...SEED_ONLINE_CLUBS];
+    }
   }
 
   async signInWithGoogle(): Promise<AuthUserInfo> {
@@ -160,7 +217,6 @@ export class FirestoreStorageAdapter implements StorageAdapter {
         const linked = await linkWithPopup(currentUser, provider);
         return toUserInfo(linked.user);
       } catch {
-        // Account already exists on Google: fall back to direct sign-in
         const cred = await signInWithPopup(bundle.auth, provider);
         return toUserInfo(cred.user);
       }

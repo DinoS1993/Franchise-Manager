@@ -4,6 +4,7 @@ import type {
   Fixture,
   FranchiseState,
   LeagueTeam,
+  PublicClubSnapshot,
   SeasonSummary,
   SportDivisionState,
   SportId,
@@ -38,7 +39,8 @@ export function createLeagueTeams(
   club: ClubIdentity,
   divisionTier: number,
   userRating: number,
-  rng: Rng = createRng()
+  rng: Rng = createRng(),
+  onlineGhosts: PublicClubSnapshot[] = []
 ): LeagueTeam[] {
   const config = getSportConfig(sportId);
   const userTeam: LeagueTeam = {
@@ -51,11 +53,27 @@ export function createLeagueTeams(
     primaryColor: club.primaryColor,
   };
 
+  // Pull up to 4 real online player ghost rosters from clubs_public if available
+  const matchingGhosts: LeagueTeam[] = onlineGhosts
+    .filter((g) => !g.isBot && g.clubName !== club.name && g.sportRatings[sportId])
+    .slice(0, 4)
+    .map((g) => ({
+      id: `ghost_${sportId}_${g.uid}`,
+      name: g.clubName,
+      shortCode: g.shortCode,
+      isUser: false,
+      isOnlineGhost: true,
+      rating: g.sportRatings[sportId]!.rating,
+      tactic: g.sportRatings[sportId]!.tactic,
+      primaryColor: g.primaryColor,
+    }));
+
   // Season 1 Tier 1 rivals hover around 57–63 OVR for fair Top Eleven-style competitiveness
   const tierBase = 58 + (divisionTier - 1) * 4;
   const ratingSpread = [-3, -2, -1, 0, 1, 2, 4];
+  const neededAi = Math.max(0, 7 - matchingGhosts.length);
 
-  const aiTeams: LeagueTeam[] = config.aiTeamNames.slice(0, 7).map((name, idx) => ({
+  const aiTeams: LeagueTeam[] = config.aiTeamNames.slice(0, neededAi).map((name, idx) => ({
     id: `ai_${sportId}_${idx + 1}`,
     name,
     shortCode: makeShortCode(name),
@@ -65,7 +83,7 @@ export function createLeagueTeams(
     primaryColor: AI_TEAM_COLORS[idx % AI_TEAM_COLORS.length],
   }));
 
-  return [userTeam, ...aiTeams];
+  return [userTeam, ...matchingGhosts, ...aiTeams];
 }
 
 /**

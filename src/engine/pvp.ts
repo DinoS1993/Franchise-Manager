@@ -1,0 +1,250 @@
+import type {
+  FranchiseState,
+  LeagueTeam,
+  MatchResult,
+  PublicClubSnapshot,
+  PvpRecord,
+  SportId,
+} from '../types/game';
+import { getLineupAverageRating } from './athlete';
+import { syncSponsorWithPrestige } from './economy';
+import { recordQuestProgress } from './retention';
+
+export function createInitialPvpRecord(): PvpRecord {
+  return {
+    elo: 1000,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    history: [],
+  };
+}
+
+export function buildPublicClubSnapshot(uid: string, state: FranchiseState): PublicClubSnapshot {
+  const sportRatings: PublicClubSnapshot['sportRatings'] = {};
+  for (const sportId of state.unlockedSports) {
+    const div = state.sports[sportId];
+    if (!div) continue;
+    const star = [...div.roster].sort((a, b) => b.overall - a.overall)[0];
+    sportRatings[sportId] = {
+      rating: getLineupAverageRating(div.roster, div.starterIds),
+      tactic: div.tactic,
+      starPlayer: star ? `${star.name} (${star.overall})` : 'Squad Captain',
+    };
+  }
+
+  return {
+    uid,
+    clubName: state.club.name,
+    shortCode: state.club.shortCode,
+    city: state.club.city,
+    primaryColor: state.club.primaryColor,
+    secondaryColor: state.club.secondaryColor,
+    prestige: state.prestige,
+    pvpElo: state.pvp?.elo ?? 1000,
+    unlockedSports: [...state.unlockedSports],
+    sportRatings,
+    isBot: false,
+    updatedAt: state.updatedAt,
+  };
+}
+
+/**
+ * Curated global online rival profiles used to populate the PvP Arena & Leaderboard
+ * alongside real Firestore managers from clubs_public/{uid}.
+ */
+export const SEED_ONLINE_CLUBS: PublicClubSnapshot[] = [
+  {
+    uid: 'bot_blaugrana_99',
+    clubName: 'Catalonia MultiSport',
+    shortCode: 'CAT',
+    city: 'Barcelona',
+    primaryColor: '#2563EB',
+    secondaryColor: '#DC2626',
+    prestige: 420,
+    pvpElo: 1185,
+    unlockedSports: ['football', 'basketball', 'womens_football', 'handball', 'water_polo'],
+    sportRatings: {
+      football: { rating: 64, tactic: 'attacking', starPlayer: 'A. Vidal (71)' },
+      basketball: { rating: 65, tactic: 'balanced', starPlayer: 'N. Mirotic-V (72)' },
+      womens_football: { rating: 66, tactic: 'attacking', starPlayer: 'A. Bonmati-S (73)' },
+      handball: { rating: 64, tactic: 'attacking', starPlayer: 'D. Mem-R (70)' },
+      water_polo: { rating: 62, tactic: 'balanced', starPlayer: 'F. Perrone-C (68)' },
+    },
+    isBot: true,
+    updatedAt: 1700000000000,
+  },
+  {
+    uid: 'bot_belgrade_pro',
+    clubName: 'SD Crveni Grad',
+    shortCode: 'CRV',
+    city: 'Belgrade',
+    primaryColor: '#EF4444',
+    secondaryColor: '#F8FAFC',
+    prestige: 380,
+    pvpElo: 1140,
+    unlockedSports: ['football', 'basketball', 'volleyball', 'water_polo', 'tennis'],
+    sportRatings: {
+      football: { rating: 61, tactic: 'balanced', starPlayer: 'M. Ivanic-K (68)' },
+      basketball: { rating: 64, tactic: 'defensive', starPlayer: 'N. Kalinic-M (70)' },
+      volleyball: { rating: 63, tactic: 'attacking', starPlayer: 'U. Kovacevic-S (69)' },
+      water_polo: { rating: 65, tactic: 'defensive', starPlayer: 'D. Mandic-P (72)' },
+      tennis: { rating: 64, tactic: 'balanced', starPlayer: 'M. Kecman-V (71)' },
+    },
+    isBot: true,
+    updatedAt: 1700000000000,
+  },
+  {
+    uid: 'bot_olympia_athens',
+    clubName: 'Piraeus Athletic',
+    shortCode: 'PIR',
+    city: 'Athens',
+    primaryColor: '#DC2626',
+    secondaryColor: '#F59E0B',
+    prestige: 310,
+    pvpElo: 1090,
+    unlockedSports: ['football', 'basketball', 'volleyball', 'water_polo'],
+    sportRatings: {
+      football: { rating: 60, tactic: 'balanced', starPlayer: 'K. Fortounis-D (67)' },
+      basketball: { rating: 63, tactic: 'balanced', starPlayer: 'S. Vezenkov-K (71)' },
+      volleyball: { rating: 61, tactic: 'balanced', starPlayer: 'M. Djuric-N (66)' },
+      water_polo: { rating: 62, tactic: 'attacking', starPlayer: 'G. Genidounias (69)' },
+    },
+    isBot: true,
+    updatedAt: 1700000000000,
+  },
+  {
+    uid: 'bot_munich_all',
+    clubName: 'Isar Sports Club',
+    shortCode: 'ISA',
+    city: 'Munich',
+    primaryColor: '#B91C1C',
+    secondaryColor: '#0EA5E9',
+    prestige: 270,
+    pvpElo: 1065,
+    unlockedSports: ['football', 'basketball', 'womens_football', 'ice_hockey'],
+    sportRatings: {
+      football: { rating: 62, tactic: 'attacking', starPlayer: 'J. Brandt-M (68)' },
+      basketball: { rating: 60, tactic: 'balanced', starPlayer: 'A. Obst-H (66)' },
+      womens_football: { rating: 61, tactic: 'balanced', starPlayer: 'K. Buhl-S (67)' },
+      ice_hockey: { rating: 63, tactic: 'attacking', starPlayer: 'L. Reichel-B (69)' },
+    },
+    isBot: true,
+    updatedAt: 1700000000000,
+  },
+  {
+    uid: 'bot_adriatic_split',
+    clubName: 'Adriatic Club Union',
+    shortCode: 'ADR',
+    city: 'Split',
+    primaryColor: '#0284C7',
+    secondaryColor: '#F8FAFC',
+    prestige: 195,
+    pvpElo: 1020,
+    unlockedSports: ['football', 'basketball', 'handball', 'water_polo'],
+    sportRatings: {
+      football: { rating: 58, tactic: 'defensive', starPlayer: 'L. Livaja-D (65)' },
+      basketball: { rating: 59, tactic: 'attacking', starPlayer: 'M. Hezonja-R (66)' },
+      handball: { rating: 61, tactic: 'balanced', starPlayer: 'L. Cindric-K (67)' },
+      water_polo: { rating: 60, tactic: 'balanced', starPlayer: 'L. Fatovic-M (66)' },
+    },
+    isBot: true,
+    updatedAt: 1700000000000,
+  },
+  {
+    uid: 'bot_nordic_ice',
+    clubName: 'Stockholm Arena FC',
+    shortCode: 'STK',
+    city: 'Stockholm',
+    primaryColor: '#10B981',
+    secondaryColor: '#FACC15',
+    prestige: 155,
+    pvpElo: 985,
+    unlockedSports: ['football', 'basketball', 'ice_hockey', 'tennis'],
+    sportRatings: {
+      football: { rating: 57, tactic: 'balanced', starPlayer: 'E. Forsberg-L (64)' },
+      basketball: { rating: 57, tactic: 'balanced', starPlayer: 'P. Larsson-S (63)' },
+      ice_hockey: { rating: 62, tactic: 'defensive', starPlayer: 'W. Nylander-K (68)' },
+      tennis: { rating: 60, tactic: 'attacking', starPlayer: 'M. Ymer-A (66)' },
+    },
+    isBot: true,
+    updatedAt: 1700000000000,
+  },
+];
+
+export function snapshotToLeagueTeam(
+  snapshot: PublicClubSnapshot,
+  sportId: SportId
+): LeagueTeam {
+  const sportMeta = snapshot.sportRatings[sportId];
+  return {
+    id: `pvp_${snapshot.uid}`,
+    name: snapshot.clubName,
+    shortCode: snapshot.shortCode,
+    isUser: false,
+    isOnlineGhost: !snapshot.isBot,
+    rating: sportMeta?.rating ?? 59,
+    tactic: sportMeta?.tactic ?? 'balanced',
+    primaryColor: snapshot.primaryColor,
+  };
+}
+
+export function calculateEloDelta(
+  myElo: number,
+  oppElo: number,
+  outcome: 'win' | 'draw' | 'loss'
+): number {
+  const expected = 1 / (1 + Math.pow(10, (oppElo - myElo) / 400));
+  const actual = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
+  return Math.round(28 * (actual - expected));
+}
+
+export function applyPvpMatchResult(
+  state: FranchiseState,
+  opponent: PublicClubSnapshot,
+  matchResult: MatchResult,
+  now: number
+): FranchiseState {
+  const userScore = matchResult.userIsHome ? matchResult.homeScore : matchResult.awayScore;
+  const oppScore = matchResult.userIsHome ? matchResult.awayScore : matchResult.homeScore;
+  const outcome: 'win' | 'draw' | 'loss' =
+    userScore > oppScore ? 'win' : userScore === oppScore ? 'draw' : 'loss';
+
+  const eloDelta = calculateEloDelta(state.pvp.elo, opponent.pvpElo, outcome);
+  const nextElo = Math.max(400, state.pvp.elo + eloDelta);
+
+  const bonusCash = outcome === 'win' ? 140_000 : outcome === 'draw' ? 75_000 : 35_000;
+  const bonusPrestige = outcome === 'win' ? 22 : outcome === 'draw' ? 10 : 4;
+  const bonusTokens = outcome === 'win' ? 4 : 1;
+
+  const logEntry = {
+    id: matchResult.id,
+    sportId: matchResult.sportId,
+    opponentUid: opponent.uid,
+    opponentName: opponent.clubName,
+    userScore,
+    oppScore,
+    eloDelta,
+    playedAt: now,
+  };
+
+  const nextPrestige = state.prestige + bonusPrestige;
+  const updated: FranchiseState = {
+    ...state,
+    treasury: Math.max(0, state.treasury + bonusCash),
+    tokens: state.tokens + bonusTokens,
+    prestige: nextPrestige,
+    sponsor: syncSponsorWithPrestige(state.sponsor, nextPrestige),
+    pvp: {
+      elo: nextElo,
+      wins: state.pvp.wins + (outcome === 'win' ? 1 : 0),
+      draws: state.pvp.draws + (outcome === 'draw' ? 1 : 0),
+      losses: state.pvp.losses + (outcome === 'loss' ? 1 : 0),
+      history: [logEntry, ...state.pvp.history].slice(0, 15),
+    },
+    totalMatchesPlayed: state.totalMatchesPlayed + 1,
+    updatedAt: now,
+  };
+
+  return recordQuestProgress(recordQuestProgress(updated, 'pvp', 1), 'match', 1);
+}

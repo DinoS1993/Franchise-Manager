@@ -1,0 +1,225 @@
+import React, { useMemo, useState } from 'react';
+import { Award, Globe2, RefreshCw, Shield, Swords, Trophy, UserCheck } from 'lucide-react';
+import { getSportConfig } from '../data/sports';
+import { useGame } from '../context/GameContext';
+import { buildPublicClubSnapshot } from '../engine/pvp';
+import type { SportId } from '../types/game';
+import { ClubShield } from '../components/shared/ClubShield';
+import { SportPills } from '../components/shared/SportPills';
+
+export const PvpView: React.FC = () => {
+  const {
+    franchise,
+    user,
+    onlineClubs,
+    loadingOnlineClubs,
+    refreshOnlineClubs,
+    challengeOnlineClub,
+  } = useGame();
+
+  const [sportId, setSportId] = useState<SportId>(franchise?.activeSportId ?? 'football');
+
+  const leaderboard = useMemo(() => {
+    if (!franchise) return [];
+    const myCard = buildPublicClubSnapshot(user?.uid ?? 'me', franchise);
+    return [myCard, ...onlineClubs].sort((a, b) => b.pvpElo - a.pvpElo);
+  }, [franchise, user?.uid, onlineClubs]);
+
+  if (!franchise) return null;
+
+  const activeConfig = getSportConfig(sportId);
+  const opponentsForSport = onlineClubs.filter((c) => Boolean(c.sportRatings[sportId]));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
+            Async Online Multiplayer · Firebase Spark clubs_public
+          </p>
+          <h2 className="font-display text-2xl font-extrabold uppercase text-white">
+            Global PvP Arena & Leaderboard
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs">
+            <Trophy className="h-3.5 w-3.5 text-amber-400" />
+            <span className="font-mono-num font-bold text-white">{franchise.pvp.elo} ELO</span>
+            <span className="text-slate-500">|</span>
+            <span className="font-mono-num text-emerald-300">{franchise.pvp.wins}W</span>
+            <span className="font-mono-num text-slate-400">{franchise.pvp.draws}D</span>
+            <span className="font-mono-num text-rose-300">{franchise.pvp.losses}L</span>
+          </div>
+
+          <button
+            type="button"
+            disabled={loadingOnlineClubs}
+            onClick={() => void refreshOnlineClubs()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingOnlineClubs ? 'animate-spin' : ''}`} />
+            <span>Sync Clubs</span>
+          </button>
+        </div>
+      </div>
+
+      <SportPills
+        unlockedSports={franchise.unlockedSports}
+        activeSportId={sportId}
+        onSelect={setSportId}
+      />
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
+        {/* LEFT: Challengeable Online Clubs */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              {activeConfig.shortName} Online Opponents ({opponentsForSport.length})
+            </h3>
+            <span className="text-[11px] text-slate-400">1 Match Energy · Live 3D Broadcast</span>
+          </div>
+
+          {opponentsForSport.map((opp) => {
+            const meta = opp.sportRatings[sportId]!;
+            return (
+              <div
+                key={opp.uid}
+                className="surface-card flex items-center justify-between gap-3 rounded-2xl p-3.5"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <ClubShield
+                    shortCode={opp.shortCode}
+                    primaryColor={opp.primaryColor}
+                    secondaryColor={opp.secondaryColor}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h4 className="truncate text-sm font-bold text-white">{opp.clubName}</h4>
+                      {!opp.isBot ? (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                          <UserCheck className="h-2.5 w-2.5" />
+                          Live Player
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-400">
+                          Global Rival
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {opp.city} · <strong className="font-mono-num text-amber-300">{opp.pvpElo} ELO</strong> ·{' '}
+                      <strong className="font-mono-num text-sky-300">{meta.rating} OVR</strong> ·{' '}
+                      <span className="capitalize">{meta.tactic}</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Star: {meta.starPlayer}</p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => challengeOnlineClub(opp, sportId)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-sky-400"
+                >
+                  <Swords className="h-3.5 w-3.5" />
+                  <span>3D Match</span>
+                </button>
+              </div>
+            );
+          })}
+        </section>
+
+        {/* RIGHT: Global Leaderboard + Recent PvP History */}
+        <div className="space-y-4">
+          <section className="surface-card overflow-hidden rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+              <div className="flex items-center gap-1.5">
+                <Globe2 className="h-4 w-4 text-sky-400" />
+                <h3 className="font-display text-lg font-bold uppercase text-white">
+                  Global Club Ladder
+                </h3>
+              </div>
+              <span className="text-[10px] text-slate-400">Ranked by PvP ELO</span>
+            </div>
+
+            <div className="divide-y divide-slate-800/70">
+              {leaderboard.slice(0, 8).map((club, idx) => {
+                const isMe = club.uid === (user?.uid ?? 'me');
+                return (
+                  <div
+                    key={club.uid}
+                    className={`flex items-center justify-between gap-2 px-4 py-2.5 text-xs ${
+                      isMe ? 'bg-sky-500/15 font-bold text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded font-mono-num text-[11px] font-bold ${
+                          idx === 0
+                            ? 'bg-amber-400/25 text-amber-300'
+                            : idx <= 2
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : 'text-slate-400'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span className="truncate">{club.clubName}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3 font-mono-num">
+                      <span className="inline-flex items-center gap-0.5 text-[11px] text-cyan-300">
+                        <Award className="h-3 w-3" />
+                        {club.prestige}
+                      </span>
+                      <span className="font-bold text-amber-300">{club.pvpElo}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="surface-card rounded-2xl p-4">
+            <div className="mb-2 flex items-center gap-1.5">
+              <Shield className="h-4 w-4 text-emerald-400" />
+              <h3 className="font-display text-lg font-bold uppercase text-white">
+                Recent PvP Results
+              </h3>
+            </div>
+            {franchise.pvp.history.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Challenge any online club to earn ELO trophies, bonus Euro payouts, and Club Tokens.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {franchise.pvp.history.slice(0, 5).map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                  >
+                    <span className="truncate text-slate-200">
+                      vs <strong>{h.opponentName}</strong> ({getSportConfig(h.sportId).shortName})
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2 font-mono-num">
+                      <span className="font-bold text-white">
+                        {h.userScore}–{h.oppScore}
+                      </span>
+                      <span
+                        className={`text-[11px] font-bold ${
+                          h.eloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {h.eloDelta >= 0 ? `+${h.eloDelta}` : h.eloDelta}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};

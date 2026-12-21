@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, RefreshCw, ShoppingBag, UserCheck } from 'lucide-react';
+import { Clock, RefreshCw, ShoppingBag, Tv, UserCheck } from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { computeStarRating } from '../engine/athlete';
@@ -9,7 +9,7 @@ import { SportPills } from '../components/shared/SportPills';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
 export const MarketView: React.FC = () => {
-  const { franchise, now, buyTarget, forceRefreshMarket } = useGame();
+  const { franchise, now, buyTarget, forceRefreshMarket, triggerRewardedAd } = useGame();
   const [filterSport, setFilterSport] = useState<SportId | 'all'>('all');
 
   if (!franchise) return null;
@@ -31,11 +31,21 @@ export const MarketView: React.FC = () => {
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs text-slate-300">
             <Clock className="h-3.5 w-3.5 text-sky-400" />
             <span className="font-mono-num">{formatCountdown(refreshRemaining)}</span>
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              triggerRewardedAd('free_scout', 'Free Scout Refresh', 'Instant Fresh Targets')
+            }
+            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+          >
+            <Tv className="h-3.5 w-3.5" />
+            <span>Free (Ad)</span>
+          </button>
           <button
             id="refresh-market-btn"
             type="button"
@@ -67,7 +77,7 @@ export const MarketView: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {targets.map((target) => {
             const ath = target.athlete;
             const cfg = getSportConfig(ath.sportId);

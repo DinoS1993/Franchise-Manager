@@ -7,13 +7,18 @@ import {
 } from '../engine/economy';
 import {
   FACILITY_SPECS,
+  getFacilityRemainingMs,
+  getInstantFinishTokenCost,
   resolveCompletedUpgrades,
+  speedUpFacilityUpgrade,
   startFacilityUpgrade,
 } from '../engine/facilities';
 import {
+  commitLeagueMatchResult,
   createNewFranchise,
+  migrateFranchiseState,
   playFullClubMatchday,
-  playNextMatch,
+  prepareNextLeagueMatch,
   setDivisionTactic,
   swapLineupPlayers,
   trainDivisionAthlete,
@@ -21,6 +26,21 @@ import {
   type CreateClubInput,
 } from '../engine/franchise';
 import { startNextSeason } from '../engine/league';
+import { simulateMatch } from '../engine/matchSimulator';
+import {
+  applyPvpMatchResult,
+  SEED_ONLINE_CLUBS,
+  snapshotToLeagueTeam,
+} from '../engine/pvp';
+import {
+  applyRewardedAdGrant,
+  applyStorePurchase,
+  claimDailyLoginReward,
+  claimDailyQuest,
+  consumeMatchEnergy,
+  syncDailyState,
+  syncEnergy,
+} from '../engine/retention';
 import {
   buyTransferTarget,
   forceRefreshTransferMarket,
@@ -33,13 +53,41 @@ import {
   type StorageAdapter,
   type StorageMode,
 } from '../services/storage';
-import type { FacilityId, FranchiseState, MatchResult, SportId, TacticStyle } from '../types/game';
+import type {
+  FacilityId,
+  FranchiseState,
+  LeagueTeam,
+  MatchResult,
+  PublicClubSnapshot,
+  RewardedAdType,
+  SportId,
+  StoreSkuId,
+  TacticStyle,
+} from '../types/game';
 import { formatCurrency } from '../utils/format';
 
 export interface ToastMessage {
   id: string;
   text: string;
   tone: 'success' | 'info' | 'error';
+}
+
+export interface ActiveMatchSession {
+  mode: 'league' | 'pvp' | 'replay';
+  sportId: SportId;
+  fixtureId?: string;
+  pvpOpponent?: PublicClubSnapshot;
+  homeTeam: LeagueTeam;
+  awayTeam: LeagueTeam;
+  match: MatchResult;
+  committed: boolean;
+}
+
+export interface PendingRewardedAd {
+  rewardType: RewardedAdType;
+  targetFacilityId?: FacilityId;
+  title: string;
+  rewardLabel: string;
 }
 
 export interface GameContextValue {
@@ -50,15 +98,29 @@ export interface GameContextValue {
   franchise: FranchiseState | null;
   now: number;
   toasts: ToastMessage[];
-  activeMatch: MatchResult | null;
+  activeMatchSession: ActiveMatchSession | null;
+  onlineClubs: PublicClubSnapshot[];
+  loadingOnlineClubs: boolean;
+  pendingAd: PendingRewardedAd | null;
   dismissToast: (id: string) => void;
   openMatchReplay: (match: MatchResult) => void;
   closeActiveMatch: () => void;
+  recalculateLiveMatch: (opts: {
+    tactic: TacticStyle;
+    starterIds: string[];
+    attackDelta: number;
+    defenseDelta: number;
+  }) => MatchResult | null;
+  finalizeLiveMatch: (finalMatch: MatchResult) => void;
   createClub: (input: CreateClubInput) => void;
   resetClub: () => Promise<void>;
   setActiveSport: (sportId: SportId) => void;
+  toggleDevFastMode: () => void;
   startUpgrade: (facilityId: FacilityId) => void;
+  instantFinishUpgrade: (facilityId: FacilityId) => void;
   claimSponsor: () => void;
+  claimDailyLogin: () => void;
+  claimQuest: (questId: string) => void;
   scoutAcademy: () => void;
   promoteProspect: (prospectId: string) => void;
   buyTarget: (targetId: string) => void;
@@ -70,7 +132,18 @@ export interface GameContextValue {
   unlockSport: (sportId: SportId) => void;
   playMatch: (sportId: SportId) => void;
   playMatchday: () => void;
+  challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
+  refreshOnlineClubs: () => Promise<void>;
   advanceSeason: (sportId: SportId) => void;
+  triggerRewardedAd: (
+    rewardType: RewardedAdType,
+    title: string,
+    rewardLabel: string,
+    targetFacilityId?: FacilityId
+  ) => void;
+  completeRewardedAd: () => void;
+  cancelRewardedAd: () => void;
+  purchaseStoreSku: (sku: StoreSkuId) => void;
   signInGoogle: () => Promise<void>;
 }
 
@@ -84,11 +157,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [franchise, setFranchise] = useState<FranchiseState | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [activeMatch, setActiveMatch] = useState<MatchResult | null>(null);
+  const [activeMatchSession, setActiveMatchSession] = useState<ActiveMatchSession | null>(null);
+  const [onlineClubs, setOnlineClubs] = useState<PublicClubSnapshot[]>(SEED_ONLINE_CLUBS);
+  const [loadingOnlineClubs, setLoadingOnlineClubs] = useState(false);
+  const [pendingAd, setPendingAd] = useState<PendingRewardedAd | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
   const franchiseRef = useRef<FranchiseState | null>(null);
   franchiseRef.current = franchise;
+  const sessionRef = useRef<ActiveMatchSession | null>(null);
+  sessionRef.current = activeMatchSession;
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -131,6 +209,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistState]
   );
 
+  const refreshOnlineClubs = useCallback(async () => {
+    const uid = user?.uid ?? 'local-demo-manager';
+    setLoadingOnlineClubs(true);
+    try {
+      const clubs = await adapterRef.current.fetchOnlineClubs(uid);
+      setOnlineClubs(clubs);
+    } finally {
+      setLoadingOnlineClubs(false);
+    }
+  }, [user?.uid]);
+
   // Initial 1-read bootstrap
   useEffect(() => {
     let active = true;
@@ -143,10 +232,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!active) return;
         if (saved) {
           const ts = Date.now();
-          const { state: upgraded } = resolveCompletedUpgrades(saved, ts);
+          const migrated = migrateFranchiseState(saved, ts);
+          const { state: upgraded } = resolveCompletedUpgrades(migrated, ts);
           const refreshed = refreshTransferMarketIfDue(upgraded, ts);
           setFranchise(refreshed);
         }
+        const clubs = await adapterRef.current.fetchOnlineClubs(authUser.uid);
+        if (active) setOnlineClubs(clubs);
       } catch {
         pushToast('Started in local offline mode.', 'info');
       } finally {
@@ -170,7 +262,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [franchise?.club.primaryColor, franchise?.club.secondaryColor, franchise]);
 
-  // 1-second live timer loop for facility countdowns & market refresh
+  // 1-second live timer loop for facility countdowns, energy regen & market refresh
   useEffect(() => {
     const id = window.setInterval(() => {
       const ts = Date.now();
@@ -178,15 +270,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
 
-      const { state: afterUpgrades, completed } = resolveCompletedUpgrades(current, ts);
+      const afterEnergy = syncDailyState(syncEnergy(current, ts), ts);
+      const { state: afterUpgrades, completed } = resolveCompletedUpgrades(afterEnergy, ts);
       const afterMarket = refreshTransferMarketIfDue(afterUpgrades, ts);
 
       if (completed.length > 0) {
         const names = completed.map((fid) => FACILITY_SPECS[fid].shortName).join(', ');
-        pushToast(`Construction complete: ${names} upgraded! (+${completed.length * 15} Prestige)`, 'success');
+        pushToast(
+          `Construction complete: ${names} upgraded! (+${completed.length * 15} Prestige)`,
+          'success'
+        );
         commitFranchise(afterMarket);
       } else if (afterMarket !== current) {
-        commitFranchise(afterMarket);
+        setFranchise(afterMarket);
       }
     }, 1000);
 
@@ -207,7 +303,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (user?.uid) {
       await adapterRef.current.deleteFranchise(user.uid);
     }
-    setActiveMatch(null);
+    setActiveMatchSession(null);
     setFranchise(null);
     pushToast('Club reset. Ready to found a new franchise.', 'info');
   }, [user?.uid, pushToast]);
@@ -222,6 +318,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise]
   );
 
+  const toggleDevFastMode = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const nextVal = !current.devFastMode;
+    commitFranchise({ ...current, devFastMode: nextVal, updatedAt: Date.now() });
+    pushToast(
+      nextVal
+        ? 'Dev Fast Mode ON: 15s builds & unlimited Match Energy.'
+        : 'Retention Pacing restored: real-time build timers & Energy active.',
+      'info'
+    );
+  }, [commitFranchise, pushToast]);
+
   const startUpgrade = useCallback(
     (facilityId: FacilityId) => {
       const current = franchiseRef.current;
@@ -232,7 +341,28 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       commitFranchise(res.state);
-      pushToast(`Upgrading ${FACILITY_SPECS[facilityId].shortName}…`, 'success');
+      pushToast(`Construction started: ${FACILITY_SPECS[facilityId].shortName}`, 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const instantFinishUpgrade = useCallback(
+    (facilityId: FacilityId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const ts = Date.now();
+      const rem = getFacilityRemainingMs(current.facilities[facilityId], ts);
+      const tokenCost = getInstantFinishTokenCost(rem);
+      const res = speedUpFacilityUpgrade(current, facilityId, rem + 5000, tokenCost, ts);
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not finish construction.', 'error');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `${FACILITY_SPECS[facilityId].shortName} finished instantly! (-${tokenCost} Tokens)`,
+        'success'
+      );
     },
     [commitFranchise, pushToast]
   );
@@ -248,6 +378,39 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     commitFranchise(res.state);
     pushToast(`Sponsor payout collected: +${formatCurrency(res.amount ?? 0, true)}`, 'success');
   }, [commitFranchise, pushToast]);
+
+  const claimDailyLogin = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const res = claimDailyLoginReward(current, Date.now());
+    if (!res.ok) {
+      pushToast(res.reason ?? 'Already claimed today.', 'info');
+      return;
+    }
+    commitFranchise(res.state);
+    pushToast(
+      `Day ${res.state.daily.streak} Bonus: +${formatCurrency(res.cash ?? 0, true)} & +${res.tokens} Tokens!`,
+      'success'
+    );
+  }, [commitFranchise, pushToast]);
+
+  const claimQuest = useCallback(
+    (questId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = claimDailyQuest(current, questId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Quest not ready.', 'error');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `Quest claimed: +${formatCurrency(res.quest?.rewardCash ?? 0, true)} & +${res.quest?.rewardTokens ?? 0} Tokens!`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
 
   const scoutAcademy = useCallback(() => {
     const current = franchiseRef.current;
@@ -364,7 +527,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (sportId: SportId) => {
       const current = franchiseRef.current;
       if (!current) return;
-      const res = unlockSportDivision(current, sportId, Date.now());
+      const res = unlockSportDivision(current, sportId, Date.now(), undefined, onlineClubs);
       if (!res.ok) {
         pushToast(res.reason ?? 'Requirements not met.', 'error');
         return;
@@ -372,39 +535,195 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       commitFranchise(res.state);
       pushToast(`${getSportConfig(sportId).name} founded! (+25 Prestige)`, 'success');
     },
-    [commitFranchise, pushToast]
+    [commitFranchise, pushToast, onlineClubs]
   );
 
+  // Launch interactive 3D live match (consumes Energy on kickoff; commits score on Full Time!)
   const playMatch = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
       if (!current) return;
-      const res = playNextMatch(current, sportId, Date.now());
-      if (!res.ok || !res.match) {
-        pushToast(res.reason ?? 'No fixture available.', 'error');
+      const ts = Date.now();
+      const prep = prepareNextLeagueMatch(current, sportId, ts);
+      if (!prep.ok || !prep.prepared) {
+        pushToast(prep.reason ?? 'Cannot start fixture.', 'error');
         return;
       }
-      commitFranchise(res.state);
-      setActiveMatch(res.match);
+      commitFranchise(prep.state);
+      const match = simulateMatch({
+        state: prep.state,
+        sportId,
+        mode: 'league',
+        season: prep.prepared.season,
+        round: prep.prepared.round,
+        homeTeam: prep.prepared.homeTeam,
+        awayTeam: prep.prepared.awayTeam,
+        now: ts,
+      });
+
+      setActiveMatchSession({
+        mode: 'league',
+        sportId,
+        fixtureId: prep.prepared.fixtureId,
+        homeTeam: prep.prepared.homeTeam,
+        awayTeam: prep.prepared.awayTeam,
+        match,
+        committed: false,
+      });
     },
     [commitFranchise, pushToast]
   );
+
+  const challengeOnlineClub = useCallback(
+    (opponent: PublicClubSnapshot, sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const division = current.sports[sportId];
+      if (!division) {
+        pushToast(`Unlock ${getSportConfig(sportId).shortName} first to challenge in this sport.`, 'error');
+        return;
+      }
+      const ts = Date.now();
+      const energyRes = consumeMatchEnergy(current, 1, ts);
+      if (!energyRes.ok) {
+        pushToast(energyRes.reason ?? 'Not enough Match Energy.', 'error');
+        return;
+      }
+      commitFranchise(energyRes.state);
+
+      const userTeam = division.teams.find((t) => t.isUser)!;
+      const oppTeam = snapshotToLeagueTeam(opponent, sportId);
+      const match = simulateMatch({
+        state: energyRes.state,
+        sportId,
+        mode: 'pvp',
+        season: division.season,
+        round: 0,
+        homeTeam: userTeam,
+        awayTeam: oppTeam,
+        now: ts,
+      });
+
+      setActiveMatchSession({
+        mode: 'pvp',
+        sportId,
+        pvpOpponent: opponent,
+        homeTeam: userTeam,
+        awayTeam: oppTeam,
+        match,
+        committed: false,
+      });
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const recalculateLiveMatch = useCallback(
+    (opts: {
+      tactic: TacticStyle;
+      starterIds: string[];
+      attackDelta: number;
+      defenseDelta: number;
+    }): MatchResult | null => {
+      const current = franchiseRef.current;
+      const sess = sessionRef.current;
+      if (!current || !sess || sess.committed || sess.mode === 'replay') return null;
+
+      return simulateMatch({
+        state: current,
+        sportId: sess.sportId,
+        mode: sess.mode,
+        season: sess.match.season,
+        round: sess.match.round,
+        homeTeam: sess.homeTeam,
+        awayTeam: sess.awayTeam,
+        now: Date.now(),
+        overrideUserTactic: opts.tactic,
+        overrideStarterIds: opts.starterIds,
+        liveBoost: { attackDelta: opts.attackDelta, defenseDelta: opts.defenseDelta },
+      });
+    },
+    []
+  );
+
+  const finalizeLiveMatch = useCallback(
+    (finalMatch: MatchResult) => {
+      const current = franchiseRef.current;
+      const sess = sessionRef.current;
+      if (!current || !sess || sess.committed || sess.mode === 'replay') return;
+
+      const ts = Date.now();
+      if (sess.mode === 'league' && sess.fixtureId) {
+        const next = commitLeagueMatchResult(
+          current,
+          sess.sportId,
+          sess.fixtureId,
+          finalMatch,
+          ts
+        );
+        commitFranchise(next);
+      } else if (sess.mode === 'pvp' && sess.pvpOpponent) {
+        const next = applyPvpMatchResult(current, sess.pvpOpponent, finalMatch, ts);
+        commitFranchise(next);
+      }
+
+      setActiveMatchSession((prev) =>
+        prev ? { ...prev, match: finalMatch, committed: true } : null
+      );
+    },
+    [commitFranchise]
+  );
+
+  const openMatchReplay = useCallback((match: MatchResult) => {
+    setActiveMatchSession({
+      mode: 'replay',
+      sportId: match.sportId,
+      homeTeam: {
+        id: match.homeTeamId,
+        name: match.homeTeamName,
+        shortCode: match.homeTeamName.slice(0, 3).toUpperCase(),
+        isUser: match.userIsHome,
+        rating: 60,
+        tactic: 'balanced',
+        primaryColor: match.homeColor ?? '#0EA5E9',
+      },
+      awayTeam: {
+        id: match.awayTeamId,
+        name: match.awayTeamName,
+        shortCode: match.awayTeamName.slice(0, 3).toUpperCase(),
+        isUser: !match.userIsHome,
+        rating: 60,
+        tactic: 'balanced',
+        primaryColor: match.awayColor ?? '#EF4444',
+      },
+      match,
+      committed: true,
+    });
+  }, []);
+
+  const closeActiveMatch = useCallback(() => {
+    const sess = sessionRef.current;
+    if (sess && !sess.committed && sess.mode !== 'replay') {
+      // Ensure unfinished live match still commits cleanly if manager leaves early
+      finalizeLiveMatch(sess.match);
+    }
+    setActiveMatchSession(null);
+  }, [finalizeLiveMatch]);
 
   const playMatchday = useCallback(() => {
     const current = franchiseRef.current;
     if (!current) return;
     const { results, state } = playFullClubMatchday(current, Date.now());
     if (results.length === 0) {
-      pushToast('Complete or roll over finished seasons first.', 'info');
+      pushToast('Need Match Energy or start next season first.', 'error');
       return;
     }
     commitFranchise(state);
     const preferred = results.find((r) => r.sportId === state.activeSportId) ?? results[0];
-    setActiveMatch(preferred);
+    openMatchReplay(preferred);
     if (results.length > 1) {
-      pushToast(`Played ${results.length} club fixtures across your active divisions!`, 'success');
+      pushToast(`Played ${results.length} fixtures across your active divisions!`, 'success');
     }
-  }, [commitFranchise, pushToast]);
+  }, [commitFranchise, pushToast, openMatchReplay]);
 
   const advanceSeason = useCallback(
     (sportId: SportId) => {
@@ -422,6 +741,61 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const triggerRewardedAd = useCallback(
+    (
+      rewardType: RewardedAdType,
+      title: string,
+      rewardLabel: string,
+      targetFacilityId?: FacilityId
+    ) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      if (current.daily.adsWatchedToday >= current.daily.maxAdsPerDay) {
+        pushToast('Daily rewarded ad limit reached. Resets tomorrow!', 'info');
+        return;
+      }
+      setPendingAd({ rewardType, title, rewardLabel, targetFacilityId });
+    },
+    [pushToast]
+  );
+
+  const completeRewardedAd = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current || !pendingAd) return;
+    const res = applyRewardedAdGrant(
+      current,
+      pendingAd.rewardType,
+      Date.now(),
+      pendingAd.targetFacilityId
+    );
+    setPendingAd(null);
+    if (!res.ok) {
+      pushToast(res.reason ?? 'Reward could not be claimed.', 'error');
+      return;
+    }
+    commitFranchise(res.state);
+    pushToast(res.summary ?? 'Reward credited!', 'success');
+  }, [commitFranchise, pendingAd, pushToast]);
+
+  const cancelRewardedAd = useCallback(() => {
+    setPendingAd(null);
+  }, []);
+
+  const purchaseStoreSku = useCallback(
+    (sku: StoreSkuId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = applyStorePurchase(current, sku, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Purchase unavailable.', 'error');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(res.summary ?? 'Purchase complete!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
   const signInGoogle = useCallback(async () => {
     if (!adapterRef.current.signInWithGoogle) {
       pushToast('Add Firebase .env keys to enable Google Cloud Sync.', 'info');
@@ -432,7 +806,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(signedIn);
       const cloudSave = await adapterRef.current.loadFranchise(signedIn.uid);
       if (cloudSave) {
-        setFranchise(cloudSave);
+        setFranchise(migrateFranchiseState(cloudSave, Date.now()));
       } else if (franchiseRef.current) {
         await adapterRef.current.saveFranchise(signedIn.uid, franchiseRef.current);
       }
@@ -451,15 +825,24 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       franchise,
       now,
       toasts,
-      activeMatch,
+      activeMatchSession,
+      onlineClubs,
+      loadingOnlineClubs,
+      pendingAd,
       dismissToast,
-      openMatchReplay: setActiveMatch,
-      closeActiveMatch: () => setActiveMatch(null),
+      openMatchReplay,
+      closeActiveMatch,
+      recalculateLiveMatch,
+      finalizeLiveMatch,
       createClub,
       resetClub,
       setActiveSport,
+      toggleDevFastMode,
       startUpgrade,
+      instantFinishUpgrade,
       claimSponsor,
+      claimDailyLogin,
+      claimQuest,
       scoutAcademy,
       promoteProspect,
       buyTarget,
@@ -471,7 +854,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unlockSport,
       playMatch,
       playMatchday,
+      challengeOnlineClub,
+      refreshOnlineClubs,
       advanceSeason,
+      triggerRewardedAd,
+      completeRewardedAd,
+      cancelRewardedAd,
+      purchaseStoreSku,
       signInGoogle,
     }),
     [
@@ -481,13 +870,24 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       franchise,
       now,
       toasts,
-      activeMatch,
+      activeMatchSession,
+      onlineClubs,
+      loadingOnlineClubs,
+      pendingAd,
       dismissToast,
+      openMatchReplay,
+      closeActiveMatch,
+      recalculateLiveMatch,
+      finalizeLiveMatch,
       createClub,
       resetClub,
       setActiveSport,
+      toggleDevFastMode,
       startUpgrade,
+      instantFinishUpgrade,
       claimSponsor,
+      claimDailyLogin,
+      claimQuest,
       scoutAcademy,
       promoteProspect,
       buyTarget,
@@ -499,7 +899,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unlockSport,
       playMatch,
       playMatchday,
+      challengeOnlineClub,
+      refreshOnlineClubs,
       advanceSeason,
+      triggerRewardedAd,
+      completeRewardedAd,
+      cancelRewardedAd,
+      purchaseStoreSku,
       signInGoogle,
     ]
   );

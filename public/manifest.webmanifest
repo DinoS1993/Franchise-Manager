@@ -4,7 +4,7 @@
   "description": "Multi-Sport Franchise Manager inspired by global multi-sport athletic clubs.",
   "start_url": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "landscape",
   "background_color": "#0B101B",
   "theme_color": "#0B101B",
   "categories": ["games", "sports"],

@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Franchise Manager — Strict Firebase Spark ($0) Security Rules
-// Single-document Clash-of-Clans architecture: franchises/{uid}
+// 1) Private single-document franchise save: franchises/{uid}
+// 2) Public lightweight PvP & Leaderboard snapshot: clubs_public/{uid}
 service cloud.firestore {
   match /databases/{database}/documents {
     match /franchises/{uid} {
@@ -36,6 +37,7 @@ service cloud.firestore {
           && data.treasury >= 0
           && data.prestige is number
           && data.prestige >= 0
+          && (!('tokens' in data) || (data.tokens is number && data.tokens >= 0))
           && data.createdAt is int
           && data.createdAt > 0
           && data.updatedAt is int
@@ -47,15 +49,42 @@ service cloud.firestore {
       }
 
       allow read: if isOwner();
-
-      allow create: if isOwner()
-        && isValidFranchise(request.resource.data);
-
+      allow create: if isOwner() && isValidFranchise(request.resource.data);
       allow update: if isOwner()
         && isValidFranchise(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt >= resource.data.updatedAt;
+      allow delete: if isOwner();
+    }
 
+    // Public Club Snapshots for Async Online PvP Arena, Global Leaderboard & Ghost Leagues
+    match /clubs_public/{uid} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner() {
+        return isSignedIn() && request.auth.uid == uid;
+      }
+
+      function isValidPublicClub(data) {
+        return data.uid == uid
+          && data.clubName is string
+          && data.clubName.size() >= 2
+          && data.clubName.size() <= 40
+          && data.prestige is number
+          && data.prestige >= 0
+          && data.pvpElo is number
+          && data.pvpElo >= 100
+          && data.pvpElo <= 5000
+          && data.unlockedSports is list
+          && data.sportRatings is map
+          && data.updatedAt is int
+          && data.updatedAt > 0;
+      }
+
+      allow read: if isSignedIn();
+      allow create, update: if isOwner() && isValidPublicClub(request.resource.data);
       allow delete: if isOwner();
     }
 
