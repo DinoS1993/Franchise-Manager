@@ -53,7 +53,8 @@ import {
   type CreateClubInput,
 } from '../engine/franchise';
 import { commitCupMatchResult, prepareCupMatch } from '../engine/cup';
-import { startNextSeason } from '../engine/league';
+import { resolveManagerDilemma } from '../engine/dilemmas';
+import { setDivisionLeadership, startNextSeason } from '../engine/league';
 import { simulateMatch } from '../engine/matchSimulator';
 import { claimAchievementReward } from '../engine/achievements';
 import {
@@ -203,6 +204,8 @@ export interface GameContextValue {
   challengeClubByCode: (codeOrQuery: string, sportId: SportId) => Promise<boolean>;
   claimPvpRank: (rankId: string) => void;
   claimAchievement: (achievementId: string) => void;
+  resolveDilemma: (choiceId: string) => void;
+  assignLeadership: (sportId: SportId, role: 'captain' | 'specialist', athleteId: string) => void;
   refreshOnlineClubs: () => Promise<void>;
   advanceSeason: (sportId: SportId) => void;
   triggerRewardedAd: (
@@ -1142,6 +1145,38 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const resolveDilemma = useCallback(
+    (choiceId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = resolveManagerDilemma(current, choiceId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not resolve decision.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(res.outcomeNote ?? 'Manager decision recorded.', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const assignLeadership = useCallback(
+    (sportId: SportId, role: 'captain' | 'specialist', athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const athlete = current.sports[sportId]?.roster.find((a) => a.id === athleteId);
+      if (!athlete) return;
+      commitFranchise(setDivisionLeadership(current, sportId, role, athleteId, Date.now()));
+      pushToast(
+        role === 'captain'
+          ? `${athlete.name} appointed Team Captain (+2% DEF / +1.5% CTRL)!`
+          : `${athlete.name} appointed Designated Specialist (+2.5% ATT)!`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
   const advanceSeason = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
@@ -1277,6 +1312,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       challengeClubByCode,
       claimPvpRank,
       claimAchievement,
+      resolveDilemma,
+      assignLeadership,
       refreshOnlineClubs,
       advanceSeason,
       triggerRewardedAd,
@@ -1296,7 +1333,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
-      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
+      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, resolveDilemma, assignLeadership, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
   );

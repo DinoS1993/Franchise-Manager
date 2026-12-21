@@ -18,6 +18,7 @@ import {
   createInitialSupplies,
   generateLiveAuctions,
 } from './clubOps';
+import { consumeDilemmaMatchBuff, maybeSpawnDilemma } from './dilemmas';
 import {
   createInitialBoard,
   createInitialInbox,
@@ -219,7 +220,10 @@ export function migrateFranchiseState(
           : generateLiveAuctions(raw.unlockedSports, raw.prestige, scoutLvl, now),
     },
   };
-  return evaluateBoardObjectives(syncDailyState(syncEnergy(migrated, now), now));
+  const synced = evaluateBoardObjectives(syncDailyState(syncEnergy(migrated, now), now));
+  return synced.dilemmasResolved === undefined && !synced.activeDilemma
+    ? maybeSpawnDilemma(synced, now)
+    : synced;
 }
 
 export function createNewFranchise(
@@ -286,7 +290,7 @@ export function createNewFranchise(
   };
 
   baseState.academy.prospects = generateYouthProspects(baseState, now, rng);
-  return baseState;
+  return maybeSpawnDilemma(baseState, now, rng);
 }
 
 export function swapLineupPlayers(
@@ -716,7 +720,10 @@ export function commitLeagueMatchResult(
     timestamp: now,
   });
 
-  return evaluateBoardObjectives(addSeasonPassXp(recordQuestProgress(withInbox, 'match', 1), 75));
+  const afterProgress = evaluateBoardObjectives(
+    addSeasonPassXp(recordQuestProgress(withInbox, 'match', 1), 75)
+  );
+  return maybeSpawnDilemma(consumeDilemmaMatchBuff(afterProgress), now, rng);
 }
 
 /**

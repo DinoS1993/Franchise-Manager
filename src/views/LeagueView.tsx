@@ -28,9 +28,11 @@ import { buildOppositionScoutReport } from '../engine/fmSystems';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
 import {
   computeStandings,
+  getDivisionTierMeta,
   getHeadToHead,
   getTeamPlayStyle,
   getUpcomingRunIn,
+  resolveDivisionRival,
 } from '../engine/league';
 import { predictMatchProbability } from '../engine/matchSimulator';
 import type { CupMatch, LeagueTeam, TacticStyle } from '../types/game';
@@ -69,6 +71,10 @@ export const LeagueView: React.FC = () => {
   const sportId = franchise.activeSportId;
   const config = getSportConfig(sportId);
   const division = franchise.sports[sportId]!;
+  const tierMeta = getDivisionTierMeta(division.divisionTier);
+  const nextTierMeta = getDivisionTierMeta(division.divisionTier + 1);
+  const prevTierMeta = getDivisionTierMeta(Math.max(1, division.divisionTier - 1));
+  const derbyRival = resolveDivisionRival(division);
   const standings = computeStandings(division);
   const teamMap = new Map(division.teams.map((t) => [t.id, t]));
   const userTeam = division.teams.find((t) => t.isUser)!;
@@ -220,7 +226,7 @@ export const LeagueView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-              Season {division.season} · Division Tier {division.divisionTier} · {teamCount} Clubs · {totalRounds} Rounds
+              Season {division.season} · {tierMeta.name} (Tier {tierMeta.tier}) · {teamCount} Clubs · {totalRounds} Rounds
             </p>
             <h2 className="font-display text-2xl font-extrabold uppercase text-white">
               {config.name} Competitions
@@ -311,12 +317,12 @@ export const LeagueView: React.FC = () => {
               </span>
               {division.pendingSeasonSummary.userRank <= 2 && (
                 <span className="rounded-lg bg-sky-500/20 px-2.5 py-1 font-bold text-sky-300">
-                  Promoted to Tier {division.divisionTier + 1}!
+                  Promoted to {nextTierMeta.name} (Tier {nextTierMeta.tier})!
                 </span>
               )}
               {division.divisionTier > 1 && division.pendingSeasonSummary.userRank >= teamCount - 1 && (
                 <span className="rounded-lg bg-rose-500/20 px-2.5 py-1 font-bold text-rose-300">
-                  Relegated to Tier {division.divisionTier - 1}
+                  Relegated to {prevTierMeta.name} (Tier {prevTierMeta.tier})
                 </span>
               )}
             </div>
@@ -525,6 +531,15 @@ export const LeagueView: React.FC = () => {
                               >
                                 <Globe2 className="h-2.5 w-2.5" />
                                 LIVE
+                              </span>
+                            )}
+                            {derbyRival && row.teamId === derbyRival.id && (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-500/20 px-1 py-0.5 text-[9px] font-extrabold uppercase text-rose-300"
+                                title="Heated Derby Rival (+18% Gate Revenue & Bonus Prestige)"
+                              >
+                                <Flame className="h-2.5 w-2.5" />
+                                RIVAL
                               </span>
                             )}
                           </div>

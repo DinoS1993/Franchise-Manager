@@ -19,6 +19,7 @@ import type {
   TacticStyle,
 } from '../types/game';
 import { calculateMatchFinancials } from './economy';
+import { resolveDivisionLeadership, resolveDivisionRival } from './league';
 import { clamp, createId, createRng, type Rng } from './rng';
 import { getDefaultDetailedTactics, getFormationPreset } from './tactics';
 
@@ -192,6 +193,10 @@ export interface ComputedMatchStrengths {
   traitCount: number;
   tacticCounterActive: boolean;
   oppCounterActive: boolean;
+  captainActive: boolean;
+  specialistActive: boolean;
+  isDerby: boolean;
+  dilemmaBuffLabel: string | null;
 }
 
 export function computeMatchTeamStrengths(params: {
@@ -228,6 +233,20 @@ export function computeMatchTeamStrengths(params: {
   const starters = division.roster.filter((a) => activeStarterIds.includes(a.id));
   const oppTeam = userIsHome ? awayTeam : homeTeam;
 
+  // Phase 1 Leadership, Rivalry & Dilemma Buff modifiers
+  const leadership = resolveDivisionLeadership(division);
+  const captainActive = Boolean(
+    leadership.captain && activeStarterIds.includes(leadership.captain.id)
+  );
+  const specialistActive = Boolean(
+    leadership.specialist && activeStarterIds.includes(leadership.specialist.id)
+  );
+  const rivalTeam = resolveDivisionRival(division);
+  const isDerby = Boolean(rivalTeam && oppTeam.id === rivalTeam.id);
+  const dilemmaBuff = state.dilemmaMatchBuff;
+  const dilemmaAttEdge = (dilemmaBuff?.attackBonusPct ?? 0) / 100;
+  const dilemmaDefEdge = (dilemmaBuff?.defenseBonusPct ?? 0) / 100;
+
   // Total Manager + FM modifiers: Training Prep, Staff Tactician, Condition, Team Cohesion & Campus Sub-Wings
   const prep = division.prep;
   const tacticianLvl = state.staff?.tactician?.level ?? 0;
@@ -239,14 +258,28 @@ export function computeMatchTeamStrengths(params: {
   const cohesionFactor = 0.96 + ((division.cohesion ?? 68) / 100) * 0.08;
   const analyticsEdge = (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.015;
   const setPieceEdge = (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.015;
+  const captainDefEdge = captainActive ? 0.02 : 0;
+  const captainCtrlEdge = captainActive ? 0.015 : 0;
+  const specialistAttEdge = specialistActive ? 0.025 : 0;
   const hofAuraFactor = 1 + Math.min(0.1, (state.hallOfFame?.length ?? 0) * 0.01);
   const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.03 : 1.0;
 
   const applyBoost = (str: TeamStrength, isUser: boolean): TeamStrength => {
     if (!isUser) return str;
-    const prepAtt = 1 + ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5) / 100 + setPieceEdge;
-    const prepDef = 1 + ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100 + analyticsEdge;
-    const prepCtrl = 1 + ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100;
+    const prepAtt =
+      1 +
+      ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5) / 100 +
+      setPieceEdge +
+      specialistAttEdge +
+      dilemmaAttEdge;
+    const prepDef =
+      1 +
+      ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100 +
+      analyticsEdge +
+      captainDefEdge +
+      dilemmaDefEdge;
+    const prepCtrl =
+      1 + ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100 + captainCtrlEdge;
     const attack =
       str.attack * prepAtt * condFactor * cohesionFactor * lowTicketHomeBoost * hofAuraFactor +
       (liveBoost?.attackDelta ?? 0);
@@ -304,6 +337,10 @@ export function computeMatchTeamStrengths(params: {
     traitCount,
     tacticCounterActive: getTacticCounterBonus(activeTactic, oppTeam.tactic) > 1,
     oppCounterActive: getTacticCounterBonus(oppTeam.tactic, activeTactic) > 1,
+    captainActive,
+    specialistActive,
+    isDerby,
+    dilemmaBuffLabel: dilemmaBuff?.label ?? null,
   };
 }
 
@@ -334,6 +371,10 @@ export function predictMatchProbability(params: {
     tacticCounterActive,
     oppCounterActive,
     activeDetailed,
+    captainActive,
+    specialistActive,
+    isDerby,
+    dilemmaBuffLabel,
   } = computed;
 
   const delta = userStrength.overall - oppStrength.overall;
@@ -370,6 +411,12 @@ export function predictMatchProbability(params: {
   }
 
   const edges: MatchOddsEdge[] = [];
+  if (isDerby) {
+    edges.push({ label: 'Heated Derby (+18% Gate)', tone: 'positive' });
+  }
+  if (dilemmaBuffLabel) {
+    edges.push({ label: dilemmaBuffLabel, tone: 'positive' });
+  }
   if (userIsHome) {
     edges.push({ label: 'Home Crowd +4%', tone: 'positive' });
   } else {
@@ -385,7 +432,9 @@ export function predictMatchProbability(params: {
   } else if (avgCond >= 90) {
     edges.push({ label: 'Fresh Legs', tone: 'positive' });
   }
-  if (traitCount > 0) {
+  if (captainActive && specialistActive) {
+    edges.push({ label: 'Captain & Specialist', tone: 'positive' });
+  } else if (traitCount > 0) {
     edges.push({ label: `${traitCount} Trait${traitCount > 1 ? 's' : ''} Active`, tone: 'positive' });
   }
   const prep = params.state.sports[params.sportId]?.prep;
@@ -410,7 +459,7 @@ export function predictMatchProbability(params: {
     oppAttack: Math.round(oppStrength.attack),
     oppDefense: Math.round(oppStrength.defense),
     oppControl: Math.round(oppStrength.control),
-    edges: edges.slice(0, 4),
+    edges: edges.slice(0, 5),
     allowDraws,
   };
 }
@@ -598,7 +647,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
       ? { ...baseConfig, allowDraws: allowDrawsOverride }
       : baseConfig;
 
-  const { homeStrength, awayStrength, userIsHome, starters } = computeMatchTeamStrengths({
+  const { homeStrength, awayStrength, userIsHome, starters, isDerby } = computeMatchTeamStrengths({
     state,
     sportId,
     homeTeam,
@@ -608,6 +657,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     overrideStarterIds,
     liveBoost,
   });
+  const activeDerby = isDerby && (mode === 'league' || mode === 'cup');
 
   let resultCore: {
     homeScore: number;
@@ -651,7 +701,8 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
       awayStrength,
       userIsHome,
       starters,
-      rng
+      rng,
+      activeDerby
     );
   }
 
@@ -661,7 +712,17 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     userScore > oppScore ? 'win' : userScore === oppScore ? 'draw' : 'loss';
 
   const opponent = userIsHome ? awayTeam : homeTeam;
-  const financials = calculateMatchFinancials(state, sportId, userIsHome, outcome, opponent.rating);
+  const baseFinancials = calculateMatchFinancials(state, sportId, userIsHome, outcome, opponent.rating);
+  const derbyTicketBonus = activeDerby ? Math.round(baseFinancials.ticketIncome * 0.18) : 0;
+  const derbyPrestigeBonus = activeDerby && outcome === 'win' ? 4 : 0;
+  const financials = activeDerby
+    ? {
+        ...baseFinancials,
+        ticketIncome: baseFinancials.ticketIncome + derbyTicketBonus,
+        netProfit: baseFinancials.netProfit + derbyTicketBonus,
+        prestigeDelta: baseFinancials.prestigeDelta + derbyPrestigeBonus,
+      }
+    : baseFinancials;
 
   const unitLabel =
     config.matchFormat === 'sets'
@@ -695,6 +756,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     id: createId('match', rng),
     sportId,
     mode,
+    isDerby: activeDerby,
     season,
     round,
     homeTeamId: homeTeam.id,
@@ -725,7 +787,8 @@ function simulateTimedPeriodsMatch(
   awayStrength: TeamStrength,
   userIsHome: boolean,
   starters: Athlete[],
-  rng: Rng
+  rng: Rng,
+  isDerby = false
 ) {
   const events: MatchEvent[] = [];
   const periodScores: MatchPeriodScore[] = [];
@@ -740,6 +803,8 @@ function simulateTimedPeriodsMatch(
   let awaySaves = 0;
   let homeXg = 0;
   let awayXg = 0;
+  let cardDramaEmitted = false;
+  let knockDramaEmitted = false;
 
   events.push({
     id: createId('ev', rng),
@@ -754,6 +819,20 @@ function simulateTimedPeriodsMatch(
       away: awayTeam.name,
     }),
   });
+
+  if (isDerby) {
+    events.push({
+      id: createId('ev', rng),
+      clock: '01:00',
+      period: 1,
+      team: 'neutral',
+      type: 'drama',
+      dramaKind: 'derby',
+      homeScore: 0,
+      awayScore: 0,
+      text: `HEATED DERBY ATMOSPHERE! Packed stands roar as ${homeTeam.name} and ${awayTeam.name} collide (+18% Gate Receipts)!`,
+    });
+  }
 
   const baseEvents = config.scoringModel.eventsPerPeriod ?? 6;
   const baseChance = config.scoringModel.baseScoreChance ?? 0.35;
@@ -780,6 +859,60 @@ function simulateTimedPeriodsMatch(
       const absMin = (p - 1) * config.periodDurationMinutes + minute;
       const clock =
         config.periodLabel === 'Half' ? `${absMin}'` : `${config.periodLabel}${p} ${minute}'`;
+
+      // Mid-match Live Drama: rare yellow card / foul trouble or minor knock alert prompting a live sub
+      if (!cardDramaEmitted && e === Math.floor(count / 2) && rng.chance(isDerby ? 0.55 : 0.3)) {
+        cardDramaEmitted = true;
+        const cardSide: 'home' | 'away' = rng.chance(0.5) ? 'home' : 'away';
+        const isUserSide = (cardSide === 'home' && userIsHome) || (cardSide === 'away' && !userIsHome);
+        const offender = pickActorName(isUserSide, starters, 'defense', rng);
+        const infractionLabel =
+          config.id === 'basketball'
+            ? `FOUL TROUBLE! ${offender} picks up a heavy personal foul — coach must manage minutes.`
+            : config.id === 'ice_hockey'
+              ? `PENALTY BOX! ${offender} called for a roughing minor in a fiery exchange!`
+              : config.id === 'water_polo'
+                ? `EXCLUSION FOUL! ${offender} sent to the corner for 20 seconds!`
+                : `YELLOW CARD! ${offender} goes into the referee's book for a late tactical challenge!`;
+        events.push({
+          id: createId('ev', rng),
+          clock,
+          period: p,
+          team: cardSide,
+          type: 'drama',
+          dramaKind: 'card',
+          actorName: offender,
+          homeScore,
+          awayScore,
+          text: infractionLabel,
+        });
+      } else if (
+        !knockDramaEmitted &&
+        p >= Math.ceil(config.periods / 2) &&
+        e === 1 &&
+        starters.length > 0 &&
+        rng.chance(0.26)
+      ) {
+        knockDramaEmitted = true;
+        const tiredCandidate = [...starters].sort(
+          (a, b) => (a.condition ?? 90) - (b.condition ?? 90)
+        )[0];
+        if (tiredCandidate) {
+          events.push({
+            id: createId('ev', rng),
+            clock,
+            period: p,
+            team: userIsHome ? 'home' : 'away',
+            type: 'drama',
+            dramaKind: 'knock',
+            actorName: tiredCandidate.name,
+            injuredAthleteId: tiredCandidate.id,
+            homeScore,
+            awayScore,
+            text: `MEDICAL ALERT: ${tiredCandidate.name} took a heavy knock and is visibly tiring — consider bringing on a fresh Super-Sub!`,
+          });
+        }
+      }
 
       const homePossessionProb = clamp(
         0.5 + (homeStrength.control - awayStrength.control) * 0.008,

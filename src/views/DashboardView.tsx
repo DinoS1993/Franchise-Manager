@@ -51,11 +51,12 @@ import {
   createInitialBoard,
 } from '../engine/fmSystems';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
-import { computeStandings } from '../engine/league';
+import { computeStandings, getDivisionTierMeta } from '../engine/league';
 import type { SponsorContractStyle } from '../types/game';
 import type { NavTab } from '../components/layout/BottomNav';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { ClubShield } from '../components/shared/ClubShield';
+import { ManagerDilemmaCard } from '../components/shared/ManagerDilemmaCard';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
 import { TrophyAndAchievementsPanel } from '../components/shared/TrophyAndAchievementsPanel';
@@ -80,6 +81,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     claimDailyLogin,
     claimQuest,
     claimAchievement,
+    resolveDilemma,
     markInboxRead,
     claimBoardGoal,
     playMatch,
@@ -101,6 +103,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
   const activeDivision = franchise.sports[franchise.activeSportId]!;
   const activeConfig = getSportConfig(franchise.activeSportId);
+  const activeTierMeta = getDivisionTierMeta(activeDivision.divisionTier);
   const activeStandings = computeStandings(activeDivision);
   const userRank = activeStandings.findIndex((s) => s.isUser) + 1;
   const activeOvr = getLineupAverageRating(activeDivision.roster, activeDivision.starterIds);
@@ -174,8 +177,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: activeConfig.accentColor }}
             />
-            <span className="font-bold text-white">
-              S{activeDivision.season} · Tier {activeDivision.divisionTier}
+            <span className="font-bold text-white" title={`${activeTierMeta.name} (Tier ${activeTierMeta.tier})`}>
+              S{activeDivision.season} · {activeTierMeta.shortName} (T{activeTierMeta.tier})
             </span>
             <span className="text-slate-600">|</span>
             <span className="font-mono-num font-bold text-amber-300">
@@ -240,29 +243,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               )}
             </button>
 
-            {/* FM Manager Inbox & Board Vision */}
+            {/* FM Manager Inbox, Press Conferences & Board Vision */}
             <button
               type="button"
               onClick={() => {
                 setHqTab('inbox');
                 if (unreadCount > 0) markInboxRead();
               }}
-              className="relative flex items-center gap-2.5 rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 text-left backdrop-blur-md transition hover:border-sky-400/50"
+              className={`relative flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left backdrop-blur-md transition ${
+                franchise.activeDilemma
+                  ? 'border-amber-400/80 bg-gradient-to-r from-amber-500/20 to-sky-950/80 shadow-[0_0_20px_rgba(251,191,36,0.2)] hover:border-amber-300'
+                  : 'border-white/10 bg-slate-950/70 hover:border-sky-400/50'
+              }`}
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 text-sky-300">
                 <Inbox className="h-4 w-4" />
               </div>
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-extrabold uppercase tracking-wide text-white">
-                  Inbox &amp; Board
+                  {franchise.activeDilemma ? 'Press & Decision!' : 'Inbox & Board'}
                 </p>
                 <p className="truncate text-[10px] text-slate-400">
-                  Confidence {board.confidence}%
+                  {franchise.activeDilemma
+                    ? 'Action Required'
+                    : `Confidence ${board.confidence}%`}
                 </p>
               </div>
-              {unreadCount > 0 && (
+              {(unreadCount > 0 || franchise.activeDilemma) && (
                 <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-black text-white">
-                  {unreadCount}
+                  {unreadCount + (franchise.activeDilemma ? 1 : 0)}
                 </span>
               )}
             </button>
@@ -827,9 +836,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </section>
       )}
 
-      {/* SUB-ROOM: FM MANAGER INBOX & BOARD CONFIDENCE */}
+      {/* SUB-ROOM: FM MANAGER INBOX, PRESS CONFERENCES & BOARD CONFIDENCE */}
       {hqTab === 'inbox' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_1fr]">
+        <div className="space-y-4">
+          {franchise.activeDilemma && (
+            <ManagerDilemmaCard
+              dilemma={franchise.activeDilemma}
+              treasury={franchise.treasury}
+              onResolve={resolveDilemma}
+            />
+          )}
+          {franchise.dilemmaMatchBuff && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/45 bg-emerald-950/30 px-4 py-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-200">
+                <Sparkles className="h-4 w-4 text-emerald-400" />
+                Active Next-Match Buff: {franchise.dilemmaMatchBuff.label}
+              </span>
+              <span className="font-mono-num text-[11px] text-emerald-300">
+                Applies to your next official match
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_1fr]">
           <section className="surface-card space-y-3 rounded-2xl p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -926,6 +955,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ))}
             </div>
           </section>
+          </div>
         </div>
       )}
 

@@ -84,6 +84,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [teamTalkDone, setTeamTalkDone] = useState(isReplay);
   const [periodBreakPrompt, setPeriodBreakPrompt] = useState<string | null>(null);
   const [bannerAlert, setBannerAlert] = useState<string | null>(null);
+  const [knockedStarterId, setKnockedStarterId] = useState<string | null>(null);
   const [rightPaneTab, setRightPaneTab] = useState<'commentary' | 'stats'>('commentary');
   const feedRef = useRef<HTMLDivElement | null>(null);
   const finalizedRef = useRef(session.committed);
@@ -119,6 +120,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     setPlaying(session.mode === 'replay');
     setTeamTalkDone(session.mode === 'replay');
     setPeriodBreakPrompt(null);
+    setKnockedStarterId(null);
     handledPeriodBreakIdRef.current = '';
     finalizedRef.current = session.committed;
   }, [session.match, session.mode, session.committed]);
@@ -170,6 +172,20 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
         window.clearTimeout(clearTimer);
       };
     }
+    if (latestEvent?.type === 'drama') {
+      if (latestEvent.dramaKind === 'knock' && latestEvent.injuredAthleteId) {
+        setKnockedStarterId(latestEvent.injuredAthleteId);
+      }
+      const alertText =
+        latestEvent.dramaKind === 'knock'
+          ? `MEDICAL KNOCK · ${latestEvent.actorName ?? 'Starter'} — Sub Recommended!`
+          : latestEvent.dramaKind === 'derby'
+            ? 'HEATED DERBY · +18% GATE RECEIPTS'
+            : `MATCH DRAMA · ${latestEvent.actorName ?? 'Foul / Booking'}`;
+      setBannerAlert(alertText);
+      const clearTimer = window.setTimeout(() => setBannerAlert(null), 2800);
+      return () => window.clearTimeout(clearTimer);
+    }
     if (latestEvent?.type === 'defense' && speed <= 1) {
       const showTimer = window.setTimeout(() => {
         setBannerAlert(`BIG SAVE / STOP · ${latestEvent.actorName ?? ''}`);
@@ -180,7 +196,15 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
         window.clearTimeout(clearTimer);
       };
     }
-  }, [latestEvent?.id, latestEvent?.type, latestEvent?.actorName, config.id, speed]);
+  }, [
+    latestEvent?.id,
+    latestEvent?.type,
+    latestEvent?.dramaKind,
+    latestEvent?.injuredAthleteId,
+    latestEvent?.actorName,
+    config.id,
+    speed,
+  ]);
 
   useEffect(() => {
     if (isFinished && !finalizedRef.current && !isReplay) {
@@ -291,14 +315,22 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const handleShout = (shout: LiveShoutType) => {
     if (shoutUsedPeriod >= currentPeriod || isFinished || isReplay) return;
     setShoutUsedPeriod(currentPeriod);
-    const nextAtt = attackDelta + (shout === 'push_forward' ? 5 : 0);
-    const nextDef = defenseDelta + (shout === 'tighten_up' ? 5 : 0);
+    const attGain =
+      shout === 'push_forward' ? 5 : shout === 'demand_more' ? 4 : shout === 'calm_control' ? 2 : 0;
+    const defGain =
+      shout === 'tighten_up' ? 5 : shout === 'calm_control' ? 4 : shout === 'demand_more' ? 2 : 0;
+    const nextAtt = attackDelta + attGain;
+    const nextDef = defenseDelta + defGain;
     setAttackDelta(nextAtt);
     setDefenseDelta(nextDef);
     const msg =
       shout === 'push_forward'
-        ? 'TOUCHLINE SHOUT: "PUSH FORWARD!" Players attack with high intensity (+ATT)!'
-        : 'TOUCHLINE SHOUT: "TIGHTEN UP!" Defensive structure locks down (+DEF)!';
+        ? 'TOUCHLINE SHOUT: "PUSH FORWARD!" Players attack with high intensity (+5 ATT)!'
+        : shout === 'tighten_up'
+          ? 'TOUCHLINE SHOUT: "TIGHTEN UP!" Defensive structure locks down (+5 DEF)!'
+          : shout === 'demand_more'
+            ? 'TOUCHLINE SHOUT: "DEMAND MORE!" Captain rallies the squad for a fierce surge (+4 ATT / +2 DEF)!'
+            : 'TOUCHLINE SHOUT: "CALM DOWN!" Squad slows tempo and controls possession (+2 ATT / +4 DEF)!';
     applyLiveCoachingImpact(liveTactic, liveStarterIds, nextAtt, nextDef, msg);
   };
 
@@ -341,24 +373,37 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     const inP = division.roster.find((a) => a.id === inId);
     if (!outP || !inP) return;
 
+    const isSuperSub =
+      outId === knockedStarterId ||
+      (outP.condition ?? 90) < 74 ||
+      inP.specialAbility === 'clutch' ||
+      inP.specialAbility === 'iron_lungs';
+
     const nextStarters = liveStarterIds.map((id) => (id === outId ? inId : id));
-    const nextAtt = attackDelta + 2;
-    const nextDef = defenseDelta + 2;
+    const nextAtt = attackDelta + (isSuperSub ? 4 : 2);
+    const nextDef = defenseDelta + (isSuperSub ? 3 : 2);
     setLiveStarterIds(nextStarters);
     if (!subRules.allowReEntry) {
       setSubbedOutIds((prev) => [...prev, outId]);
+    }
+    if (outId === knockedStarterId) {
+      setKnockedStarterId(null);
     }
     setAttackDelta(nextAtt);
     setDefenseDelta(nextDef);
     setSubsUsed((s) => s + 1);
     setSelectedOutId(null);
     toggleSubsDrawer(false);
+    if (isSuperSub) {
+      setBannerAlert(`SUPER-SUB IMPACT! ${inP.name} injects fresh energy!`);
+      window.setTimeout(() => setBannerAlert(null), 2400);
+    }
     applyLiveCoachingImpact(
       liveTactic,
       nextStarters,
       nextAtt,
       nextDef,
-      `SUBSTITUTION (${subRules.allowReEntry ? 'Rolling Rotation' : `Sub ${subsUsed + 1}/${subRules.maxSubs}`}): ${inP.name} (${inP.overall} OVR) replaces ${outP.name}!`
+      `${isSuperSub ? 'SUPER-SUB IMPACT' : 'SUBSTITUTION'} (${subRules.allowReEntry ? 'Rolling Rotation' : `Sub ${subsUsed + 1}/${subRules.maxSubs}`}): ${inP.name} (${inP.overall} OVR) replaces ${outP.name}!`
     );
   };
 
@@ -452,6 +497,12 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     ? `Tactical Scrimmage · ${config.shortName}`
                     : `${config.name} · S${match.season} R${match.round}`}
             </span>
+            {match.isDerby && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/60 bg-rose-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+                <Flame className="h-3 w-3 text-rose-400" />
+                Heated Derby
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -691,6 +742,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   type="button"
                   disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
                   onClick={() => handleShout('push_forward')}
+                  title="+5 ATT surge this period"
                   className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 text-[11px] font-bold text-amber-300 disabled:opacity-35"
                 >
                   <Flame className="h-3 w-3" />
@@ -699,11 +751,32 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <button
                   type="button"
                   disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
-                  onClick={() => handleShout('tighten_up')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-emerald-300 disabled:opacity-35"
+                  onClick={() => handleShout('demand_more')}
+                  title="+4 ATT / +2 DEF comeback intensity"
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1.5 text-[11px] font-bold text-rose-300 disabled:opacity-35"
                 >
                   <Megaphone className="h-3 w-3" />
+                  <span>Demand!</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
+                  onClick={() => handleShout('tighten_up')}
+                  title="+5 DEF lockdown this period"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-emerald-300 disabled:opacity-35"
+                >
+                  <Shield className="h-3 w-3" />
                   <span>Tighten!</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
+                  onClick={() => handleShout('calm_control')}
+                  title="+2 ATT / +4 DEF calm composure"
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1.5 text-[11px] font-bold text-sky-300 disabled:opacity-35"
+                >
+                  <Scale className="h-3 w-3" />
+                  <span>Calm</span>
                 </button>
 
                 {subRules.timeoutsPerMatch > 0 && (
@@ -721,21 +794,28 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <button
                   type="button"
                   disabled={!canSubMore || benchPlayers.length === 0}
-                  onClick={() => toggleSubsDrawer()}
+                  onClick={() => {
+                    if (knockedStarterId) setSelectedOutId(knockedStarterId);
+                    toggleSubsDrawer();
+                  }}
                   title={subRules.ruleSummary}
                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-35 ${
-                    subsOpen
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                    knockedStarterId && canSubMore
+                      ? 'animate-pulse border-rose-400 bg-rose-500/25 text-rose-100'
+                      : subsOpen
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
                   }`}
                 >
                   <ArrowLeftRight className="h-3 w-3 text-sky-400" />
                   <span>
-                    {subRules.maxSubs === 0
-                      ? 'No Subs'
-                      : subRules.maxSubs === null
-                        ? 'Rotate ∞'
-                        : `Subs (${subsRemaining})`}
+                    {knockedStarterId && canSubMore
+                      ? 'Sub Knock!'
+                      : subRules.maxSubs === 0
+                        ? 'No Subs'
+                        : subRules.maxSubs === null
+                          ? 'Rotate ∞'
+                          : `Subs (${subsRemaining})`}
                   </span>
                 </button>
               </div>
@@ -979,9 +1059,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs leading-snug ${
                       ev.type === 'score'
                         ? 'border-sky-500/40 bg-sky-950/35 text-white'
-                        : ev.type === 'tactic'
-                          ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                          : 'border-slate-800/80 bg-slate-900/60 text-slate-300'
+                        : ev.type === 'drama'
+                          ? ev.dramaKind === 'card'
+                            ? 'border-yellow-400/50 bg-yellow-950/30 text-yellow-200'
+                            : 'border-rose-500/50 bg-rose-950/35 text-rose-200'
+                          : ev.type === 'tactic'
+                            ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
+                            : 'border-slate-800/80 bg-slate-900/60 text-slate-300'
                     }`}
                   >
                     <span className="mt-0.5 shrink-0 rounded bg-slate-950 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-400">

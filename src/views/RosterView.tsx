@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeftRight,
   Clock,
+  Crown,
   Dumbbell,
   Flame,
   HeartPulse,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   Swords,
   Scale,
+  Target,
   Tv,
   Users,
   X,
@@ -24,6 +26,7 @@ import {
   getTrainingCooldownRemainingMs,
 } from '../engine/athlete';
 import { createInitialPrep, createInitialSupplies, type TrainingDrillType } from '../engine/clubOps';
+import { resolveDivisionLeadership } from '../engine/league';
 import {
   getAthleteRarity,
   getDefaultDetailedTactics,
@@ -47,6 +50,7 @@ export const RosterView: React.FC = () => {
     now,
     setActiveSport,
     swapPlayers,
+    assignLeadership,
     updateDetailedTactics,
     runTeamDrill,
     useSupply,
@@ -70,6 +74,7 @@ export const RosterView: React.FC = () => {
   const subRules = SPORT_SUB_RULES[sportId];
   const prep = division.prep ?? createInitialPrep();
   const supplies = franchise.supplies ?? createInitialSupplies();
+  const leadership = resolveDivisionLeadership(division);
 
   const starters = division.roster
     .filter((a) => division.starterIds.includes(a.id))
@@ -284,6 +289,47 @@ export const RosterView: React.FC = () => {
               </div>
             </div>
 
+            {/* Club Captain & Designated Specialist Bar */}
+            <div className="grid grid-cols-1 gap-2 border-b border-slate-800/80 bg-slate-950/70 px-4 py-2 text-xs sm:grid-cols-2">
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-950/15 px-2.5 py-1.5">
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold uppercase text-amber-300">
+                  <Crown className="h-3.5 w-3.5" />
+                  Captain (+2% DEF)
+                </span>
+                <select
+                  value={leadership.captain?.id ?? ''}
+                  onChange={(e) => assignLeadership(sportId, 'captain', e.target.value)}
+                  className="min-w-0 max-w-[160px] rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-bold text-white outline-none"
+                  aria-label="Select Team Captain"
+                >
+                  {division.roster.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.overall})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-emerald-400/30 bg-emerald-950/15 px-2.5 py-1.5">
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold uppercase text-emerald-300">
+                  <Target className="h-3.5 w-3.5" />
+                  {leadership.specialistRoleLabel}
+                </span>
+                <select
+                  value={leadership.specialist?.id ?? ''}
+                  onChange={(e) => assignLeadership(sportId, 'specialist', e.target.value)}
+                  className="min-w-0 max-w-[160px] rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-bold text-white outline-none"
+                  aria-label="Select Designated Specialist"
+                >
+                  {division.roster.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.overall})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
             <div className={`relative aspect-[16/10] w-full bg-gradient-to-br p-4 ${boardBg}`}>
               <div className="pointer-events-none absolute inset-4 rounded-lg border-2 border-white/25">
                 <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
@@ -299,6 +345,8 @@ export const RosterView: React.FC = () => {
                 if (!athlete) return null;
                 const cond = getEffectiveCondition(athlete);
                 const isSwap = swapSourceId === athlete.id;
+                const isCaptain = leadership.captain?.id === athlete.id;
+                const isSpecialist = leadership.specialist?.id === athlete.id;
                 return (
                   <button
                     key={`${slot.label}-${idx}`}
@@ -311,12 +359,30 @@ export const RosterView: React.FC = () => {
                     }`}
                   >
                     <div
-                      className={`flex flex-col items-center rounded-xl border px-1.5 py-1 shadow-xl backdrop-blur-md ${
+                      className={`relative flex flex-col items-center rounded-xl border px-1.5 py-1 shadow-xl backdrop-blur-md ${
                         isSwap
                           ? 'border-amber-400 bg-amber-950/90'
-                          : 'border-white/25 bg-slate-950/88'
+                          : isCaptain
+                            ? 'border-amber-400/75 bg-slate-950/90'
+                            : 'border-white/25 bg-slate-950/88'
                       }`}
                     >
+                      {isCaptain && (
+                        <span
+                          className="absolute -left-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 font-mono-num text-[9px] font-black text-slate-950 shadow"
+                          title="Team Captain (+2% DEF / +1.5% CTRL)"
+                        >
+                          C
+                        </span>
+                      )}
+                      {isSpecialist && (
+                        <span
+                          className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-400 font-mono-num text-[9px] font-black text-slate-950 shadow"
+                          title={`${leadership.specialistRoleLabel} (+2.5% ATT)`}
+                        >
+                          ★
+                        </span>
+                      )}
                       <AthletePortrait
                         athlete={athlete}
                         clubPrimary={franchise.club.primaryColor}

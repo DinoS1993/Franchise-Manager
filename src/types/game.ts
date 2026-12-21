@@ -23,7 +23,7 @@ export type PassingStyle = 'short' | 'mixed' | 'direct';
 export type PressingStyle = 'low' | 'medium' | 'high';
 export type FocusZone = 'center' | 'wings' | 'balanced';
 
-export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control';
+export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control' | 'demand_more';
 export type TeamTalkType = 'expect_win' | 'no_pressure' | 'for_the_fans' | 'stay_disciplined';
 export type MatchFormat = 'timed_periods' | 'sets' | 'club_tie';
 export type StadiumThemeId = 'classic_night' | 'champions_gold' | 'cyber_arena';
@@ -357,7 +357,17 @@ export interface MatchEvent {
   clock: string;
   period: number;
   team: 'home' | 'away' | 'neutral';
-  type: 'kickoff' | 'score' | 'defense' | 'highlight' | 'tactic' | 'period_end' | 'full_time';
+  type:
+    | 'kickoff'
+    | 'score'
+    | 'defense'
+    | 'highlight'
+    | 'tactic'
+    | 'drama'
+    | 'period_end'
+    | 'full_time';
+  dramaKind?: 'card' | 'knock' | 'derby';
+  injuredAthleteId?: string;
   actorName?: string;
   points?: number;
   homeScore: number;
@@ -420,6 +430,7 @@ export interface MatchResult {
   id: string;
   sportId: SportId;
   mode?: 'league' | 'pvp' | 'scrimmage' | 'cup';
+  isDerby?: boolean;
   season: number;
   round: number;
   homeTeamId: string;
@@ -525,6 +536,9 @@ export interface SportDivisionState {
   prep?: TrainingPrepState;
   roster: Athlete[];
   starterIds: string[];
+  captainId?: string;
+  specialistId?: string;
+  rivalTeamId?: string;
   teams: LeagueTeam[];
   fixtures: Fixture[];
   cup?: DivisionCupState;
@@ -665,6 +679,40 @@ export interface HallOfFameEntry {
   inductedAt: number;
 }
 
+export interface DilemmaMatchBuff {
+  label: string;
+  attackBonusPct: number;
+  defenseBonusPct: number;
+  remainingMatches: number;
+}
+
+export interface ManagerDilemmaChoice {
+  id: string;
+  label: string;
+  tone: 'bold' | 'diplomatic' | 'pragmatic';
+  previewEffect: string;
+  cashDelta?: number;
+  tokensDelta?: number;
+  prestigeDelta?: number;
+  moraleDelta?: number;
+  boardConfidenceDelta?: number;
+  matchBuff?: Omit<DilemmaMatchBuff, 'remainingMatches'>;
+  outcomeNote: string;
+}
+
+export interface ManagerDilemma {
+  id: string;
+  templateId: string;
+  category: 'press' | 'dressing_room' | 'board' | 'sponsor' | 'derby';
+  speaker: string;
+  speakerRole: string;
+  headline: string;
+  prompt: string;
+  sportId: SportId;
+  choices: [ManagerDilemmaChoice, ManagerDilemmaChoice, ManagerDilemmaChoice];
+  createdAt: number;
+}
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
@@ -677,6 +725,9 @@ export interface FranchiseState {
   seasonPass?: SeasonPassState;
   trophies?: TrophyEntry[];
   claimedAchievementIds?: string[];
+  activeDilemma?: ManagerDilemma | null;
+  dilemmaMatchBuff?: DilemmaMatchBuff | null;
+  dilemmasResolved?: number;
   hallOfFame?: HallOfFameEntry[];
   legacyMonumentLevel?: number; // Infinite post-max prestige & treasury sink!
   legendTrophies?: number; // Permanent Clash-style Legends League trophies

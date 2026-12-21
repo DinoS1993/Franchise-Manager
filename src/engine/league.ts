@@ -150,6 +150,151 @@ export function generateDoubleRoundRobinSchedule(
   return [...firstLeg, ...secondLeg];
 }
 
+export interface DivisionTierMeta {
+  tier: number;
+  name: string;
+  shortName: string;
+  badgeClass: string;
+}
+
+export function getDivisionTierMeta(tier: number): DivisionTierMeta {
+  const safeTier = Math.max(1, Math.floor(tier));
+  if (safeTier === 1) {
+    return {
+      tier: 1,
+      name: 'Regional League',
+      shortName: 'Regional',
+      badgeClass: 'border-slate-500/45 bg-slate-500/15 text-slate-200',
+    };
+  }
+  if (safeTier === 2) {
+    return {
+      tier: 2,
+      name: 'National Division',
+      shortName: 'National',
+      badgeClass: 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200',
+    };
+  }
+  if (safeTier === 3) {
+    return {
+      tier: 3,
+      name: 'Championship',
+      shortName: 'Champ.',
+      badgeClass: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
+    };
+  }
+  if (safeTier === 4) {
+    return {
+      tier: 4,
+      name: 'Premier League',
+      shortName: 'Premier',
+      badgeClass: 'border-violet-400/50 bg-violet-500/20 text-violet-200',
+    };
+  }
+  if (safeTier === 5) {
+    return {
+      tier: 5,
+      name: 'Continental Super League',
+      shortName: 'Super League',
+      badgeClass: 'border-amber-400/55 bg-amber-500/20 text-amber-200',
+    };
+  }
+  return {
+    tier: safeTier,
+    name: `World Masters (Tier ${safeTier})`,
+    shortName: `Masters T${safeTier}`,
+    badgeClass: 'border-rose-400/60 bg-rose-500/20 text-rose-200',
+  };
+}
+
+export function getSpecialistRoleLabel(sportId: SportId): string {
+  switch (sportId) {
+    case 'basketball':
+      return 'Clutch Closer';
+    case 'volleyball':
+    case 'tennis':
+      return 'Ace Server';
+    case 'ice_hockey':
+      return 'Power-Play Sniper';
+    case 'water_polo':
+      return 'Man-Up Specialist';
+    case 'handball':
+      return '7m Penalty Taker';
+    default:
+      return 'Set-Piece & Penalty Taker';
+  }
+}
+
+export function pickDefaultRivalTeamId(teams: LeagueTeam[], userRating: number): string | undefined {
+  const rivals = teams.filter((t) => !t.isUser);
+  if (rivals.length === 0) return undefined;
+  // Pick the fiercest title challenger closest to (or slightly above) the user's OVR, preferring live ghosts
+  const ranked = [...rivals].sort((a, b) => {
+    const aScore = Math.abs(a.rating - (userRating + 2)) - (a.isOnlineGhost ? 1.5 : 0);
+    const bScore = Math.abs(b.rating - (userRating + 2)) - (b.isOnlineGhost ? 1.5 : 0);
+    return aScore - bScore;
+  });
+  return ranked[0]?.id;
+}
+
+export function resolveDivisionRival(division: SportDivisionState): LeagueTeam | null {
+  if (division.rivalTeamId) {
+    const found = division.teams.find((t) => !t.isUser && t.id === division.rivalTeamId);
+    if (found) return found;
+  }
+  const userRating = getLineupAverageRating(division.roster, division.starterIds);
+  const fallbackId = pickDefaultRivalTeamId(division.teams, userRating);
+  return division.teams.find((t) => t.id === fallbackId) ?? null;
+}
+
+export function resolveDivisionLeadership(division: SportDivisionState): {
+  captain: SportDivisionState['roster'][number] | null;
+  specialist: SportDivisionState['roster'][number] | null;
+  specialistRoleLabel: string;
+} {
+  const starters = division.roster.filter((a) => division.starterIds.includes(a.id));
+  const pool = starters.length > 0 ? starters : division.roster;
+
+  const captain =
+    division.roster.find((a) => a.id === division.captainId) ??
+    [...pool].sort((a, b) => b.overall + b.age * 0.4 - (a.overall + a.age * 0.4))[0] ??
+    null;
+
+  const specialist =
+    division.roster.find((a) => a.id === division.specialistId) ??
+    [...pool].sort((a, b) => b.attack * 1.2 + b.tacticalIQ * 0.5 - (a.attack * 1.2 + a.tacticalIQ * 0.5))[0] ??
+    null;
+
+  return {
+    captain,
+    specialist,
+    specialistRoleLabel: getSpecialistRoleLabel(division.sportId),
+  };
+}
+
+export function setDivisionLeadership(
+  state: FranchiseState,
+  sportId: SportId,
+  role: 'captain' | 'specialist',
+  athleteId: string,
+  now: number
+): FranchiseState {
+  const division = state.sports[sportId];
+  if (!division || !division.roster.some((a) => a.id === athleteId)) return state;
+  return {
+    ...state,
+    sports: {
+      ...state.sports,
+      [sportId]: {
+        ...division,
+        captainId: role === 'captain' ? athleteId : division.captainId,
+        specialistId: role === 'specialist' ? athleteId : division.specialistId,
+      },
+    },
+    updatedAt: now,
+  };
+}
+
 export function createSportDivision(
   sportId: SportId,
   club: ClubIdentity,
@@ -161,6 +306,13 @@ export function createSportDivision(
   const userRating = getLineupAverageRating(roster, starterIds);
   const teams = createLeagueTeams(sportId, club, divisionTier, userRating, rng, onlineGhosts);
   const fixtures = generateDoubleRoundRobinSchedule(teams, rng);
+  const starters = roster.filter((a) => starterIds.includes(a.id));
+  const defaultCaptain = [...starters].sort(
+    (a, b) => b.overall + b.age * 0.4 - (a.overall + a.age * 0.4)
+  )[0];
+  const defaultSpecialist = [...starters].sort(
+    (a, b) => b.attack * 1.2 + b.tacticalIQ * 0.5 - (a.attack * 1.2 + a.tacticalIQ * 0.5)
+  )[0];
 
   return {
     sportId,
@@ -170,6 +322,9 @@ export function createSportDivision(
     tactic: 'balanced',
     roster,
     starterIds,
+    captainId: defaultCaptain?.id,
+    specialistId: defaultSpecialist?.id,
+    rivalTeamId: pickDefaultRivalTeamId(teams, userRating),
     teams,
     fixtures,
     lastMatchResult: null,
@@ -571,6 +726,7 @@ export function startNextSeason(
     divisionTier: nextTier,
     currentRound: 1,
     roster: developedRoster,
+    rivalTeamId: pickDefaultRivalTeamId(nextTeams, userRating),
     teams: nextTeams,
     fixtures: nextFixtures,
     cup: undefined,
