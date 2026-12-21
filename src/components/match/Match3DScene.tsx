@@ -38,19 +38,19 @@ interface VenueDimensions {
 function getVenueDimensions(sportId: SportId): VenueDimensions {
   switch (sportId) {
     case 'basketball':
-      return { length: 30, width: 17, playersPerSide: 5, ballRadius: 0.42, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: 30, width: 17, playersPerSide: 5, ballRadius: 0.33, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'volleyball':
-      return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.38, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.31, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'handball':
-      return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.34, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
+      return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.27, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
     case 'water_polo':
-      return { length: 32, width: 18, playersPerSide: 7, ballRadius: 0.36, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
+      return { length: 32, width: 18, playersPerSide: 7, ballRadius: 0.28, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
     case 'tennis':
-      return { length: 26, width: 13, playersPerSide: 2, ballRadius: 0.28, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
+      return { length: 26, width: 13, playersPerSide: 2, ballRadius: 0.22, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
     case 'ice_hockey':
-      return { length: 38, width: 19, playersPerSide: 6, ballRadius: 0.28, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
+      return { length: 38, width: 19, playersPerSide: 6, ballRadius: 0.24, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
     default:
-      return { length: 48, width: 30, playersPerSide: 11, ballRadius: 0.42, ballColor: 0xf8fafc, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
+      return { length: 48, width: 30, playersPerSide: 11, ballRadius: 0.28, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
   }
 }
 
@@ -617,20 +617,20 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     roof.rotation.x = 0.14;
     scene.add(roof);
 
-    // 1,200+ Instanced Animated Stadium Spectators (jumping when goals/scores happen!)
+    // Realistic Night-Lit Stadium Spectators (dark silhouette crowd with subtle club scarf accents)
     const fanCount = 960;
-    const fanGeo = new THREE.BoxGeometry(0.42, 0.65, 0.35);
-    const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+    const fanGeo = new THREE.CapsuleGeometry(0.18, 0.34, 4, 8);
+    const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.05 });
     const fanMesh = new THREE.InstancedMesh(fanGeo, fanMat, fanCount);
     const fanMeta: { x: number; y: number; z: number; phase: number }[] = [];
     const dummy = new THREE.Object3D();
     const fanPalette = [
-      new THREE.Color(homeColor),
-      new THREE.Color(homeColor),
-      new THREE.Color(awayColor),
-      new THREE.Color('#E2E8F0'),
-      new THREE.Color('#F59E0B'),
-      new THREE.Color('#38BDF8'),
+      new THREE.Color('#1E293B'),
+      new THREE.Color('#334155'),
+      new THREE.Color(homeColor).multiplyScalar(0.55),
+      new THREE.Color('#1E293B'),
+      new THREE.Color(awayColor).multiplyScalar(0.45),
+      new THREE.Color('#475569'),
     ];
 
     let fi = 0;
@@ -841,13 +841,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               if (mesh.material) {
                 const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
                 const std = mat as THREE.MeshStandardMaterial;
-                const lname = mesh.name.toLowerCase();
+                const lname = `${mesh.name} ${std.name ?? ''}`.toLowerCase();
                 if ('color' in std) {
                   if (/shirt|jersey|torso|top|cloth|uniform|kit|surface/i.test(lname)) {
-                    std.color.lerp(teamTint, std.map ? 0.45 : 0.85);
+                    // Clear dark grey base shirt map (e.g. Mixamo Remy's charcoal tee) so vibrant club kits shine!
+                    std.map = null;
+                    std.color.copy(teamTint);
+                    std.emissive = teamTint.clone().multiplyScalar(0.12);
+                    std.roughness = 0.54;
+                    std.needsUpdate = true;
                   } else if (/short|pant|bottom|joint/i.test(lname)) {
-                    std.color.lerp(shortTint, std.map ? 0.35 : 0.78);
-                  } else if (!std.map && !/head|face|skin|hair|eye|shoe|boot/i.test(lname)) {
+                    std.map = null;
+                    std.color.copy(shortTint);
+                    std.roughness = 0.62;
+                    std.needsUpdate = true;
+                  } else if (!std.map && !/head|face|skin|hair|eye|shoe|boot|body/i.test(lname)) {
                     std.color.lerp(teamTint, 0.75);
                   }
                 }
@@ -873,13 +881,57 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
     );
 
-    // 3D Ball / Puck + Dynamic Highlight Carrier Ring
+    // Patterned 3D Sport Ball / Puck Texture
+    const ballCanvas = document.createElement('canvas');
+    ballCanvas.width = 256;
+    ballCanvas.height = 128;
+    const bctx = ballCanvas.getContext('2d')!;
+    if (sportId === 'basketball') {
+      bctx.fillStyle = '#EA580C';
+      bctx.fillRect(0, 0, 256, 128);
+      bctx.strokeStyle = '#18181B';
+      bctx.lineWidth = 4;
+      bctx.beginPath();
+      bctx.moveTo(0, 64);
+      bctx.lineTo(256, 64);
+      bctx.moveTo(128, 0);
+      bctx.lineTo(128, 128);
+      bctx.arc(64, 64, 48, 0, Math.PI * 2);
+      bctx.stroke();
+    } else if (sportId === 'tennis') {
+      bctx.fillStyle = '#BEF264';
+      bctx.fillRect(0, 0, 256, 128);
+      bctx.strokeStyle = '#FFFFFF';
+      bctx.lineWidth = 5;
+      bctx.beginPath();
+      bctx.arc(64, 64, 42, -Math.PI * 0.4, Math.PI * 0.4);
+      bctx.moveTo(192, 22);
+      bctx.arc(192, 64, 42, Math.PI * 0.6, Math.PI * 1.4);
+      bctx.stroke();
+    } else if (sportId === 'ice_hockey') {
+      bctx.fillStyle = '#0F172A';
+      bctx.fillRect(0, 0, 256, 128);
+    } else {
+      // Classic Champions-style patterned white/black football / handball
+      bctx.fillStyle = '#F8FAFC';
+      bctx.fillRect(0, 0, 256, 128);
+      bctx.fillStyle = '#0F172A';
+      for (let gx = 20; gx < 256; gx += 52) {
+        for (let gy = 20; gy < 128; gy += 44) {
+          bctx.beginPath();
+          bctx.arc(gx + (gy % 88 === 0 ? 18 : 0), gy, 11, 0, Math.PI * 2);
+          bctx.fill();
+        }
+      }
+    }
+    const ballTex = new THREE.CanvasTexture(ballCanvas);
+
     const ball = new THREE.Mesh(
       new THREE.SphereGeometry(dims.ballRadius, 24, 24),
       new THREE.MeshStandardMaterial({
-        color: dims.ballColor,
-        roughness: 0.22,
-        metalness: 0.14,
+        map: ballTex,
+        roughness: 0.3,
+        metalness: 0.08,
       })
     );
     ball.castShadow = true;
@@ -1068,6 +1120,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       resizeObserver.disconnect();
       courtTex.dispose();
       ledTex.dispose();
+      ballTex.dispose();
       envTex.dispose();
       renderer.dispose();
     };
