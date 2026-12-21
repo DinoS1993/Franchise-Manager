@@ -178,7 +178,10 @@ export function calculateMatchFinancials(
   const ticketIncome =
     Math.round((rawRevenue * winGateBonus) / 500) * 500 + sponsorWinCash;
 
-  const wageCost = (division?.roster ?? []).reduce((sum, a) => sum + a.wage, 0);
+  const wageCost = (division?.roster ?? []).reduce(
+    (sum, a) => sum + (a.onLoan ? 0 : a.wage),
+    0
+  );
   const netProfit = ticketIncome - wageCost;
 
   const prestigeDelta =

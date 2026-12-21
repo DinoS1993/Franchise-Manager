@@ -19,6 +19,7 @@ import {
   generateLiveAuctions,
 } from './clubOps';
 import { consumeDilemmaMatchBuff, maybeSpawnDilemma } from './dilemmas';
+import { updateClubRecordsFromMatch } from './seasonLifecycle';
 import {
   createInitialBoard,
   createInitialInbox,
@@ -307,6 +308,9 @@ export function swapLineupPlayers(
   const aIsStarter = division.starterIds.includes(playerAId);
   const bIsStarter = division.starterIds.includes(playerBId);
   if (aIsStarter === bIsStarter) return state;
+  const aObj = division.roster.find((a) => a.id === playerAId);
+  const bObj = division.roster.find((a) => a.id === playerBId);
+  if (aObj?.onLoan || bObj?.onLoan) return state;
 
   const starterId = aIsStarter ? playerAId : playerBId;
   const benchId = aIsStarter ? playerBId : playerAId;
@@ -646,6 +650,7 @@ export function commitLeagueMatchResult(
     ...division,
     currentRound: seasonCompleted ? division.currentRound : division.currentRound + 1,
     nextScheduledMatchAt: seasonCompleted ? undefined : now + DAILY_LEAGUE_COOLDOWN_MS,
+    secretCampActive: false,
     prep: nextPrep,
     roster: nextRoster,
     fixtures: nextFixtures,
@@ -698,6 +703,7 @@ export function commitLeagueMatchResult(
     treasury: nextTreasury,
     prestige: nextPrestige,
     trophies: nextTrophies,
+    clubRecords: updateClubRecordsFromMatch(state, matchResult),
     board: nextBoard,
     sponsor: nextSponsor,
     sports: {

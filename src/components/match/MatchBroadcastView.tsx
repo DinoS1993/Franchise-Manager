@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Radio, Sparkles } from 'lucide-react';
 import { getFormationPreset } from '../../engine/tactics';
-import type { Athlete, MatchEvent, SportId, TacticStyle } from '../../types/game';
+import type { Athlete, ClubKitStyle, MatchEvent, SportId, TacticStyle } from '../../types/game';
 import { getSportVenueBackdrop } from '../../utils/venueArt';
 import { AthletePortrait } from '../shared/AthletePortrait';
 
@@ -9,6 +9,7 @@ interface MatchBroadcastViewProps {
   sportId: SportId;
   homeColor: string;
   awayColor: string;
+  userKit?: ClubKitStyle | null;
   homeTeamName: string;
   awayTeamName: string;
   userIsHome: boolean;
@@ -251,6 +252,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   sportId,
   homeColor,
   awayColor,
+  userKit,
   homeTeamName,
   awayTeamName,
   userIsHome,
@@ -768,6 +770,43 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ctx.arc(d.x, d.y, 11.5, 0, Math.PI * 2);
         ctx.fill();
 
+        // Render custom Home/Away Kit pattern trim on user's player discs
+        if (isUserSide && userKit && userKit.pattern !== 'solid') {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, 11.2, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.fillStyle = userKit.secondary;
+          ctx.globalAlpha = 0.72;
+          if (userKit.pattern === 'stripes') {
+            ctx.fillRect(d.x - 7, d.y - 12, 3.2, 24);
+            ctx.fillRect(d.x - 1.6, d.y - 12, 3.2, 24);
+            ctx.fillRect(d.x + 3.8, d.y - 12, 3.2, 24);
+          } else if (userKit.pattern === 'hoops') {
+            ctx.fillRect(d.x - 12, d.y - 6.5, 24, 3.2);
+            ctx.fillRect(d.x - 12, d.y + 2.5, 24, 3.2);
+          } else if (userKit.pattern === 'sash') {
+            ctx.beginPath();
+            ctx.moveTo(d.x - 11, d.y - 9);
+            ctx.lineTo(d.x - 5, d.y - 12);
+            ctx.lineTo(d.x + 12, d.y + 8);
+            ctx.lineTo(d.x + 6, d.y + 12);
+            ctx.closePath();
+            ctx.fill();
+          } else if (userKit.pattern === 'chevron') {
+            ctx.beginPath();
+            ctx.moveTo(d.x - 12, d.y - 4);
+            ctx.lineTo(d.x, d.y + 4);
+            ctx.lineTo(d.x + 12, d.y - 4);
+            ctx.lineTo(d.x + 12, d.y);
+            ctx.lineTo(d.x, d.y + 8);
+            ctx.lineTo(d.x - 12, d.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
         ctx.textAlign = 'center';
@@ -845,7 +884,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [sportId, homeColor, awayColor, homeTeamName, awayTeamName, userIsHome, userFormation]);
+  }, [sportId, homeColor, awayColor, userKit, homeTeamName, awayTeamName, userIsHome, userFormation]);
 
   const showHighlightCard = latestEvent?.type === 'score' && !isFinished;
 

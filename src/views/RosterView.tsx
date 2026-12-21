@@ -28,6 +28,14 @@ import {
 import { createInitialPrep, createInitialSupplies, type TrainingDrillType } from '../engine/clubOps';
 import { resolveDivisionLeadership } from '../engine/league';
 import {
+  MAX_ACTIVE_LOANS_PER_DIVISION,
+  MAX_MENTORSHIPS_PER_SEASON,
+  MAX_SECRET_CAMPS_PER_SEASON,
+  MENTORSHIP_CASH_COST,
+  SECRET_CAMP_CASH_COST,
+  SECRET_CAMP_TOKEN_COST,
+} from '../engine/seasonLifecycle';
+import {
   getAthleteRarity,
   getDefaultDetailedTactics,
   getEffectiveCondition,
@@ -57,11 +65,17 @@ export const RosterView: React.FC = () => {
     trainPlayer,
     playScrimmage,
     triggerRewardedAd,
+    bookSecretCamp,
+    mentorProspect,
+    loanOutAthlete,
+    recallAthlete,
   } = useGame();
 
   const [subTab, setSubTab] = useState<SquadSubTab>('tactics');
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
   const [dossierAthleteId, setDossierAthleteId] = useState<string | null>(null);
+  const [mentorId, setMentorId] = useState<string>('');
+  const [menteeId, setMenteeId] = useState<string>('');
 
   if (!franchise) return null;
 
@@ -167,6 +181,11 @@ export const RosterView: React.FC = () => {
                     ★ {SPECIAL_ABILITY_META[athlete.specialAbility].label}
                   </span>
                 )}
+                {athlete.onLoan && (
+                  <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-indigo-200">
+                    On Loan · {athlete.loanClubName ?? 'Partner Club'}
+                  </span>
+                )}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
                 <span>{athlete.playerRole ?? 'Starter'}</span>
@@ -183,43 +202,66 @@ export const RosterView: React.FC = () => {
           </button>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              disabled={cooldownMs > 0}
-              onClick={() => trainPlayer(sportId, athlete.id)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
-                cooldownMs > 0
-                  ? 'border border-slate-800 bg-slate-900 text-slate-500'
-                  : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-              }`}
-            >
-              {cooldownMs > 0 ? (
-                <>
-                  <Clock className="h-3 w-3" />
-                  <span className="font-mono-num">{formatCountdown(cooldownMs)}</span>
-                </>
-              ) : (
-                <>
-                  <Dumbbell className="h-3 w-3" />
-                  <span>Train</span>
-                </>
-              )}
-            </button>
+            {athlete.onLoan ? (
+              <button
+                type="button"
+                onClick={() => recallAthlete(sportId, athlete.id)}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-500/30"
+              >
+                <span>Recall</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={cooldownMs > 0}
+                  onClick={() => trainPlayer(sportId, athlete.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                    cooldownMs > 0
+                      ? 'border border-slate-800 bg-slate-900 text-slate-500'
+                      : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                  }`}
+                >
+                  {cooldownMs > 0 ? (
+                    <>
+                      <Clock className="h-3 w-3" />
+                      <span className="font-mono-num">{formatCountdown(cooldownMs)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Dumbbell className="h-3 w-3" />
+                      <span>Train</span>
+                    </>
+                  )}
+                </button>
 
-            <button
-              type="button"
-              onClick={() => handleSwapClick(athlete.id)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
-                isSwapSource
-                  ? 'bg-amber-400 text-slate-950'
-                  : isEligibleTarget
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'border border-slate-700 bg-slate-900 text-slate-300'
-              }`}
-            >
-              <ArrowLeftRight className="h-3 w-3" />
-              <span>{isEligibleTarget ? 'Here' : 'Swap'}</span>
-            </button>
+                {!isStarter && (
+                  <button
+                    type="button"
+                    onClick={() => loanOutAthlete(sportId, athlete.id)}
+                    title={`Loan out for Season ${division.season} (0 wages, +3–5 OVR return at S${division.season + 1})`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-500/25"
+                  >
+                    <span>Loan</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSwapClick(athlete.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                    isSwapSource
+                      ? 'bg-amber-400 text-slate-950'
+                      : isEligibleTarget
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'border border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  <ArrowLeftRight className="h-3 w-3" />
+                  <span>{isEligibleTarget ? 'Here' : 'Swap'}</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -725,18 +767,178 @@ export const RosterView: React.FC = () => {
               <span>Watch Rewarded Ad → +3 Green Rest & +2 Blue Morale Packs</span>
             </button>
           </section>
+
+          {/* Phase 3: Secret Training Camp (OSM-style) */}
+          {(() => {
+            const campsUsed = division.secretCampsUsed ?? 0;
+            const campActive = Boolean(division.secretCampActive);
+            const canBookCamp =
+              !campActive &&
+              campsUsed < MAX_SECRET_CAMPS_PER_SEASON &&
+              franchise.treasury >= SECRET_CAMP_CASH_COST &&
+              franchise.tokens >= SECRET_CAMP_TOKEN_COST;
+
+            return (
+              <section className="surface-card space-y-3 rounded-2xl border border-amber-500/30 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                      Closed-Door Pre-Match Retreat
+                    </p>
+                    <h3 className="font-display text-xl font-extrabold uppercase text-white">
+                      Secret Training Camp
+                    </h3>
+                  </div>
+                  <span className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 font-mono-num text-[11px] font-bold text-amber-200">
+                    {campsUsed}/{MAX_SECRET_CAMPS_PER_SEASON} Used
+                  </span>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Take the {config.shortName} squad into a private camp before a decisive league clash or derby.
+                  Arms <strong className="text-emerald-300">+5% ATT · +5% DEF · +4% CTRL</strong> for your next league fixture.
+                </p>
+
+                {campActive ? (
+                  <div className="flex items-center justify-between rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-200">
+                    <span>Secret Camp ARMED for next match (+5% ATT / +5% DEF / +4% CTRL)</span>
+                    <Sparkles className="h-4 w-4 text-emerald-300" />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canBookCamp}
+                    onClick={() => bookSecretCamp(sportId)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-extrabold uppercase tracking-wide text-slate-950 transition hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
+                  >
+                    <Flame className="h-4 w-4" />
+                    <span>
+                      {campsUsed >= MAX_SECRET_CAMPS_PER_SEASON
+                        ? `Season Limit Reached (${MAX_SECRET_CAMPS_PER_SEASON}/${MAX_SECRET_CAMPS_PER_SEASON})`
+                        : `Book Secret Camp · ${formatCurrency(SECRET_CAMP_CASH_COST, true)} + ${SECRET_CAMP_TOKEN_COST}T`}
+                    </span>
+                  </button>
+                )}
+              </section>
+            );
+          })()}
+
+          {/* Phase 3: Veteran-to-Youth Mentorship */}
+          {(() => {
+            const mentorshipsUsed = division.mentorshipsUsed ?? 0;
+            const eligibleMentors = division.roster.filter(
+              (a) => !a.onLoan && a.age >= 26 && a.overall >= 70 && Boolean(a.specialAbility)
+            );
+            const eligibleMentees = division.roster.filter(
+              (a) => !a.onLoan && a.age <= 23
+            );
+            const activeMentorId = eligibleMentors.some((m) => m.id === mentorId)
+              ? mentorId
+              : (eligibleMentors[0]?.id ?? '');
+            const activeMenteeId = eligibleMentees.some(
+              (m) => m.id === menteeId && m.id !== activeMentorId
+            )
+              ? menteeId
+              : (eligibleMentees.find((m) => m.id !== activeMentorId)?.id ?? '');
+            const canMentor =
+              mentorshipsUsed < MAX_MENTORSHIPS_PER_SEASON &&
+              Boolean(activeMentorId) &&
+              Boolean(activeMenteeId) &&
+              franchise.treasury >= MENTORSHIP_CASH_COST;
+
+            return (
+              <section className="surface-card space-y-3 rounded-2xl border border-sky-500/30 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                      Academy Trait Inheritance
+                    </p>
+                    <h3 className="font-display text-xl font-extrabold uppercase text-white">
+                      Veteran Mentorship
+                    </h3>
+                  </div>
+                  <span className="rounded-lg border border-sky-500/35 bg-sky-500/15 px-2.5 py-1 font-mono-num text-[11px] font-bold text-sky-200">
+                    {mentorshipsUsed}/{MAX_MENTORSHIPS_PER_SEASON} Season
+                  </span>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Pair a senior icon (Age 26+, OVR 70+ with Special Trait) with a prospect (Age ≤23) to pass on their
+                  trait and grant <strong className="text-sky-300">+2 OVR / +3 POT</strong>.
+                </p>
+
+                {eligibleMentors.length === 0 || eligibleMentees.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-400">
+                    {eligibleMentors.length === 0
+                      ? 'Need an Age 26+ / OVR 70+ veteran with a Special Trait to serve as Mentor.'
+                      : 'Need an Age ≤23 prospect in this division to mentor.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="text-[11px] text-slate-400">
+                      <span className="mb-1 block font-bold uppercase text-amber-300">Veteran Mentor</span>
+                      <select
+                        value={activeMentorId}
+                        onChange={(e) => setMentorId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-semibold text-white"
+                      >
+                        {eligibleMentors.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.overall} OVR · ★ {SPECIAL_ABILITY_META[m.specialAbility!].label})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-slate-400">
+                      <span className="mb-1 block font-bold uppercase text-sky-300">Youth Prospect</span>
+                      <select
+                        value={activeMenteeId}
+                        onChange={(e) => setMenteeId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-semibold text-white"
+                      >
+                        {eligibleMentees
+                          .filter((m) => m.id !== activeMentorId)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} (Age {m.age} · {m.overall}/{m.potential} POT)
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={!canMentor}
+                  onClick={() => mentorProspect(sportId, activeMentorId, activeMenteeId)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 py-2.5 text-xs font-extrabold uppercase tracking-wide text-slate-950 transition hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>
+                    {mentorshipsUsed >= MAX_MENTORSHIPS_PER_SEASON
+                      ? 'Mentorship Completed This Season'
+                      : `Run Mentorship · ${formatCurrency(MENTORSHIP_CASH_COST, true)}`}
+                  </span>
+                </button>
+              </section>
+            );
+          })()}
         </div>
       )}
 
       {/* SUB-TAB 3: FULL ROSTER & ABILITIES */}
       {subTab === 'roster' && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
             <span>
               {config.shortName} Squad: <strong className="text-white">{division.roster.length}/{config.maxSquadSize}</strong> · Matchday Wages{' '}
-              <strong className="font-mono-num text-slate-200">{formatCurrency(totalWage, true)}</strong>
+              <strong className="font-mono-num text-slate-200">{formatCurrency(totalWage, true)}</strong> · Loans{' '}
+              <strong className="font-mono-num text-indigo-300">
+                {division.roster.filter((a) => a.onLoan).length}/{MAX_ACTIVE_LOANS_PER_DIVISION}
+              </strong>
             </span>
-            <span>Tap any player for Green/Blue Packs, Special Abilities & Contract</span>
+            <span>Tap any player for Packs/Dossier, or Loan bench youth for +3–5 OVR growth</span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

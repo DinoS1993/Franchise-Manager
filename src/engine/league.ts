@@ -13,6 +13,7 @@ import type {
 } from '../types/game';
 import { ageAndDevelopRoster, generateStarterRoster, getLineupAverageRating } from './athlete';
 import { clamp, createId, createRng, type Rng } from './rng';
+import { computeSeasonAwards } from './seasonLifecycle';
 
 const AI_TEAM_COLORS = [
   '#EF4444',
@@ -674,6 +675,8 @@ export function buildSeasonSummary(division: SportDivisionState, now: number): S
 
   const mvp = [...division.roster].sort((a, b) => b.overall - a.overall)[0];
 
+  const awards = computeSeasonAwards(division);
+
   return {
     season: division.season,
     sportId: division.sportId,
@@ -683,13 +686,14 @@ export function buildSeasonSummary(division: SportDivisionState, now: number): S
     prizeMoney,
     prestigeBonus,
     topScorerOrMvp: mvp ? `${mvp.name} (${mvp.overall} OVR)` : 'Squad Effort',
+    awards,
     completedAt: now,
   };
 }
 
 /**
  * Rolls a completed 22-round (12-team) division into Season N+1:
- * awards prize money & prestige, ages & develops players, and generates fresh fixtures.
+ * awards prize money & prestige, ages & develops players, returns loanees with growth, and generates fresh fixtures.
  */
 export function startNextSeason(
   state: FranchiseState,
@@ -705,10 +709,37 @@ export function startNextSeason(
 
   const summary = division.pendingSeasonSummary;
   const youthLvl = state.facilities.youth_academy?.level ?? 1;
-  const developedRoster = ageAndDevelopRoster(division.roster, youthLvl, rng).map((a) => ({
-    ...a,
-    seasonStats: undefined,
-  }));
+  const developedRoster = ageAndDevelopRoster(division.roster, youthLvl, rng).map((a) => {
+    if (a.onLoan) {
+      const loanBoost = rng.int(3, 5);
+      const nextAtt = clamp(a.attack + loanBoost, 40, a.potential);
+      const nextDef = clamp(a.defense + loanBoost, 40, a.potential);
+      const nextPhys = clamp(a.physical + Math.max(2, loanBoost - 1), 40, a.potential);
+      const nextIq = clamp(a.tacticalIQ + loanBoost, 40, a.potential);
+      const nextOvr = clamp(
+        Math.round((nextAtt + nextDef + nextPhys + nextIq) / 4),
+        Math.min(a.potential, a.overall + 3),
+        a.potential
+      );
+      return {
+        ...a,
+        attack: nextAtt,
+        defense: nextDef,
+        physical: nextPhys,
+        tacticalIQ: nextIq,
+        overall: nextOvr,
+        sharpness: clamp((a.sharpness ?? 75) + 8, 50, 100),
+        onLoan: false,
+        loanClubName: undefined,
+        loanReturnSeason: undefined,
+        seasonStats: undefined,
+      };
+    }
+    return {
+      ...a,
+      seasonStats: undefined,
+    };
+  });
   const isRelegated = division.divisionTier > 1 && summary.userRank >= division.teams.length - 1;
   const nextTier =
     summary.userRank <= 2
@@ -727,6 +758,9 @@ export function startNextSeason(
     currentRound: 1,
     roster: developedRoster,
     rivalTeamId: pickDefaultRivalTeamId(nextTeams, userRating),
+    secretCampsUsed: 0,
+    secretCampActive: false,
+    mentorshipsUsed: 0,
     teams: nextTeams,
     fixtures: nextFixtures,
     cup: undefined,

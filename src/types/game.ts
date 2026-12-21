@@ -205,6 +205,9 @@ export interface Athlete {
   lastPraisedAt?: number;
   lastTrainedAt?: number;
   seasonStats?: AthleteSeasonStats;
+  onLoan?: boolean;
+  loanClubName?: string;
+  loanReturnSeason?: number;
 }
 
 export type CrestShapeId = 'classic' | 'hexagon' | 'circle' | 'royal' | 'diamond' | 'vanguard';
@@ -220,6 +223,21 @@ export interface ClubCrestConfig {
   accentColor: string;
 }
 
+export type ClubKitPattern = 'solid' | 'stripes' | 'hoops' | 'sash' | 'chevron';
+
+export interface ClubKitStyle {
+  primary: string;
+  secondary: string;
+  accent: string;
+  pattern: ClubKitPattern;
+}
+
+export interface ClubKitsConfig {
+  home: ClubKitStyle;
+  away: ClubKitStyle;
+  sponsorText: string;
+}
+
 export interface ClubIdentity {
   name: string;
   shortCode: string;
@@ -227,6 +245,7 @@ export interface ClubIdentity {
   primaryColor: string;
   secondaryColor: string;
   crest?: ClubCrestConfig;
+  kits?: ClubKitsConfig;
   foundedAt: number;
 }
 
@@ -512,6 +531,13 @@ export interface DivisionCupState {
   rewardClaimed?: boolean;
 }
 
+export interface SeasonAwards {
+  mvp: { name: string; statLine: string };
+  topScorer: { name: string; statLine: string };
+  youngStar: { name: string; statLine: string };
+  defensiveWall: { name: string; statLine: string };
+}
+
 export interface SeasonSummary {
   season: number;
   sportId: SportId;
@@ -521,6 +547,7 @@ export interface SeasonSummary {
   prizeMoney: number;
   prestigeBonus: number;
   topScorerOrMvp: string;
+  awards?: SeasonAwards;
   completedAt: number;
 }
 
@@ -539,6 +566,9 @@ export interface SportDivisionState {
   captainId?: string;
   specialistId?: string;
   rivalTeamId?: string;
+  secretCampsUsed?: number;
+  secretCampActive?: boolean;
+  mentorshipsUsed?: number;
   teams: LeagueTeam[];
   fixtures: Fixture[];
   cup?: DivisionCupState;
@@ -551,6 +581,8 @@ export interface TransferTarget {
   id: string;
   athlete: Athlete;
   price: number;
+  originalPrice?: number;
+  negotiated?: boolean;
   isFreeAgent: boolean;
   listedAt: number;
 }
@@ -598,6 +630,7 @@ export interface DailyState {
   loginClaimed: boolean;
   adsWatchedToday: number;
   maxAdsPerDay: number;
+  drawFrenzyPlayedDayKey?: string;
   quests: DailyQuest[];
 }
 
@@ -776,6 +809,17 @@ export interface ClubAssociation {
   updatedAt: number;
 }
 
+export interface ClubRecords {
+  biggestWinMargin: number;
+  biggestWinSummary: string;
+  currentWinStreak: number;
+  longestWinStreak: number;
+  highestMatchRating: number;
+  highestMatchRatingSummary: string;
+  totalWins: number;
+  totalGoalsOrPoints: number;
+}
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
@@ -797,6 +841,7 @@ export interface FranchiseState {
   associationId?: string | null;
   associationWeekKey?: string;
   associationClaimedChests?: number[];
+  clubRecords?: ClubRecords;
   hallOfFame?: HallOfFameEntry[];
   legacyMonumentLevel?: number; // Infinite post-max prestige & treasury sink!
   legendTrophies?: number; // Permanent Clash-style Legends League trophies

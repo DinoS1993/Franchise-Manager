@@ -326,6 +326,55 @@ export const LeagueView: React.FC = () => {
                 </span>
               )}
             </div>
+
+            {/* End-of-Season Awards Gala */}
+            {division.pendingSeasonSummary.awards && (
+              <div className="mt-3 rounded-xl border border-amber-500/30 bg-slate-950/75 p-3">
+                <p className="mb-2 text-[10px] font-extrabold uppercase tracking-widest text-amber-300">
+                  End-of-Season Awards Gala
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    {
+                      title: 'Club MVP',
+                      name: division.pendingSeasonSummary.awards.mvp.name,
+                      stat: division.pendingSeasonSummary.awards.mvp.statLine,
+                      accent: 'border-amber-400/50 text-amber-300',
+                    },
+                    {
+                      title: 'Golden Boot',
+                      name: division.pendingSeasonSummary.awards.topScorer.name,
+                      stat: division.pendingSeasonSummary.awards.topScorer.statLine,
+                      accent: 'border-emerald-400/40 text-emerald-300',
+                    },
+                    {
+                      title: 'Young Star',
+                      name: division.pendingSeasonSummary.awards.youngStar.name,
+                      stat: division.pendingSeasonSummary.awards.youngStar.statLine,
+                      accent: 'border-sky-400/40 text-sky-300',
+                    },
+                    {
+                      title: 'Defensive Wall',
+                      name: division.pendingSeasonSummary.awards.defensiveWall.name,
+                      stat: division.pendingSeasonSummary.awards.defensiveWall.statLine,
+                      accent: 'border-cyan-400/40 text-cyan-300',
+                    },
+                  ].map((award) => (
+                    <div
+                      key={award.title}
+                      className={`rounded-lg border bg-slate-900/80 px-2.5 py-2 ${award.accent.split(' ')[0]}`}
+                    >
+                      <p className={`text-[9px] font-extrabold uppercase tracking-wider ${award.accent.split(' ')[1]}`}>
+                        {award.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs font-bold text-white">{award.name}</p>
+                      <p className="font-mono-num text-[10px] text-slate-400">{award.stat}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => advanceSeason(sportId)}

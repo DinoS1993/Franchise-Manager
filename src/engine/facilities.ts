@@ -257,9 +257,19 @@ export function upgradeFacilitySubWing(
   };
 }
 
+/**
+ * 8–12 Month F2P Facility Economy Curve:
+ * - Lv.0 -> Lv.6 uses each facility's core multiplier (fast early/mid progression)
+ * - Lv.7 -> Lv.15 smoothly tapers to 1.16x per level so full 100% Lv.15 Campus + Sub-Wings + Staff
+ *   lands cleanly at ~€700M (~8–12 real months F2P) instead of an unreachable multi-billion cliff.
+ */
 export function getFacilityUpgradeCost(facilityId: FacilityId, currentLevel: number): number {
   const spec = FACILITY_SPECS[facilityId];
-  const raw = spec.baseCost * Math.pow(spec.costMultiplier, Math.max(0, currentLevel));
+  const lvl = Math.max(0, currentLevel);
+  const raw =
+    lvl <= 6
+      ? spec.baseCost * Math.pow(spec.costMultiplier, lvl)
+      : spec.baseCost * Math.pow(spec.costMultiplier, 6) * Math.pow(1.16, lvl - 6);
   return Math.round(raw / 5000) * 5000;
 }
 

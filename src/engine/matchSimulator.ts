@@ -246,6 +246,10 @@ export function computeMatchTeamStrengths(params: {
   const dilemmaBuff = state.dilemmaMatchBuff;
   const dilemmaAttEdge = (dilemmaBuff?.attackBonusPct ?? 0) / 100;
   const dilemmaDefEdge = (dilemmaBuff?.defenseBonusPct ?? 0) / 100;
+  const secretCampActive = Boolean(division.secretCampActive);
+  const campAttEdge = secretCampActive ? 0.05 : 0;
+  const campDefEdge = secretCampActive ? 0.05 : 0;
+  const campCtrlEdge = secretCampActive ? 0.04 : 0;
 
   // Total Manager + FM modifiers: Training Prep, Staff Tactician, Condition, Team Cohesion & Campus Sub-Wings
   const prep = division.prep;
@@ -271,15 +275,20 @@ export function computeMatchTeamStrengths(params: {
       ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5) / 100 +
       setPieceEdge +
       specialistAttEdge +
-      dilemmaAttEdge;
+      dilemmaAttEdge +
+      campAttEdge;
     const prepDef =
       1 +
       ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100 +
       analyticsEdge +
       captainDefEdge +
-      dilemmaDefEdge;
+      dilemmaDefEdge +
+      campDefEdge;
     const prepCtrl =
-      1 + ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100 + captainCtrlEdge;
+      1 +
+      ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100 +
+      captainCtrlEdge +
+      campCtrlEdge;
     const attack =
       str.attack * prepAtt * condFactor * cohesionFactor * lowTicketHomeBoost * hofAuraFactor +
       (liveBoost?.attackDelta ?? 0);
@@ -340,7 +349,9 @@ export function computeMatchTeamStrengths(params: {
     captainActive,
     specialistActive,
     isDerby,
-    dilemmaBuffLabel: dilemmaBuff?.label ?? null,
+    dilemmaBuffLabel: secretCampActive
+      ? 'Secret Camp (+5%)'
+      : (dilemmaBuff?.label ?? null),
   };
 }
 

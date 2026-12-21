@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { getSportConfig } from '../../data/sports';
 import { useGame, type ActiveMatchSession } from '../../context/GameContext';
+import { getResolvedClubKits } from '../../engine/kitDesigner';
 import { computeLiveWinProbability, predictMatchProbability } from '../../engine/matchSimulator';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
 import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
@@ -467,6 +468,21 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     [division?.roster, liveStarterIds]
   );
 
+  const resolvedKits = franchise ? getResolvedClubKits(franchise.club) : null;
+  const userActiveKit = resolvedKits
+    ? match.userIsHome
+      ? resolvedKits.home
+      : resolvedKits.away
+    : null;
+  const effectiveHomeColor =
+    match.userIsHome && userActiveKit
+      ? userActiveKit.primary
+      : (match.homeColor ?? '#0EA5E9');
+  const effectiveAwayColor =
+    !match.userIsHome && userActiveKit
+      ? userActiveKit.primary
+      : (match.awayColor ?? '#EF4444');
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-2 backdrop-blur-md sm:p-3"
@@ -584,8 +600,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               {visualEngine === 'broadcast' ? (
                 <MatchBroadcastView
                   sportId={match.sportId}
-                  homeColor={match.homeColor ?? '#0EA5E9'}
-                  awayColor={match.awayColor ?? '#EF4444'}
+                  homeColor={effectiveHomeColor}
+                  awayColor={effectiveAwayColor}
+                  userKit={userActiveKit}
                   homeTeamName={match.homeTeamName}
                   awayTeamName={match.awayTeamName}
                   userIsHome={match.userIsHome}
@@ -599,8 +616,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               ) : (
                 <Match3DScene
                   sportId={match.sportId}
-                  homeColor={match.homeColor ?? '#0EA5E9'}
-                  awayColor={match.awayColor ?? '#EF4444'}
+                  homeColor={effectiveHomeColor}
+                  awayColor={effectiveAwayColor}
                   userIsHome={match.userIsHome}
                   userTactic={liveTactic}
                   userFormation={liveFormation}
@@ -616,7 +633,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <div className="flex items-center gap-1.5">
                   <span
                     className="h-3.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: match.homeColor ?? '#0EA5E9' }}
+                    style={{ backgroundColor: effectiveHomeColor }}
                   />
                   <span className="max-w-[95px] truncate font-display text-sm font-bold uppercase text-white">
                     {match.homeTeamName}
@@ -631,7 +648,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   </span>
                   <span
                     className="h-3.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: match.awayColor ?? '#EF4444' }}
+                    style={{ backgroundColor: effectiveAwayColor }}
                   />
                 </div>
                 <span className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-sky-300">

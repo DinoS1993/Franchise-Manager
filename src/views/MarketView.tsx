@@ -28,6 +28,7 @@ export const MarketView: React.FC = () => {
     franchise,
     now,
     buyTarget,
+    negotiateTarget,
     forceRefreshMarket,
     bidOnAuction,
     startScoutMission,
@@ -374,26 +375,67 @@ export const MarketView: React.FC = () => {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => buyTarget(target.id)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
-                        disabled
-                          ? 'border border-slate-800 bg-slate-900 text-slate-500'
-                          : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                      }`}
-                    >
-                      <UserCheck className="h-3.5 w-3.5" />
-                      <span>
-                        {squadFull
-                          ? 'Full'
-                          : !canAfford
-                            ? formatCurrency(target.price, true)
-                            : `Sign · ${formatCurrency(target.price, true)}`}
-                      </span>
-                    </button>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => buyTarget(target.id)}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
+                          disabled
+                            ? 'border border-slate-800 bg-slate-900 text-slate-500'
+                            : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        }`}
+                      >
+                        <UserCheck className="h-3.5 w-3.5" />
+                        <span>
+                          {squadFull
+                            ? 'Full'
+                            : !canAfford
+                              ? formatCurrency(target.price, true)
+                              : `Sign · ${formatCurrency(target.price, true)}`}
+                        </span>
+                      </button>
+                      {target.originalPrice && target.originalPrice > target.price && (
+                        <span className="font-mono-num text-[10px] text-emerald-300">
+                          <s className="text-slate-500">{formatCurrency(target.originalPrice, true)}</s> Deal Agreed!
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Transfer Counter-Offer Negotiations */}
+                  {!target.isFreeAgent && target.price > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px]">
+                      {target.negotiated ? (
+                        <span className="text-slate-400">
+                          {target.originalPrice && target.originalPrice > target.price
+                            ? 'Transfer fee negotiated down — ready to sign!'
+                            : 'Selling club rejected counter-offer — asking price stands.'}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="text-slate-400">Counter-offer selling club:</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => negotiateTarget(target.id, 'cash_discount')}
+                              className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-bold text-sky-200 hover:bg-sky-500/25"
+                            >
+                              Negotiate (-12%)
+                            </button>
+                            <button
+                              type="button"
+                              disabled={franchise.tokens < 3}
+                              onClick={() => negotiateTarget(target.id, 'cash_plus_tokens')}
+                              className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                            >
+                              Offer +3T (-20%)
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -82,12 +82,24 @@ import {
   recruitPartnerClubIntoAssociation,
   syncAssociationWeek,
 } from '../engine/associations';
+import { updateClubKits } from '../engine/kitDesigner';
+import {
+  commitDrawFrenzyResult,
+  type DrawFrenzyStash,
+} from '../engine/miniEvent';
 import {
   clearFinishedOmniShowdown,
   playFullOmniShowdown,
   playNextOmniShowdownLeg,
   startOmniShowdown,
 } from '../engine/omniShowdown';
+import {
+  activateSecretTrainingCamp,
+  negotiateTransferTarget,
+  recallLoanedAthlete,
+  runVeteranMentorship,
+  sendAthleteOnSeasonLoan,
+} from '../engine/seasonLifecycle';
 import {
   buyTransferTarget,
   forceRefreshTransferMarket,
@@ -102,6 +114,7 @@ import {
 } from '../services/storage';
 import type {
   ClubAssociation,
+  ClubKitsConfig,
   DivisionTactics,
   FacilityId,
   FranchiseState,
@@ -235,6 +248,16 @@ export interface GameContextValue {
   leaveAssociation: () => Promise<void>;
   playAssociationMatch: (sportId: SportId) => Promise<void>;
   claimAssociationChest: (tier: 1 | 2 | 3) => void;
+  bookSecretCamp: (sportId: SportId) => void;
+  mentorProspect: (sportId: SportId, mentorId: string, menteeId: string) => void;
+  loanOutAthlete: (sportId: SportId, athleteId: string) => void;
+  recallAthlete: (sportId: SportId, athleteId: string) => void;
+  negotiateTarget: (targetId: string, offerType: 'cash_discount' | 'cash_plus_tokens') => void;
+  collectDrawFrenzy: (
+    stash: DrawFrenzyStash,
+    opts?: { spentExtraTicketTokens?: number; spentRescueTokens?: number }
+  ) => void;
+  saveClubKits: (kits: ClubKitsConfig) => void;
   refreshOnlineClubs: () => Promise<void>;
   advanceSeason: (sportId: SportId) => void;
   triggerRewardedAd: (
@@ -1434,6 +1457,130 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [association, commitFranchise, pushToast]
   );
 
+  const bookSecretCamp = useCallback(
+    (sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = activateSecretTrainingCamp(current, sportId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not activate Secret Training Camp.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast('Secret Training Camp active! +5% ATT / +5% DEF / +4% CTRL next match.', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const mentorProspect = useCallback(
+    (sportId: SportId, mentorId: string, menteeId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = runVeteranMentorship(current, sportId, mentorId, menteeId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Mentorship unavailable.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `Mentorship Complete! Passed "${res.traitLabel}" trait + OVR/Potential boost!`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const loanOutAthlete = useCallback(
+    (sportId: SportId, athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = sendAthleteOnSeasonLoan(current, sportId, athleteId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not loan athlete.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `Loan Agreed! Player sent to ${res.loanClub} (wages waived, returns next season +3–5 OVR).`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const recallAthlete = useCallback(
+    (sportId: SportId, athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = recallLoanedAthlete(current, sportId, athleteId, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not recall athlete.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast('Player recalled from loan back to active bench.', 'info');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const negotiateTarget = useCallback(
+    (targetId: string, offerType: 'cash_discount' | 'cash_plus_tokens') => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = negotiateTransferTarget(current, targetId, offerType, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Negotiation unavailable.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      if (res.accepted) {
+        pushToast(
+          `Counter-Offer Accepted! Fee lowered to ${formatCurrency(res.newPrice ?? 0, true)}!`,
+          'success'
+        );
+      } else {
+        pushToast('Selling club rejected your counter-offer — asking price stands.', 'info');
+      }
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const collectDrawFrenzy = useCallback(
+    (
+      stash: DrawFrenzyStash,
+      opts: { spentExtraTicketTokens?: number; spentRescueTokens?: number } = {}
+    ) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = commitDrawFrenzyResult(current, stash, opts, Date.now());
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Could not collect Draw Frenzy rewards.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      const totalItems = stash.cash + stash.tokens + stash.restPacks + stash.moralePacks + stash.passXp;
+      if (totalItems > 0) {
+        pushToast(
+          `Draw Frenzy Cashed Out! +${formatCurrency(stash.cash, true)} · +${stash.tokens}T · +${stash.restPacks + stash.moralePacks} Packs`,
+          'success'
+        );
+      } else {
+        pushToast('Red Card Bust! Better luck in tomorrow’s free Draw Frenzy.', 'info');
+      }
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const saveClubKits = useCallback(
+    (kits: ClubKitsConfig) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      commitFranchise(updateClubKits(current, kits, Date.now()));
+      pushToast('Custom Home & Away Kits saved! Applied to 2D & 3D matchdays.', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
   const advanceSeason = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
@@ -1584,6 +1731,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       leaveAssociation,
       playAssociationMatch,
       claimAssociationChest,
+      bookSecretCamp,
+      mentorProspect,
+      loanOutAthlete,
+      recallAthlete,
+      negotiateTarget,
+      collectDrawFrenzy,
+      saveClubKits,
       refreshOnlineClubs,
       advanceSeason,
       triggerRewardedAd,
@@ -1607,6 +1761,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       launchOmniShowdown, simOmniShowdownLeg, simFullOmniShowdown, dismissOmniShowdown,
       refreshAssociation, createAssociation, joinAssociationByCode, recruitAssociationPartner,
       leaveAssociation, playAssociationMatch, claimAssociationChest,
+      bookSecretCamp, mentorProspect, loanOutAthlete, recallAthlete, negotiateTarget, collectDrawFrenzy, saveClubKits,
       refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
