@@ -6,6 +6,7 @@ import {
   Building2,
   Clock,
   Coins,
+  Eye,
   GraduationCap,
   Hammer,
   Landmark,
@@ -34,7 +35,16 @@ import {
   getMaxSimultaneousBuilders,
   getSubUpgradeCost,
 } from '../engine/facilities';
+import {
+  getCampusOverallEvolution,
+  getFacilityStageMeta,
+  getFacilityStageMetaByTier,
+  getNextVisualTierMilestone,
+  VISUAL_TIER_THRESHOLDS,
+  type FacilityVisualTier,
+} from '../engine/facilityVisuals';
 import type { FacilityId } from '../types/game';
+import { FacilityBuildingArt } from '../components/campus/FacilityBuildingArt';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getFacilityBackdrop } from '../utils/venueArt';
@@ -62,6 +72,7 @@ export const CampusView: React.FC = () => {
     triggerRewardedAd,
   } = useGame();
   const [selectedId, setSelectedId] = useState<FacilityId>('youth_academy');
+  const [previewTier, setPreviewTier] = useState<FacilityVisualTier | null>(null);
 
   if (!franchise) return null;
 
@@ -90,75 +101,135 @@ export const CampusView: React.FC = () => {
   const scoutReady = canScoutAcademy(franchise, now);
   const scoutCountdown = Math.max(0, franchise.academy.nextScoutingAt - now);
 
+  const campusEvo = getCampusOverallEvolution(franchise);
+  const currentStage = getFacilityStageMeta(selectedId, fac.level);
+  const shownStage =
+    previewTier !== null
+      ? getFacilityStageMetaByTier(selectedId, previewTier)
+      : currentStage;
+  const nextVisualMilestone = getNextVisualTierMilestone(selectedId, fac.level);
+  const selectedSubTotal = Object.values(fac.subLevels ?? {}).reduce((a, b) => a + b, 0);
+
+  const handleSelectFacility = (fid: FacilityId) => {
+    setSelectedId(fid);
+    setPreviewTier(null);
+  };
+
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.45fr_1fr]">
-      {/* LEFT: 8-Landmark Interactive 3D Isometric Aerial Club Campus Map */}
+      {/* LEFT: 8-Landmark Interactive Evolving Isometric Club Campus Map */}
       <section className="surface-card relative flex flex-col overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800/90 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 px-4 py-2.5">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-              8 Campus Facilities · Tap Any Building to Open Sub-Departments
+              {campusEvo.title} · {campusEvo.totalLevels}/{campusEvo.maxLevels} Campus Lvls ({campusEvo.completionPct}%)
             </p>
             <h2 className="font-display text-xl font-extrabold uppercase text-white">
               {franchise.club.name} Campus
             </h2>
           </div>
 
-          <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-300">
-            <Hammer className="h-3.5 w-3.5" />
-            Builders {activeBuilders}/{maxBuilders}
-          </span>
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[10px] text-slate-300 sm:flex">
+              <span className="font-bold text-emerald-300">{campusEvo.builtCount}/8</span>
+              <span>Built</span>
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-300"
+                  style={{ width: `${Math.max(4, campusEvo.completionPct)}%` }}
+                />
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-300">
+              <Hammer className="h-3.5 w-3.5" />
+              Builders {activeBuilders}/{maxBuilders}
+            </span>
+          </div>
         </div>
 
         <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0A101C]">
+          {/* Atmospheric terrain backdrop dimmed subtly so evolving isometric buildings stand out */}
           <img
             src="/assets/campus_aerial.jpg"
             alt="3D Isometric Multi-Sport Club Campus Map"
-            className="h-full w-full select-none object-cover"
+            className="h-full w-full select-none object-cover opacity-55 saturate-75"
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B101B]/65 via-transparent to-[#0B101B]/25" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080E1B]/85 via-[#0B1324]/30 to-[#080E1B]/45" />
 
           {FACILITY_ORDER.map((fid) => {
             const fSpec = FACILITY_SPECS[fid];
-            const fState = franchise.facilities[fid];
-            const FIcon = FACILITY_ICONS[fid];
+            const fState = franchise.facilities[fid] ?? {
+              id: fid,
+              level: fSpec.initialLevel,
+              upgradeEndsAt: null,
+              subLevels: {},
+            };
             const rem = getFacilityRemainingMs(fState, now);
             const busy = rem > 0;
             const isSel = selectedId === fid;
-            const subTotal = Object.values(fState?.subLevels ?? {}).reduce((a, b) => a + b, 0);
+            const subTotal = Object.values(fState.subLevels ?? {}).reduce((a, b) => a + b, 0);
+            const stage = getFacilityStageMeta(fid, fState.level);
 
             return (
               <button
                 key={fid}
                 id={`campus-pin-${fid}`}
                 type="button"
-                onClick={() => setSelectedId(fid)}
+                onClick={() => handleSelectFacility(fid)}
                 style={{ left: `${fSpec.mapPosition.xPct}%`, top: `${fSpec.mapPosition.yPct}%` }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
-                  isSel ? 'z-20 scale-110' : 'z-10 hover:scale-105'
+                className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
+                  isSel ? 'z-20 scale-110' : 'z-10 hover:z-20 hover:scale-105'
                 }`}
+                title={`${fSpec.name} — ${stage.stageName} (Lv.${fState.level})`}
               >
-                <div
-                  className={`flex items-center gap-1.5 rounded-xl border px-2 py-1 shadow-xl backdrop-blur-md ${
-                    busy
-                      ? 'border-amber-400 bg-amber-950/90 text-amber-200'
-                      : isSel
-                        ? 'border-sky-400 bg-slate-950/94 text-white ring-2 ring-sky-400/50'
-                        : (fState?.level ?? 0) === 0
-                          ? 'border-slate-600/80 bg-slate-950/85 text-slate-300'
-                          : 'border-slate-700/90 bg-slate-950/88 text-white'
-                  }`}
-                >
-                  <FIcon className={`h-3.5 w-3.5 ${busy ? 'animate-bounce text-amber-400' : 'text-sky-400'}`} />
-                  <div className="text-left leading-tight">
-                    <p className="whitespace-nowrap text-[10px] font-bold">{fSpec.shortName}</p>
-                    <p className="font-mono-num text-[9px] font-semibold text-slate-300">
+                <div className="flex flex-col items-center">
+                  {/* Live Evolving Isometric Architectural Building */}
+                  <FacilityBuildingArt
+                    facilityId={fid}
+                    level={fState.level}
+                    primaryColor={franchise.club.primaryColor}
+                    secondaryColor={franchise.club.secondaryColor}
+                    isUpgrading={busy}
+                    subWingCount={subTotal}
+                    className={`h-14 w-20 drop-shadow-[0_8px_14px_rgba(0,0,0,0.85)] transition-all sm:h-[68px] sm:w-[96px] ${
+                      isSel ? 'drop-shadow-[0_0_16px_rgba(56,189,248,0.65)]' : ''
+                    }`}
+                  />
+
+                  {/* Compact Label Pill anchored below building */}
+                  <div
+                    className={`-mt-2 flex items-center gap-1 rounded-lg border px-1.5 py-0.5 shadow-lg backdrop-blur-md ${
+                      busy
+                        ? 'border-amber-400 bg-amber-950/95 text-amber-200'
+                        : isSel
+                          ? 'border-sky-400 bg-slate-950/95 text-white ring-1 ring-sky-400/50'
+                          : fState.level === 0
+                            ? 'border-slate-600/80 bg-slate-950/85 text-slate-300'
+                            : stage.tier >= 4
+                              ? 'border-amber-300/70 bg-slate-950/92 text-amber-100'
+                              : 'border-slate-700/90 bg-slate-950/90 text-white'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap text-[9px] font-extrabold">
+                      {fSpec.shortName}
+                    </span>
+                    <span
+                      className={`font-mono-num text-[9px] font-bold ${
+                        busy
+                          ? 'text-amber-300'
+                          : fState.level === 0
+                            ? 'text-slate-400'
+                            : stage.tier >= 4
+                              ? 'text-amber-300'
+                              : 'text-sky-300'
+                      }`}
+                    >
                       {busy
                         ? formatCountdown(rem)
-                        : (fState?.level ?? 0) === 0
-                          ? 'Build Plot'
-                          : `Lv.${fState.level}${subTotal > 0 ? ` +${subTotal}` : ''}`}
-                    </p>
+                        : fState.level === 0
+                          ? 'Plot'
+                          : `Lv.${fState.level}`}
+                    </span>
                   </div>
                 </div>
               </button>
@@ -166,18 +237,20 @@ export const CampusView: React.FC = () => {
           })}
         </div>
 
-        {/* Quick 8-Facility Strip */}
+        {/* Quick 8-Facility Strip with Tier Indicator Dots */}
         <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/90 bg-[#0D1424] p-2.5 sm:grid-cols-8">
           {FACILITY_ORDER.map((fid) => {
             const fSpec = FACILITY_SPECS[fid];
             const fState = franchise.facilities[fid];
+            const lvl = fState?.level ?? 0;
             const busy = getFacilityRemainingMs(fState, now) > 0;
             const active = selectedId === fid;
+            const tier = getFacilityStageMeta(fid, lvl).tier;
             return (
               <button
                 key={`pill-${fid}`}
                 type="button"
-                onClick={() => setSelectedId(fid)}
+                onClick={() => handleSelectFacility(fid)}
                 className={`rounded-lg border px-1.5 py-1.5 text-center transition ${
                   active
                     ? 'border-sky-400 bg-sky-500/15 text-white'
@@ -186,36 +259,81 @@ export const CampusView: React.FC = () => {
               >
                 <p className="truncate text-[10px] font-bold">{fSpec.shortName}</p>
                 <p className={`font-mono-num text-[9px] ${busy ? 'text-amber-300' : 'text-slate-400'}`}>
-                  {busy ? 'Build' : (fState?.level ?? 0) === 0 ? 'Plot' : `Lv.${fState.level}`}
+                  {busy ? 'Build' : lvl === 0 ? 'Plot' : `Lv.${lvl}`}
                 </p>
+                <div className="mt-1 flex justify-center gap-0.5">
+                  {[1, 2, 3, 4].map((dot) => (
+                    <span
+                      key={dot}
+                      className={`h-1 w-2 rounded-full ${
+                        tier >= dot
+                          ? dot === 4
+                            ? 'bg-amber-300'
+                            : 'bg-sky-400'
+                          : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* RIGHT: Selected Facility + Nested Sub-Department Wings + Youth Academy Intake */}
+      {/* RIGHT: Selected Facility Architectural Showcase + Sub-Department Wings + Academy */}
       <div className="flex flex-col gap-4">
         <section className="surface-card overflow-hidden rounded-2xl">
           {(() => {
             const hero = getFacilityBackdrop(selectedId);
             return (
-              <div className="relative h-28 w-full overflow-hidden border-b border-slate-800">
+              <div className="relative h-40 w-full overflow-hidden border-b border-slate-800">
                 <img
                   src={hero.imageUrl}
                   alt={spec.name}
                   style={{ filter: hero.filterCss }}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover opacity-50"
                 />
                 <div className="absolute inset-0" style={{ background: hero.overlayGradient }} />
-                <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-slate-950/75 text-sky-400 backdrop-blur-md">
+
+                {/* Large Live / Previewed Isometric Building Model */}
+                <div className="pointer-events-none absolute right-3 top-2 flex flex-col items-end">
+                  <FacilityBuildingArt
+                    facilityId={selectedId}
+                    level={fac.level}
+                    overrideTier={previewTier ?? undefined}
+                    primaryColor={franchise.club.primaryColor}
+                    secondaryColor={franchise.club.secondaryColor}
+                    isUpgrading={previewTier === null && isUpgrading}
+                    subWingCount={selectedSubTotal}
+                    className="h-28 w-40 drop-shadow-[0_12px_20px_rgba(0,0,0,0.85)]"
+                  />
+                </div>
+
+                {/* Top Left Visual Stage Badge */}
+                <div className="absolute left-3.5 top-3 flex items-center gap-1.5">
+                  <span
+                    className={`rounded-md border px-2 py-0.5 text-[10px] font-extrabold uppercase backdrop-blur-md ${shownStage.badgeClass}`}
+                  >
+                    {shownStage.tierLabel}
+                  </span>
+                  {previewTier !== null && previewTier !== currentStage.tier && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
+                      <Eye className="h-2.5 w-2.5" />
+                      Preview (Lv.{shownStage.minLevel}+)
+                    </span>
+                  )}
+                </div>
+
+                {/* Bottom Title Overlay */}
+                <div className="absolute inset-x-3.5 bottom-3 flex items-end justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-slate-950/80 text-sky-400 backdrop-blur-md">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                        {hero.venueLabel}
+                        {shownStage.stageName}
                       </p>
                       <h3 className="truncate font-display text-2xl font-extrabold uppercase leading-none text-white drop-shadow">
                         {spec.name}
@@ -230,132 +348,177 @@ export const CampusView: React.FC = () => {
             );
           })()}
 
+          {/* 5-Stage Architectural Evolution Preview Switcher */}
+          <div className="border-b border-slate-800/80 bg-slate-950/70 px-4 py-2">
+            <div className="mb-1.5 flex items-center justify-between text-[10px]">
+              <span className="font-bold uppercase tracking-wider text-slate-400">
+                Visual Evolution Stages
+              </span>
+              {nextVisualMilestone ? (
+                <span className="text-sky-300">
+                  Next look at <strong className="font-mono-num">Lv.{nextVisualMilestone.requiredLevel}</strong> ({nextVisualMilestone.stageName})
+                </span>
+              ) : (
+                <span className="font-bold text-amber-300">Max Iconic Landmark Unlocked!</span>
+              )}
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {VISUAL_TIER_THRESHOLDS.map((t) => {
+                const unlocked = fac.level >= t.minLevel;
+                const isCurrent = currentStage.tier === t.tier;
+                const isViewing = shownStage.tier === t.tier;
+                return (
+                  <button
+                    key={t.tier}
+                    type="button"
+                    onClick={() => setPreviewTier(isCurrent ? null : t.tier)}
+                    className={`rounded-lg border px-1.5 py-1 text-center text-[10px] font-bold transition ${
+                      isViewing
+                        ? 'border-sky-400 bg-sky-500/20 text-white'
+                        : unlocked
+                          ? 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-500'
+                          : 'border-slate-800/80 bg-slate-950/60 text-slate-500 hover:text-slate-300'
+                    }`}
+                  >
+                    <p className="font-mono-num text-[9px]">
+                      {t.minLevel === 0 ? 'Plot' : `Lv.${t.minLevel}+`}
+                    </p>
+                    <p className="truncate text-[9px]">
+                      {isCurrent ? 'Current' : t.tier === 0 ? 'Empty' : t.tier === 4 ? 'Iconic' : `Tier ${t.tier}`}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="p-4">
             <p className="text-xs leading-relaxed text-slate-300">{spec.description}</p>
+            <p className="mt-1 text-[11px] text-sky-300/90">{shownStage.architecturalNote}</p>
 
             <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-200">
               <span className="font-semibold text-slate-400">Core Effect: </span>
               {getFacilityEffectLabel(selectedId, fac.level)}
             </div>
 
-          {isUpgrading ? (
-            <div className="mt-3 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
-                  <Clock className="h-3.5 w-3.5" />
-                  Upgrading to Lv.{fac.level + 1}
-                </span>
-                <span className="font-mono-num text-sm font-bold text-white">
-                  {formatCountdown(remainingMs)}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                <div className="h-full rounded-full bg-amber-400" style={{ width: `${progressPct}%` }} />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerRewardedAd(
-                      'facility_speedup',
-                      `Speed Up ${spec.shortName}`,
-                      '-30 min build timer',
-                      selectedId
-                    )
-                  }
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-200"
-                >
-                  <Tv className="h-3.5 w-3.5" />
-                  <span>-30m (Ad)</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={franchise.tokens < tokenFinishCost}
-                  onClick={() => instantFinishUpgrade(selectedId)}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
-                >
-                  <Coins className="h-3.5 w-3.5" />
-                  <span>Finish ({tokenFinishCost}T)</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            !isMax && (
-              <button
-                id={`upgrade-${selectedId}-btn`}
-                type="button"
-                disabled={!canAfford}
-                onClick={() => startUpgrade(selectedId)}
-                className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
-                  canAfford
-                    ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
-                    : 'border border-slate-800 bg-slate-900 text-slate-500'
-                }`}
-              >
-                <ArrowUpCircle className="h-4 w-4" />
-                <span>
-                  {fac.level === 0 ? 'Construct Building' : `Upgrade Main Building to Lv.${fac.level + 1}`} ·{' '}
-                  <span className="font-mono-num">{formatCurrency(cost, true)}</span> ({formatCountdown(durationMs)})
-                </span>
-              </button>
-            )
-          )}
-
-          {/* NESTED SUB-DEPARTMENTS / WINGS INSIDE THIS FACILITY */}
-          <div className="mt-4 border-t border-slate-800 pt-3.5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                <Layers className="h-3.5 w-3.5" />
-                Inside {spec.shortName} — Specialized Wings
-              </span>
-              <span className="text-[10px] text-slate-400">Instant upgrade · +8 Prestige</span>
-            </div>
-
-            <div className="space-y-2">
-              {spec.subUpgrades.map((sub) => {
-                const subLvl = fac.subLevels?.[sub.id] ?? 0;
-                const lockedParent = fac.level < sub.requiredParentLevel;
-                const subMax = subLvl >= sub.maxLevel;
-                const subCost = getSubUpgradeCost(sub, subLvl);
-                const subAffordable = franchise.treasury >= subCost;
-
-                return (
-                  <div
-                    key={sub.id}
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
+            {isUpgrading ? (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+                    <Clock className="h-3.5 w-3.5" />
+                    Upgrading to Lv.{fac.level + 1}
+                  </span>
+                  <span className="font-mono-num text-sm font-bold text-white">
+                    {formatCountdown(remainingMs)}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                  <div className="h-full rounded-full bg-amber-400" style={{ width: `${progressPct}%` }} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerRewardedAd(
+                        'facility_speedup',
+                        `Speed Up ${spec.shortName}`,
+                        '-30 min build timer',
+                        selectedId
+                      )
+                    }
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-200"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-bold text-white">{sub.name}</span>
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
-                          Lv.{subLvl}/{sub.maxLevel}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[10px] text-sky-300">{sub.effectShort}</p>
-                    </div>
+                    <Tv className="h-3.5 w-3.5" />
+                    <span>-30m (Ad)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={franchise.tokens < tokenFinishCost}
+                    onClick={() => instantFinishUpgrade(selectedId)}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
+                  >
+                    <Coins className="h-3.5 w-3.5" />
+                    <span>Finish ({tokenFinishCost}T)</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              !isMax && (
+                <button
+                  id={`upgrade-${selectedId}-btn`}
+                  type="button"
+                  disabled={!canAfford}
+                  onClick={() => startUpgrade(selectedId)}
+                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                    canAfford
+                      ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                      : 'border border-slate-800 bg-slate-900 text-slate-500'
+                  }`}
+                >
+                  <ArrowUpCircle className="h-4 w-4" />
+                  <span>
+                    {fac.level === 0 ? 'Construct Building' : `Upgrade Main Building to Lv.${fac.level + 1}`} ·{' '}
+                    <span className="font-mono-num">{formatCurrency(cost, true)}</span> ({formatCountdown(durationMs)})
+                  </span>
+                </button>
+              )
+            )}
 
-                    <button
-                      type="button"
-                      disabled={lockedParent || subMax || !subAffordable}
-                      onClick={() => upgradeSubWing(selectedId, sub.id)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-400 disabled:border disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-500"
+            {/* NESTED SUB-DEPARTMENTS / WINGS INSIDE THIS FACILITY */}
+            <div className="mt-4 border-t border-slate-800 pt-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                  <Layers className="h-3.5 w-3.5" />
+                  Inside {spec.shortName} — Specialized Wings
+                </span>
+                <span className="text-[10px] text-slate-400">Instant upgrade · +8 Prestige</span>
+              </div>
+
+              <div className="space-y-2">
+                {spec.subUpgrades.map((sub) => {
+                  const subLvl = fac.subLevels?.[sub.id] ?? 0;
+                  const lockedParent = fac.level < sub.requiredParentLevel;
+                  const subMax = subLvl >= sub.maxLevel;
+                  const subCost = getSubUpgradeCost(sub, subLvl);
+                  const subAffordable = franchise.treasury >= subCost;
+
+                  return (
+                    <div
+                      key={sub.id}
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
                     >
-                      {lockedParent ? (
-                        <>
-                          <Lock className="h-3 w-3" />
-                          <span>Lv.{sub.requiredParentLevel}</span>
-                        </>
-                      ) : subMax ? (
-                        <span>MAX</span>
-                      ) : (
-                        <span className="font-mono-num">{formatCurrency(subCost, true)}</span>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-bold text-white">{sub.name}</span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                            Lv.{subLvl}/{sub.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-sky-300">{sub.effectShort}</p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={lockedParent || subMax || !subAffordable}
+                        onClick={() => upgradeSubWing(selectedId, sub.id)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-400 disabled:border disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-500"
+                      >
+                        {lockedParent ? (
+                          <>
+                            <Lock className="h-3 w-3" />
+                            <span>Lv.{sub.requiredParentLevel}</span>
+                          </>
+                        ) : subMax ? (
+                          <span>MAX</span>
+                        ) : (
+                          <span className="font-mono-num">{formatCurrency(subCost, true)}</span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
           </div>
         </section>
 

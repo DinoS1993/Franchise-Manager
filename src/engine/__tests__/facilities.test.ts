@@ -6,6 +6,12 @@ import {
   resolveCompletedUpgrades,
   startFacilityUpgrade,
 } from '../facilities';
+import {
+  getCampusOverallEvolution,
+  getFacilityStageMeta,
+  getFacilityVisualTier,
+  getNextVisualTierMilestone,
+} from '../facilityVisuals';
 import { createNewFranchise } from '../franchise';
 import { createRng } from '../rng';
 
@@ -79,5 +85,29 @@ describe('timestamp facility upgrades', () => {
 
     const checkAfter = checkSportUnlock(started.state, 'water_polo', doneAt);
     expect(checkAfter.canUnlock).toBe(true);
+  });
+
+  it('evolves facility visual stages from Lv.0 Plot through Lv.15 Iconic Landmark', () => {
+    expect(getFacilityVisualTier(0)).toBe(0);
+    expect(getFacilityVisualTier(1)).toBe(1);
+    expect(getFacilityVisualTier(4)).toBe(2);
+    expect(getFacilityVisualTier(7)).toBe(3);
+    expect(getFacilityVisualTier(12)).toBe(4);
+    expect(getFacilityVisualTier(15)).toBe(4);
+
+    expect(getFacilityStageMeta('stadium', 1).stageName).toBe('Municipal Ground');
+    expect(getFacilityStageMeta('stadium', 12).stageName).toBe('Iconic World Cathedral');
+
+    expect(getNextVisualTierMilestone('stadium', 1)?.requiredLevel).toBe(4);
+    expect(getNextVisualTierMilestone('stadium', 12)).toBeNull();
+
+    const state = createNewFranchise(
+      { name: 'Evo Club', city: 'Belgrade', primaryColor: '#0EA5E9', secondaryColor: '#F59E0B' },
+      t0,
+      createRng(10)
+    );
+    const evo = getCampusOverallEvolution(state);
+    expect(evo.builtCount).toBe(6);
+    expect(evo.title).toBe('Rising Club Complex');
   });
 });
