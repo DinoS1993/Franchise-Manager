@@ -44,7 +44,7 @@ import {
   type FacilityVisualTier,
 } from '../engine/facilityVisuals';
 import type { FacilityId } from '../types/game';
-import { FacilityBuildingArt } from '../components/campus/FacilityBuildingArt';
+import { Campus3DScene } from '../components/campus/Campus3DScene';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getFacilityBackdrop } from '../utils/venueArt';
@@ -108,7 +108,6 @@ export const CampusView: React.FC = () => {
       ? getFacilityStageMetaByTier(selectedId, previewTier)
       : currentStage;
   const nextVisualMilestone = getNextVisualTierMilestone(selectedId, fac.level);
-  const selectedSubTotal = Object.values(fac.subLevels ?? {}).reduce((a, b) => a + b, 0);
 
   const handleSelectFacility = (fid: FacilityId) => {
     setSelectedId(fid);
@@ -117,7 +116,7 @@ export const CampusView: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.45fr_1fr]">
-      {/* LEFT: 8-Landmark Interactive Evolving Isometric Club Campus Map */}
+      {/* LEFT: True Interactive 3D WebGL Evolving Club Campus */}
       <section className="surface-card relative flex flex-col overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 px-4 py-2.5">
           <div>
@@ -125,7 +124,7 @@ export const CampusView: React.FC = () => {
               {campusEvo.title} · {campusEvo.totalLevels}/{campusEvo.maxLevels} Campus Lvls ({campusEvo.completionPct}%)
             </p>
             <h2 className="font-display text-xl font-extrabold uppercase text-white">
-              {franchise.club.name} Campus
+              {franchise.club.name} 3D Campus
             </h2>
           </div>
 
@@ -147,97 +146,17 @@ export const CampusView: React.FC = () => {
           </div>
         </div>
 
-        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0A101C]">
-          {/* Atmospheric terrain backdrop dimmed subtly so evolving isometric buildings stand out */}
-          <img
-            src="/assets/campus_aerial.jpg"
-            alt="3D Isometric Multi-Sport Club Campus Map"
-            className="h-full w-full select-none object-cover opacity-55 saturate-75"
-          />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080E1B]/85 via-[#0B1324]/30 to-[#080E1B]/45" />
+        <Campus3DScene
+          franchise={franchise}
+          now={now}
+          selectedId={selectedId}
+          previewOverride={
+            previewTier !== null ? { facilityId: selectedId, tier: previewTier } : null
+          }
+          onSelectFacility={handleSelectFacility}
+        />
 
-          {FACILITY_ORDER.map((fid) => {
-            const fSpec = FACILITY_SPECS[fid];
-            const fState = franchise.facilities[fid] ?? {
-              id: fid,
-              level: fSpec.initialLevel,
-              upgradeEndsAt: null,
-              subLevels: {},
-            };
-            const rem = getFacilityRemainingMs(fState, now);
-            const busy = rem > 0;
-            const isSel = selectedId === fid;
-            const subTotal = Object.values(fState.subLevels ?? {}).reduce((a, b) => a + b, 0);
-            const stage = getFacilityStageMeta(fid, fState.level);
-
-            return (
-              <button
-                key={fid}
-                id={`campus-pin-${fid}`}
-                type="button"
-                onClick={() => handleSelectFacility(fid)}
-                style={{ left: `${fSpec.mapPosition.xPct}%`, top: `${fSpec.mapPosition.yPct}%` }}
-                className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
-                  isSel ? 'z-20 scale-110' : 'z-10 hover:z-20 hover:scale-105'
-                }`}
-                title={`${fSpec.name} — ${stage.stageName} (Lv.${fState.level})`}
-              >
-                <div className="flex flex-col items-center">
-                  {/* Live Evolving Isometric Architectural Building */}
-                  <FacilityBuildingArt
-                    facilityId={fid}
-                    level={fState.level}
-                    primaryColor={franchise.club.primaryColor}
-                    secondaryColor={franchise.club.secondaryColor}
-                    isUpgrading={busy}
-                    subWingCount={subTotal}
-                    className={`h-14 w-20 drop-shadow-[0_8px_14px_rgba(0,0,0,0.85)] transition-all sm:h-[68px] sm:w-[96px] ${
-                      isSel ? 'drop-shadow-[0_0_16px_rgba(56,189,248,0.65)]' : ''
-                    }`}
-                  />
-
-                  {/* Compact Label Pill anchored below building */}
-                  <div
-                    className={`-mt-2 flex items-center gap-1 rounded-lg border px-1.5 py-0.5 shadow-lg backdrop-blur-md ${
-                      busy
-                        ? 'border-amber-400 bg-amber-950/95 text-amber-200'
-                        : isSel
-                          ? 'border-sky-400 bg-slate-950/95 text-white ring-1 ring-sky-400/50'
-                          : fState.level === 0
-                            ? 'border-slate-600/80 bg-slate-950/85 text-slate-300'
-                            : stage.tier >= 4
-                              ? 'border-amber-300/70 bg-slate-950/92 text-amber-100'
-                              : 'border-slate-700/90 bg-slate-950/90 text-white'
-                    }`}
-                  >
-                    <span className="whitespace-nowrap text-[9px] font-extrabold">
-                      {fSpec.shortName}
-                    </span>
-                    <span
-                      className={`font-mono-num text-[9px] font-bold ${
-                        busy
-                          ? 'text-amber-300'
-                          : fState.level === 0
-                            ? 'text-slate-400'
-                            : stage.tier >= 4
-                              ? 'text-amber-300'
-                              : 'text-sky-300'
-                      }`}
-                    >
-                      {busy
-                        ? formatCountdown(rem)
-                        : fState.level === 0
-                          ? 'Plot'
-                          : `Lv.${fState.level}`}
-                    </span>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Quick 8-Facility Strip with Tier Indicator Dots */}
+        {/* Quick 8-Facility Strip with Visual Tier Dots */}
         <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/90 bg-[#0D1424] p-2.5 sm:grid-cols-8">
           {FACILITY_ORDER.map((fid) => {
             const fSpec = FACILITY_SPECS[fid];
@@ -281,34 +200,20 @@ export const CampusView: React.FC = () => {
         </div>
       </section>
 
-      {/* RIGHT: Selected Facility Architectural Showcase + Sub-Department Wings + Academy */}
+      {/* RIGHT: Selected Facility Banner + 3D Stage Preview + Sub-Department Wings + Academy */}
       <div className="flex flex-col gap-4">
         <section className="surface-card overflow-hidden rounded-2xl">
           {(() => {
             const hero = getFacilityBackdrop(selectedId);
             return (
-              <div className="relative h-40 w-full overflow-hidden border-b border-slate-800">
+              <div className="relative h-32 w-full overflow-hidden border-b border-slate-800">
                 <img
                   src={hero.imageUrl}
                   alt={spec.name}
                   style={{ filter: hero.filterCss }}
-                  className="h-full w-full object-cover opacity-50"
+                  className="h-full w-full object-cover"
                 />
                 <div className="absolute inset-0" style={{ background: hero.overlayGradient }} />
-
-                {/* Large Live / Previewed Isometric Building Model */}
-                <div className="pointer-events-none absolute right-3 top-2 flex flex-col items-end">
-                  <FacilityBuildingArt
-                    facilityId={selectedId}
-                    level={fac.level}
-                    overrideTier={previewTier ?? undefined}
-                    primaryColor={franchise.club.primaryColor}
-                    secondaryColor={franchise.club.secondaryColor}
-                    isUpgrading={previewTier === null && isUpgrading}
-                    subWingCount={selectedSubTotal}
-                    className="h-28 w-40 drop-shadow-[0_12px_20px_rgba(0,0,0,0.85)]"
-                  />
-                </div>
 
                 {/* Top Left Visual Stage Badge */}
                 <div className="absolute left-3.5 top-3 flex items-center gap-1.5">
@@ -320,7 +225,7 @@ export const CampusView: React.FC = () => {
                   {previewTier !== null && previewTier !== currentStage.tier && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
                       <Eye className="h-2.5 w-2.5" />
-                      Preview (Lv.{shownStage.minLevel}+)
+                      3D Map Previewing Lv.{shownStage.minLevel}+
                     </span>
                   )}
                 </div>
@@ -348,18 +253,18 @@ export const CampusView: React.FC = () => {
             );
           })()}
 
-          {/* 5-Stage Architectural Evolution Preview Switcher */}
+          {/* 5-Stage Live 3D Evolution Preview Switcher */}
           <div className="border-b border-slate-800/80 bg-slate-950/70 px-4 py-2">
             <div className="mb-1.5 flex items-center justify-between text-[10px]">
               <span className="font-bold uppercase tracking-wider text-slate-400">
-                Visual Evolution Stages
+                Preview 3D Look by Level
               </span>
               {nextVisualMilestone ? (
                 <span className="text-sky-300">
-                  Next look at <strong className="font-mono-num">Lv.{nextVisualMilestone.requiredLevel}</strong> ({nextVisualMilestone.stageName})
+                  Next 3D upgrade at <strong className="font-mono-num">Lv.{nextVisualMilestone.requiredLevel}</strong> ({nextVisualMilestone.stageName})
                 </span>
               ) : (
-                <span className="font-bold text-amber-300">Max Iconic Landmark Unlocked!</span>
+                <span className="font-bold text-amber-300">Max Iconic 3D Landmark!</span>
               )}
             </div>
             <div className="grid grid-cols-5 gap-1">
