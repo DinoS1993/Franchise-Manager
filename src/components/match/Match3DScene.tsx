@@ -486,6 +486,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   isPlaying,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [modelUrl, setModelUrl] = useState<string>('/models/athlete.glb');
   const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
   const stateRef = useRef({
     userTactic,
@@ -811,7 +813,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     // seamlessly swap all players on the pitch/court to skeletal animated 3D humans!
     const gltfLoader = new GLTFLoader();
     gltfLoader.load(
-      '/models/athlete.glb',
+      modelUrl,
       (gltf) => {
         if (disposed) return;
         const sourceScene = gltf.scene;
@@ -1059,15 +1061,39 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       envTex.dispose();
       renderer.dispose();
     };
-  }, [sportId, homeColor, awayColor, userIsHome, userFormation, theme]);
+  }, [sportId, homeColor, awayColor, userIsHome, userFormation, theme, modelUrl]);
+
+  const handlePickGlb = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    setGlbStatus('checking');
+    setModelUrl(blobUrl);
+  };
 
   return (
     <div className="relative h-full w-full overflow-hidden rounded-xl">
       <div ref={containerRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute bottom-2 left-2 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
-        {glbStatus === 'loaded'
-          ? '3D Engine · Rigged GLB Humans Active'
-          : 'PBR 3D Engine · Drop Mixamo GLB at public/models/athlete.glb'}
+      <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/85 px-2.5 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
+        <span>
+          {glbStatus === 'loaded'
+            ? '3D Engine · Rigged GLB Humans Active'
+            : 'PBR 3D Engine · No athlete.glb loaded yet'}
+        </span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".glb,.gltf"
+          onChange={handlePickGlb}
+          className="hidden"
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="rounded bg-sky-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-sky-400"
+        >
+          Load .glb
+        </button>
       </div>
     </div>
   );
