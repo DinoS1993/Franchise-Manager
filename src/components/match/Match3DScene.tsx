@@ -338,7 +338,17 @@ function createLedBoardTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-type AnimState = 'idle' | 'run' | 'kick' | 'celebrate';
+type AnimState =
+  | 'idle'
+  | 'jog'
+  | 'run'
+  | 'dribble'
+  | 'pass'
+  | 'shoot'
+  | 'tackle'
+  | 'celebrate'
+  | 'gk_idle'
+  | 'gk_save';
 
 interface ArticulatedPlayer {
   root: THREE.Group;
@@ -349,9 +359,11 @@ interface ArticulatedPlayer {
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   mixer: THREE.AnimationMixer | null;
-  actions: Partial<Record<AnimState, THREE.AnimationAction>>;
+  actionPools: Partial<Record<AnimState, THREE.AnimationAction[]>>;
+  activeAction: THREE.AnimationAction | null;
   currentAnim: AnimState | null;
-  kickUntilMs: number;
+  actionLockUntilMs: number;
+  lockedState: AnimState | null;
   isGk: boolean;
   playerIdx: number;
   baseX: number;
@@ -490,9 +502,11 @@ function buildArticulatedAthlete(
     leftArm,
     rightArm,
     mixer: null,
-    actions: {},
+    actionPools: {},
+    activeAction: null,
     currentAnim: null,
-    kickUntilMs: 0,
+    actionLockUntilMs: 0,
+    lockedState: null,
   };
 }
 
@@ -513,6 +527,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const [modelUrl, setModelUrl] = useState<string>('/models/athlete.glb');
   const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
   const [loadedAnims, setLoadedAnims] = useState<string[]>([]);
+  const [totalClipCount, setTotalClipCount] = useState<number>(0);
   const stateRef = useRef({
     userTactic,
     cameraMode,
@@ -837,27 +852,180 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     spawnFromPreset(false);
     const allPlayers = [...homePlayers, ...awayPlayers];
 
-    const switchPlayerAnim = (p: ArticulatedPlayer, next: AnimState, timeScale = 1) => {
-      const targetAction = p.actions[next] ?? p.actions.run;
-      if (!targetAction) return;
-      targetAction.setEffectiveTimeScale(timeScale);
-      if (p.currentAnim === next) return;
-      const prevAction = p.currentAnim ? p.actions[p.currentAnim] : null;
-      targetAction.reset().play();
-      if (prevAction && prevAction !== targetAction) {
-        prevAction.crossFadeTo(targetAction, 0.2, false);
+    const switchPlayerAnim = (
+      p: ArticulatedPlayer,
+      desired: AnimState,
+      timeScale = 1,
+      forceNewVariant = false
+    ) => {
+      // Smart fallback chain so every state always finds the closest available clip!
+      const fallbackOrder: Record<AnimState, AnimState[]> = {
+        gk_save: ['gk_save', 'tackle', 'celebrate', 'run'],
+        gk_idle: ['gk_idle', 'idle', 'jog', 'run'],
+        shoot: ['shoot', 'pass', 'dribble', 'run'],
+        pass: ['pass', 'shoot', 'dribble', 'run'],
+        tackle: ['tackle', 'run', 'jog'],
+        dribble: ['dribble', 'run', 'jog'],
+        celebrate: ['celebrate', 'idle', 'run'],
+        jog: ['jog', 'run', 'idle'],
+        idle: ['idle', 'gk_idle', 'jog', 'run'],
+        run: ['run', 'jog', 'dribble'],
+      };
+
+      let resolvedState: AnimState = desired;
+      let pool: THREE.AnimationAction[] | undefined;
+      for (const candidate of fallbackOrder[desired]) {
+        const list = p.actionPools[candidate];
+        if (list && list.length > 0) {
+          resolvedState = candidate;
+          pool = list;
+          break;
+        }
       }
-      p.currentAnim = next;
+      if (!pool || pool.length === 0) return;
+
+      if (p.currentAnim === resolvedState && !forceNewVariant && p.activeAction) {
+        p.activeAction.setEffectiveTimeScale(timeScale);
+        return;
+      }
+
+      const pickIdx = (p.playerIdx + Math.floor(performance.now() / 1200)) % pool.length;
+      const targetAction = pool[pickIdx];
+      targetAction.setEffectiveTimeScale(timeScale);
+      const prevAction = p.activeAction;
+      if (prevAction === targetAction) return;
+
+      targetAction.reset().play();
+      if (prevAction) {
+        prevAction.crossFadeTo(targetAction, 0.18, false);
+      }
+      p.activeAction = targetAction;
+      p.currentAnim = resolvedState;
     };
 
-    // Async Rigged 3D Humanoid (.glb) Hydration with Multi-Clip Support:
-    // Supports merged multi-clip GLB (`idle`, `run`, `kick`, `celebrate`) AND optional
-    // companion animation files (`/models/athlete_idle.glb`, `_kick.glb`, `_celebrate.glb`, `_women.glb`)!
+    const classifyClipBuckets = (clipName: string): AnimState[] => {
+      const n = clipName.toLowerCase();
+      const hits: AnimState[] = [];
+      if (/goal.*(dive|save|catch|punch|block|deflect|drop)|keeper.*(dive|save|catch)|diving.*save|gk.*save/i.test(n)) {
+        hits.push('gk_save');
+      } else if (/goal.*idle|keeper.*idle|gk.*idle|goalkeeper/i.test(n)) {
+        hits.push('gk_idle');
+      }
+      if (/celebrat|victory|cheer|fist|salute|kneel|flip|dance|win|clap|taunt|happy/i.test(n)) {
+        hits.push('celebrate');
+      }
+      if (/tackl|slide|steal|intercept|defend|block|jockey|body.*block/i.test(n)) {
+        hits.push('tackle');
+      }
+      if (/shoot|shot|penalty|volley|bicycle|header|strike|power.*kick|free.*kick|kick/i.test(n)) {
+        hits.push('shoot');
+      }
+      if (/pass|short.*kick|side.*kick|inside|chip|cross|throw.*in|receive/i.test(n)) {
+        hits.push('pass');
+      }
+      if (/dribbl|ball.*control|juggle|step.*over|feint|turn.*ball/i.test(n)) {
+        hits.push('dribble');
+      }
+      if (/jog|walk|trot|backpedal|strafe|shuffle/i.test(n)) {
+        hits.push('jog');
+      }
+      if (/run|sprint|fast|dash|locomotion/i.test(n)) {
+        hits.push('run');
+      }
+      if (/idle|stand|breath|wait|ready|warm/i.test(n)) {
+        hits.push('idle');
+      }
+      return hits.length > 0 ? hits : ['run'];
+    };
+
+    /**
+     * Stabilizes Mixamo / soccer clips by removing horizontal X/Z drift on Hips.position
+     * (keeping vertical Y jump/dive height) and aligning bone prefixes (`mixamorig:` vs `mixamorig`).
+     */
+    const prepareClipForTarget = (
+      rawClip: THREE.AnimationClip,
+      targetBoneNames: Set<string>,
+      targetPrefix: string
+    ): THREE.AnimationClip => {
+      const clip = rawClip.clone();
+      clip.tracks = clip.tracks.map((origTrack) => {
+        const track = origTrack.clone();
+        const dotIdx = track.name.indexOf('.');
+        if (dotIdx > 0) {
+          const bonePart = track.name.slice(0, dotIdx);
+          const propPart = track.name.slice(dotIdx);
+          if (!targetBoneNames.has(bonePart)) {
+            const stripped = bonePart.replace(/^mixamorig\d*:?/i, '');
+            const remapped = `${targetPrefix}${stripped}`;
+            if (targetBoneNames.has(remapped)) {
+              track.name = remapped + propPart;
+            }
+          }
+          // Strip horizontal root motion (keep vertical Y for jumps/headers/dives!)
+          if (/hips/i.test(bonePart) && propPart === '.position' && track.values.length >= 3) {
+            const x0 = track.values[0];
+            const z0 = track.values[2];
+            for (let i = 0; i < track.values.length; i += 3) {
+              track.values[i] = x0;
+              track.values[i + 2] = z0;
+            }
+          }
+        }
+        return track;
+      });
+      return clip;
+    };
+
     const gltfLoader = new GLTFLoader();
     const preferredUrl =
       modelUrl === '/models/athlete.glb' && sportId === 'womens_football'
         ? '/models/athlete_women.glb'
         : modelUrl;
+
+    const bindClipsToAllPlayers = (
+      clips: THREE.AnimationClip[],
+      targetBoneNames: Set<string>,
+      targetPrefix: string
+    ) => {
+      if (clips.length === 0) return;
+      const bucketLabels = new Set<string>();
+      const preparedClips = clips.map((c) => ({
+        clip: prepareClipForTarget(c, targetBoneNames, targetPrefix),
+        buckets: classifyClipBuckets(c.name),
+      }));
+
+      allPlayers.forEach((p) => {
+        if (!p.mixer) return;
+        for (const item of preparedClips) {
+          const isOneShot = item.buckets.some((b) => b === 'pass' || b === 'shoot' || b === 'tackle' || b === 'gk_save');
+          const act = p.mixer.clipAction(item.clip);
+          if (isOneShot) {
+            act.setLoop(THREE.LoopOnce, 1);
+            act.clampWhenFinished = false;
+          }
+          for (const bucket of item.buckets) {
+            if (!p.actionPools[bucket]) p.actionPools[bucket] = [];
+            p.actionPools[bucket]!.push(act);
+            bucketLabels.add(bucket);
+          }
+        }
+      });
+
+      setTotalClipCount((prev) => prev + clips.length);
+      setLoadedAnims((prev) => {
+        const merged = new Set(prev);
+        for (const b of bucketLabels) {
+          const pretty =
+            b === 'gk_save'
+              ? 'GK Dive'
+              : b === 'gk_idle'
+                ? 'GK Ready'
+                : b.charAt(0).toUpperCase() + b.slice(1);
+          merged.add(pretty);
+        }
+        return Array.from(merged);
+      });
+    };
 
     const hydrateFromGltf = (gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => {
       if (disposed) return;
@@ -868,21 +1036,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const baseTargetHeight = 2.02;
       const baseNormScale = size.y > 0.05 ? baseTargetHeight / size.y : 1;
 
-      const findClip = (rx: RegExp) => gltf.animations.find((c) => rx.test(c.name)) ?? null;
-      const runClip = findClip(/run|jog|sprint|locomotion/i) ?? gltf.animations[0] ?? null;
-      const idleClip = findClip(/idle|stand|breath|wait/i);
-      const kickClip = findClip(/kick|pass|shoot|shot|dribble|throw|swing|strike/i);
-      const celebrateClip = findClip(/celebrat|victory|cheer|fist|jump|win|dance/i);
-
-      const detected = new Set<string>();
-      if (runClip) detected.add('Run');
-      if (idleClip) detected.add('Idle');
-      if (kickClip) detected.add('Kick');
-      if (celebrateClip) detected.add('Celebrate');
+      const targetBoneNames = new Set<string>();
+      let targetPrefix = 'mixamorig';
+      sourceScene.traverse((obj) => {
+        if (obj.name) {
+          targetBoneNames.add(obj.name);
+          const m = obj.name.match(/^(mixamorig\d*:?)Hips$/i);
+          if (m) targetPrefix = m[1];
+        }
+      });
 
       allPlayers.forEach((p) => {
         const cloned = cloneSkinned(sourceScene);
-        // Subtle per-player physical variety (height 0.94x - 1.07x) so 22 players don't look identical!
         const heightVar = 0.94 + ((p.playerIdx * 17) % 13) * 0.01;
         const buildVar = 0.96 + ((p.playerIdx * 7) % 9) * 0.01;
         cloned.scale.set(
@@ -939,56 +1104,39 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         p.fallbackGroup.visible = false;
         p.modelRoot = cloned;
         p.root.add(cloned);
-
-        const mixer = new THREE.AnimationMixer(cloned);
-        p.mixer = mixer;
-        if (runClip) {
-          const act = mixer.clipAction(runClip);
-          act.time = (p.phase % 1) * runClip.duration;
-          p.actions.run = act;
-        }
-        if (idleClip) p.actions.idle = mixer.clipAction(idleClip);
-        if (kickClip) {
-          const kAct = mixer.clipAction(kickClip);
-          kAct.setLoop(THREE.LoopOnce, 1);
-          kAct.clampWhenFinished = false;
-          p.actions.kick = kAct;
-        }
-        if (celebrateClip) p.actions.celebrate = mixer.clipAction(celebrateClip);
-
-        if (p.actions.run) {
-          p.actions.run.play();
-          p.currentAnim = 'run';
-        }
+        p.mixer = new THREE.AnimationMixer(cloned);
       });
 
-      setLoadedAnims(Array.from(detected));
+      setTotalClipCount(0);
+      setLoadedAnims([]);
+      if (gltf.animations.length > 0) {
+        bindClipsToAllPlayers(gltf.animations, targetBoneNames, targetPrefix);
+        allPlayers.forEach((p) => switchPlayerAnim(p, p.isGk ? 'gk_idle' : 'run', 1));
+      }
       setGlbStatus('loaded');
 
-      // Also check optional standalone Mixamo companion animation GLBs in public/models/
-      const companions: { state: AnimState; label: string; url: string; once?: boolean }[] = [
-        { state: 'idle', label: 'Idle', url: '/models/athlete_idle.glb' },
-        { state: 'kick', label: 'Kick', url: '/models/athlete_kick.glb', once: true },
-        { state: 'celebrate', label: 'Celebrate', url: '/models/athlete_celebrate.glb' },
+      // Automatically load 54+ Soccer Animation Library (`/models/all_soccer_animations.glb`)
+      // and any optional standalone companion clips onto every player's skeleton!
+      const extraPackUrls = [
+        '/models/all_soccer_animations.glb',
+        '/models/athlete_idle.glb',
+        '/models/athlete_kick.glb',
+        '/models/athlete_celebrate.glb',
       ];
-      for (const comp of companions) {
-        if (detected.has(comp.label)) continue;
+      for (const packUrl of extraPackUrls) {
+        if (packUrl === preferredUrl || packUrl === modelUrl) continue;
         gltfLoader.load(
-          comp.url,
-          (extraGltf) => {
-            if (disposed || !extraGltf.animations[0]) return;
-            const clip = extraGltf.animations[0];
+          packUrl,
+          (packGltf) => {
+            if (disposed || !packGltf.animations || packGltf.animations.length === 0) return;
+            bindClipsToAllPlayers(packGltf.animations, targetBoneNames, targetPrefix);
             allPlayers.forEach((p) => {
-              if (!p.mixer) return;
-              const act = p.mixer.clipAction(clip);
-              if (comp.once) act.setLoop(THREE.LoopOnce, 1);
-              p.actions[comp.state] = act;
+              if (!p.activeAction) switchPlayerAnim(p, p.isGk ? 'gk_idle' : 'run', 1);
             });
-            setLoadedAnims((prev) => (prev.includes(comp.label) ? prev : [...prev, comp.label]));
           },
           undefined,
           () => {
-            /* Companion animation optional — ignore 404 */
+            /* Optional animation pack not present — safely skip */
           }
         );
       }
@@ -999,13 +1147,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       hydrateFromGltf,
       undefined,
       () => {
-        if (preferredUrl !== modelUrl) {
-          gltfLoader.load(modelUrl, hydrateFromGltf, undefined, () => {
+        // Fallback chain: athlete_women.glb -> athlete.glb -> all_soccer_animations.glb
+        const nextFallbacks = [modelUrl, '/models/all_soccer_animations.glb'].filter(
+          (u) => u !== preferredUrl
+        );
+        const tryNext = (idx: number) => {
+          if (idx >= nextFallbacks.length) {
             if (!disposed) setGlbStatus('fallback');
-          });
-        } else if (!disposed) {
-          setGlbStatus('fallback');
-        }
+            return;
+          }
+          gltfLoader.load(nextFallbacks[idx], hydrateFromGltf, undefined, () => tryNext(idx + 1));
+        };
+        tryNext(0);
       }
     );
 
@@ -1100,11 +1253,25 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const sinceEv = (timeMs - cur.eventPulseAt) / 1000;
       const isScorePulse = ev?.type === 'score' && sinceEv < 2.4;
 
-      // Realistic Passing Chains & Event-Driven Shots
+      // Realistic Passing Chains, Event-Driven Shots, GK Dives & Tackles
       if (ev && ev.team !== 'neutral' && sinceEv < 2.4) {
         const dir = ev.team === 'home' ? 1 : -1;
         if (ev.type === 'score') {
           const arc = Math.sin(Math.min(1, sinceEv / 0.85) * Math.PI);
+          if (sinceEv < 0.25) {
+            const attPool = ev.team === 'home' ? homePlayers : awayPlayers;
+            const shooter = attPool[attPool.length - 1];
+            if (shooter) {
+              shooter.lockedState = 'shoot';
+              shooter.actionLockUntilMs = timeMs + 850;
+            }
+            const defPool = ev.team === 'home' ? awayPlayers : homePlayers;
+            const keeper = defPool[0];
+            if (keeper && keeper.isGk) {
+              keeper.lockedState = 'gk_save';
+              keeper.actionLockUntilMs = timeMs + 1100;
+            }
+          }
           ballTarget.set(
             dir * (halfLen - 0.9),
             dims.hasHoops ? 3.25 + arc * 2.1 : dims.hasNetCenter ? 2.5 + arc * 2.4 : 1.1 + arc * 2.6,
@@ -1115,7 +1282,17 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         } else {
           const teamPool = ev.team === 'home' ? homePlayers : awayPlayers;
           const holder = teamPool[Math.floor(t) % teamPool.length];
-          if (sinceEv < 0.35 && holder) holder.kickUntilMs = timeMs + 650;
+          if (sinceEv < 0.35 && holder) {
+            holder.lockedState = ev.type === 'defense' ? 'tackle' : 'pass';
+            holder.actionLockUntilMs = timeMs + 700;
+            if (ev.type === 'defense') {
+              const gk = teamPool[0];
+              if (gk && gk.isGk) {
+                gk.lockedState = 'gk_save';
+                gk.actionLockUntilMs = timeMs + 950;
+              }
+            }
+          }
           ballTarget.set(
             holder.root.position.x + dir * 1.2,
             dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.1 + Math.abs(Math.sin(t * 6)) * 0.9 : dims.ballRadius,
@@ -1127,7 +1304,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         goalFlash.intensity *= 0.9;
         if (timeMs - lastPassSwitch > 1650) {
           const passer = allPlayers[passIdx];
-          if (passer) passer.kickUntilMs = timeMs + 650;
+          if (passer) {
+            passer.lockedState = 'pass';
+            passer.actionLockUntilMs = timeMs + 720;
+          }
           lastPassSwitch = timeMs;
           passIdx = (passIdx + 1) % allPlayers.length;
         }
@@ -1146,6 +1326,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       let nearest = allPlayers[0];
       let bestDist = Infinity;
+      for (const p of allPlayers) {
+        const d = Math.hypot(ball.position.x - p.root.position.x, ball.position.z - p.root.position.z);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = p;
+        }
+      }
 
       const tacticShift =
         cur.userTactic === 'attacking'
@@ -1182,36 +1369,54 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         const faceZ = speedMag > 0.015 ? vz : ball.position.z - nz;
         const celeb =
           isScorePulse && ((ev?.team === 'home' && p.isHome) || (ev?.team === 'away' && !p.isHome));
-        const isKicking = p.kickUntilMs > timeMs && !celeb;
+        const isCarrier = p === nearest && bestDist < 2.2;
+        const oppClosing =
+          !isCarrier &&
+          p.isHome !== nearest.isHome &&
+          !p.isGk &&
+          Math.hypot(nearest.root.position.x - nx, nearest.root.position.z - nz) < 2.3;
+        if (oppClosing && p.actionLockUntilMs < timeMs - 2400) {
+          p.lockedState = 'tackle';
+          p.actionLockUntilMs = timeMs + 650;
+        }
+        const hasLockedAction = p.actionLockUntilMs > timeMs && p.lockedState !== null;
+        const hasRealCelebrate = Boolean(p.actionPools.celebrate && p.actionPools.celebrate.length > 0);
+        const hasRealKick = Boolean(
+          (p.actionPools.pass && p.actionPools.pass.length > 0) ||
+            (p.actionPools.shoot && p.actionPools.shoot.length > 0)
+        );
 
-        p.root.rotation.y = celeb && !p.actions.celebrate
-          ? Math.atan2(faceX, faceZ) + Math.sin(t * 6 + p.phase) * 0.65
-          : Math.atan2(faceX, faceZ);
+        p.root.rotation.y =
+          celeb && !hasRealCelebrate
+            ? Math.atan2(faceX, faceZ) + Math.sin(t * 6 + p.phase) * 0.65
+            : Math.atan2(faceX, faceZ);
 
-        // Multi-Clip Skeletal State Machine + Expressive Procedural Flourishes
+        // 10-Bucket Skeletal Animation State Machine + Procedural Flourishes
         if (p.mixer) {
           if (celeb) {
-            switchPlayerAnim(p, 'celebrate', 1.1);
-            p.mixer.update(dt);
-          } else if (isKicking) {
-            switchPlayerAnim(p, 'kick', 1.35);
-            p.mixer.update(dt);
+            switchPlayerAnim(p, 'celebrate', 1.05);
+          } else if (hasLockedAction && p.lockedState) {
+            switchPlayerAnim(p, p.lockedState, 1.25);
+          } else if (p.isGk && speedMag < 0.04) {
+            switchPlayerAnim(p, 'gk_idle', 1.0);
+          } else if (isCarrier) {
+            switchPlayerAnim(p, 'dribble', Math.max(0.8, Math.min(1.5, speedMag * 15)));
           } else if (speedMag < 0.022) {
-            switchPlayerAnim(p, 'idle', p.actions.idle ? 1.0 : 0.18);
-            p.mixer.update(dt);
+            switchPlayerAnim(p, 'idle', p.actionPools.idle?.length ? 1.0 : 0.18);
+          } else if (speedMag < 0.06) {
+            switchPlayerAnim(p, 'jog', Math.max(0.75, speedMag * 18));
           } else {
-            const runTempo = Math.max(0.55, Math.min(1.85, speedMag * 17));
-            switchPlayerAnim(p, 'run', runTempo);
-            p.mixer.update(dt);
+            switchPlayerAnim(p, 'run', Math.max(0.85, Math.min(1.85, speedMag * 17)));
           }
+          p.mixer.update(dt);
 
-          // Expressive strike lunge / celebration lean even on single-clip models!
           if (p.modelRoot) {
-            const targetTilt = isKicking && !p.actions.kick ? 0.24 : celeb && !p.actions.celebrate ? -0.14 : 0;
+            const targetTilt =
+              hasLockedAction && !hasRealKick ? 0.24 : celeb && !hasRealCelebrate ? -0.14 : 0;
             p.modelRoot.rotation.x += (targetTilt - p.modelRoot.rotation.x) * 0.22;
           }
         } else {
-          const strideAmp = isKicking ? 0.95 : Math.min(0.75, speedMag * 7.5 + 0.15);
+          const strideAmp = hasLockedAction ? 0.95 : Math.min(0.75, speedMag * 7.5 + 0.15);
           const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
           p.leftLeg.rotation.x = swing;
           p.rightLeg.rotation.x = -swing;
@@ -1219,13 +1424,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           p.rightArm.rotation.x = celeb ? -2.4 : swing * 0.85;
         }
 
-        p.root.position.y = celeb ? Math.abs(Math.sin(t * 11 + p.phase)) * (p.actions.celebrate ? 0.35 : 0.9) : 0;
-
-        const d = Math.hypot(ball.position.x - nx, ball.position.z - nz);
-        if (d < bestDist) {
-          bestDist = d;
-          nearest = p;
-        }
+        p.root.position.y = celeb
+          ? Math.abs(Math.sin(t * 11 + p.phase)) * (hasRealCelebrate ? 0.22 : 0.88)
+          : 0;
       }
 
       carrierRing.position.x = nearest.root.position.x;
@@ -1291,10 +1492,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   return (
     <div className="relative h-full w-full overflow-hidden rounded-xl">
       <div ref={containerRef} className="h-full w-full" />
-      <div className="absolute bottom-2 left-2 z-20 flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/85 px-2.5 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
-        <span>
+      <div className="absolute bottom-2 left-2 z-20 flex max-w-[92%] flex-wrap items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/85 px-2.5 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
+        <span className="truncate">
           {glbStatus === 'loaded'
-            ? `3D Rigged GLB · Clips: ${loadedAnims.length > 0 ? loadedAnims.join(' · ') : 'Active'}`
+            ? `3D Rigged GLB · ${totalClipCount} Clip${totalClipCount === 1 ? '' : 's'} (${loadedAnims.slice(0, 6).join(' · ') || 'Active'})`
             : 'PBR 3D Engine · No athlete.glb loaded yet'}
         </span>
         <input

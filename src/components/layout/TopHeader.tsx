@@ -7,17 +7,23 @@ import {
   Coins,
   Crown,
   Gauge,
+  Plus,
   RotateCcw,
   Settings,
   Wallet,
   X,
 } from 'lucide-react';
 import { useGame } from '../../context/GameContext';
+import { getDynastyRank } from '../../engine/clubOps';
 import { getNextEnergyMs } from '../../engine/retention';
 import { formatCountdown, formatCurrency } from '../../utils/format';
 import { ClubShield } from '../shared/ClubShield';
 
-export const TopHeader: React.FC = () => {
+interface TopHeaderProps {
+  onOpenStore?: () => void;
+}
+
+export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   const {
     franchise,
     now,
@@ -34,61 +40,69 @@ export const TopHeader: React.FC = () => {
   if (!franchise) return null;
 
   const nextEnergyMs = getNextEnergyMs(franchise, now);
+  const dynasty = getDynastyRank(franchise);
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0B101B]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-sky-500/20 bg-gradient-to-b from-[#070C18]/95 via-[#0A1224]/90 to-[#080E1C]/85 backdrop-blur-xl">
         <div
-          className="h-1 w-full"
+          className="h-[2px] w-full opacity-90"
           style={{
-            background: `linear-gradient(90deg, ${franchise.club.primaryColor} 0%, ${franchise.club.secondaryColor} 100%)`,
+            background: `linear-gradient(90deg, ${franchise.club.primaryColor} 0%, #FBBF24 50%, ${franchise.club.secondaryColor} 100%)`,
           }}
         />
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2">
-          {/* Left: Club Identity */}
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
+          {/* LEFT: MLBB-Style Profile Emblem Plate */}
           <div className="flex min-w-0 items-center gap-2.5">
-            <ClubShield
-              shortCode={franchise.club.shortCode}
-              primaryColor={franchise.club.primaryColor}
-              secondaryColor={franchise.club.secondaryColor}
-              crest={franchise.club.crest}
-              size="sm"
-            />
+            <div className="relative">
+              <ClubShield
+                shortCode={franchise.club.shortCode}
+                primaryColor={franchise.club.primaryColor}
+                secondaryColor={franchise.club.secondaryColor}
+                crest={franchise.club.crest}
+                size="sm"
+              />
+              <span className="absolute -bottom-1 -right-1 rounded-md border border-amber-300/80 bg-gradient-to-br from-amber-400 to-orange-600 px-1 py-[0.5px] font-mono-num text-[9px] font-black text-slate-950 shadow">
+                T{dynasty.current.tier}
+              </span>
+            </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h1 className="truncate font-display text-lg font-bold uppercase leading-none tracking-wide text-white">
+                <h1 className="truncate font-display text-base font-extrabold uppercase leading-none tracking-wider text-white sm:text-lg">
                   {franchise.club.name}
                 </h1>
                 {franchise.vip.active && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">
+                  <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-400/50 bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-300">
                     <Crown className="h-2.5 w-2.5" />
                     VIP
                   </span>
                 )}
                 {franchise.devFastMode && (
                   <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">
-                    Fast Test
+                    Fast
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
-                <span className="truncate">{franchise.club.city}</span>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400">
+                <span className={`font-bold ${dynasty.current.colorClass}`}>
+                  {dynasty.current.title}
+                </span>
                 <span className="text-slate-600">•</span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <span className="inline-flex items-center gap-1 font-medium text-slate-400">
                   {storageMode === 'firebase' ? (
-                    <Cloud className="h-3 w-3 text-emerald-400" />
+                    <Cloud className="h-2.5 w-2.5 text-emerald-400" />
                   ) : (
-                    <CloudOff className="h-3 w-3 text-slate-500" />
+                    <CloudOff className="h-2.5 w-2.5 text-slate-500" />
                   )}
-                  {saving ? 'Saving…' : storageMode === 'firebase' ? 'Spark Online' : 'Demo'}
+                  {saving ? 'Syncing…' : storageMode === 'firebase' ? 'Online' : 'Demo'}
                 </span>
               </p>
             </div>
           </div>
 
-          {/* Right: Landscape Game Resource HUD */}
+          {/* RIGHT: Slanted MLBB-Style Resource Crystals */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {/* Match Energy Pill */}
+            {/* Match Energy */}
             <button
               type="button"
               onClick={() => {
@@ -105,48 +119,65 @@ export const TopHeader: React.FC = () => {
                   ? `Next +1 Energy in ${formatCountdown(nextEnergyMs)} · Tap to refill via Ad`
                   : 'Full Match Energy'
               }
-              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1.5 transition hover:border-sky-500/50"
+              className="group flex items-center gap-1.5 -skew-x-12 rounded-md border border-sky-400/35 bg-slate-950/85 px-2.5 py-1 shadow-inner transition hover:border-sky-400"
             >
-              <BatteryCharging className="h-3.5 w-3.5 text-sky-400" />
-              <span className="font-mono-num text-xs font-bold text-sky-200">
-                {franchise.devFastMode ? '∞' : `${franchise.energy.current}/${franchise.energy.max}`}
-              </span>
-              {!franchise.devFastMode && nextEnergyMs > 0 && (
-                <span className="hidden font-mono-num text-[10px] text-slate-400 md:inline">
-                  {formatCountdown(nextEnergyMs)}
+              <div className="flex skew-x-12 items-center gap-1">
+                <BatteryCharging className="h-3.5 w-3.5 text-sky-400" />
+                <span className="font-mono-num text-xs font-extrabold text-sky-200">
+                  {franchise.devFastMode ? '∞' : `${franchise.energy.current}/${franchise.energy.max}`}
                 </span>
-              )}
+                {!franchise.devFastMode && franchise.energy.current < franchise.energy.max && (
+                  <span className="ml-0.5 flex h-3.5 w-3.5 items-center justify-center rounded bg-sky-400 text-slate-950">
+                    <Plus className="h-2.5 w-2.5 stroke-[3]" />
+                  </span>
+                )}
+              </div>
             </button>
 
             {/* Treasury (€) */}
-            <div className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1.5">
-              <Wallet className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="font-mono-num text-xs font-bold text-emerald-300">
-                {formatCurrency(franchise.treasury, true)}
-              </span>
+            <div className="flex items-center -skew-x-12 rounded-md border border-emerald-400/35 bg-slate-950/85 px-2.5 py-1 shadow-inner">
+              <div className="flex skew-x-12 items-center gap-1">
+                <Wallet className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="font-mono-num text-xs font-extrabold text-emerald-300">
+                  {formatCurrency(franchise.treasury, true)}
+                </span>
+              </div>
             </div>
 
-            {/* Club Tokens (Premium Currency) */}
-            <div className="flex items-center gap-1 rounded-lg border border-amber-500/25 bg-slate-900/90 px-2.5 py-1.5">
-              <Coins className="h-3.5 w-3.5 text-amber-400" />
-              <span className="font-mono-num text-xs font-bold text-amber-300">
-                {franchise.tokens}
-              </span>
-            </div>
+            {/* Club Tokens + Quick Shop '+' */}
+            <button
+              type="button"
+              onClick={onOpenStore}
+              className="flex items-center -skew-x-12 rounded-md border border-amber-400/45 bg-slate-950/85 px-2.5 py-1 shadow-inner transition hover:border-amber-300"
+            >
+              <div className="flex skew-x-12 items-center gap-1">
+                <Coins className="h-3.5 w-3.5 text-amber-400" />
+                <span className="font-mono-num text-xs font-extrabold text-amber-300">
+                  {franchise.tokens}
+                </span>
+                {onOpenStore && (
+                  <span className="ml-0.5 flex h-3.5 w-3.5 items-center justify-center rounded bg-amber-400 text-slate-950">
+                    <Plus className="h-2.5 w-2.5 stroke-[3]" />
+                  </span>
+                )}
+              </div>
+            </button>
 
             {/* Prestige */}
-            <div className="hidden items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1.5 sm:flex">
-              <Award className="h-3.5 w-3.5 text-cyan-400" />
-              <span className="font-mono-num text-xs font-bold text-cyan-200">
-                {franchise.prestige}
-              </span>
+            <div className="hidden items-center -skew-x-12 rounded-md border border-cyan-400/30 bg-slate-950/85 px-2.5 py-1 sm:flex">
+              <div className="flex skew-x-12 items-center gap-1">
+                <Award className="h-3.5 w-3.5 text-cyan-400" />
+                <span className="font-mono-num text-xs font-extrabold text-cyan-200">
+                  {franchise.prestige}
+                </span>
+              </div>
             </div>
 
             <button
               id="club-settings-btn"
               type="button"
               onClick={() => setMenuOpen(true)}
-              className="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-white"
+              className="rounded-lg border border-slate-700/80 bg-slate-950/85 p-1.5 text-slate-300 transition hover:border-sky-400/60 hover:text-white"
               aria-label="Club settings and sync status"
             >
               <Settings className="h-4 w-4" />
@@ -160,7 +191,7 @@ export const TopHeader: React.FC = () => {
           <div className="surface-card w-full max-w-md rounded-2xl p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold uppercase text-white">
-                Club Settings & Sync
+                Club Settings &amp; Sync
               </h2>
               <button
                 type="button"
@@ -172,7 +203,6 @@ export const TopHeader: React.FC = () => {
             </div>
 
             <div className="space-y-3 text-xs">
-              {/* Dev Sandbox Pacing Toggle */}
               <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
                 <div>
                   <p className="flex items-center gap-1.5 font-semibold text-slate-100">
@@ -180,7 +210,7 @@ export const TopHeader: React.FC = () => {
                     <span>Dev Fast Test Mode</span>
                   </p>
                   <p className="mt-0.5 text-slate-400">
-                    Off = real Clash/Top Eleven retention (5m–24h builds, Match Energy). On = 15s builds & unlimited energy for testing.
+                    Off = real 8–12 month pacing (up to 72h builds, 1 League match/day). On = 15s builds &amp; unlimited energy for testing.
                   </p>
                 </div>
                 <button
@@ -227,7 +257,7 @@ export const TopHeader: React.FC = () => {
               <div className="rounded-xl border border-rose-500/20 bg-rose-950/20 p-3.5">
                 <p className="font-semibold text-rose-200">Reset Franchise</p>
                 <p className="mt-1 text-slate-400">
-                  Wipes your current club save and returns to the onboarding creator.
+                  Wipes your current club save and opens the Pro Club Crest Studio.
                 </p>
                 <button
                   type="button"
@@ -238,7 +268,7 @@ export const TopHeader: React.FC = () => {
                   className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-500"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Reset & Start Fresh</span>
+                  <span>Reset &amp; Start Fresh</span>
                 </button>
               </div>
             </div>

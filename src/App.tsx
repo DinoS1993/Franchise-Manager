@@ -46,16 +46,17 @@ export const App: React.FC = () => {
     const questReady = franchise.daily.quests.filter(
       (q) => !q.claimed && q.progress >= q.target
     ).length;
-    return questReady + (franchise.daily.loginClaimed ? 0 : 1);
-  }, [franchise?.daily]);
+    const unreadMail = (franchise.inbox ?? []).filter((m) => !m.read).length;
+    return questReady + (franchise.daily.loginClaimed ? 0 : 1) + (unreadMail > 0 ? 1 : 0);
+  }, [franchise?.daily, franchise?.inbox]);
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B101B] text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-[#070B14] text-slate-300">
         <div className="text-center">
           <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
           <p className="font-display text-lg font-bold uppercase tracking-wider text-white">
-            Loading Franchise HQ…
+            Entering Franchise Arena…
           </p>
         </div>
       </div>
@@ -71,38 +72,43 @@ export const App: React.FC = () => {
     );
   }
 
+  const isLobby = activeTab === 'hq';
+
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#0B101B] text-slate-100">
-      <TopHeader />
+    <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-[#070B14] text-slate-100">
+      <TopHeader onOpenStore={() => setActiveTab('store')} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Landscape Game Workspace: Left Navigation Rail + Wide Full-Bleed Main Stage */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <BottomNav
-          activeTab={activeTab}
-          onChange={setActiveTab}
-          upgradingCount={upgradingCount}
-          hasSeasonReady={hasSeasonReady}
-          unclaimedQuests={unclaimedQuests}
-        />
+      {/* Full-Width Edge-to-Edge Game Viewport above the Floating MLBB Bottom Dock */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main
+          className={`flex-1 overflow-y-auto ${
+            isLobby ? 'px-3 pb-24 pt-2 sm:px-5' : 'px-4 pb-24 pt-4'
+          }`}
+        >
+          <div className={isLobby ? 'mx-auto h-full max-w-7xl' : 'mx-auto max-w-6xl'}>
+            {activeTab === 'hq' && <DashboardView onNavigate={setActiveTab} />}
+            {activeTab === 'campus' && <CampusView />}
+            {activeTab === 'roster' && <RosterView />}
+            {activeTab === 'market' && <MarketView />}
+            {activeTab === 'league' && <LeagueView />}
+            {activeTab === 'pvp' && <PvpView />}
+            {activeTab === 'store' && <StoreView />}
+          </div>
+        </main>
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <main className="flex-1 overflow-y-auto px-4 pb-20 pt-4 md:pb-6">
-            <div className="mx-auto max-w-6xl">
-              {activeTab === 'hq' && <DashboardView onNavigate={setActiveTab} />}
-              {activeTab === 'campus' && <CampusView />}
-              {activeTab === 'roster' && <RosterView />}
-              {activeTab === 'market' && <MarketView />}
-              {activeTab === 'league' && <LeagueView />}
-              {activeTab === 'pvp' && <PvpView />}
-              {activeTab === 'store' && <StoreView />}
-            </div>
-          </main>
-
-          {/* Non-Obstructing Bottom Partner Banner (auto-hidden for VIP Pass holders) */}
-          <NonIntrusiveBannerSlot onOpenStore={() => setActiveTab('store')} />
-        </div>
+        {/* Non-Obstructing Partner Ticker (auto-hidden on Lobby and for VIP holders) */}
+        {!isLobby && <NonIntrusiveBannerSlot onOpenStore={() => setActiveTab('store')} />}
       </div>
+
+      {/* Floating Mobile Legends–Style Bottom Lobby Dock */}
+      <BottomNav
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        upgradingCount={upgradingCount}
+        hasSeasonReady={hasSeasonReady}
+        unclaimedQuests={unclaimedQuests}
+      />
 
       {activeMatchSession && (
         <MatchCenterModal session={activeMatchSession} onClose={closeActiveMatch} />

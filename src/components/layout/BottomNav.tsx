@@ -2,8 +2,8 @@ import React from 'react';
 import {
   Building2,
   Crown,
+  Flame,
   Globe2,
-  LayoutDashboard,
   ShoppingBag,
   Trophy,
   Users,
@@ -24,19 +24,18 @@ const NAV_ITEMS: {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'hq', label: 'HQ', icon: LayoutDashboard },
+  { id: 'hq', label: 'Lobby', icon: Flame },
   { id: 'campus', label: 'Campus', icon: Building2 },
   { id: 'roster', label: 'Squad', icon: Users },
   { id: 'market', label: 'Market', icon: ShoppingBag },
   { id: 'league', label: 'League', icon: Trophy },
-  { id: 'pvp', label: 'Online PvP', icon: Globe2 },
-  { id: 'store', label: 'Store', icon: Crown },
+  { id: 'pvp', label: 'PvP Arena', icon: Globe2 },
+  { id: 'store', label: 'Shop', icon: Crown },
 ];
 
 /**
- * Landscape-first Navigation Rail:
- * Renders as a sleek left vertical game rail on landscape / md+ screens,
- * and falls back gracefully to a compact bottom nav bar on narrow portrait screens.
+ * Mobile Legends: Bang Bang–style Floating Bottom Glass Lobby Dock.
+ * Frees 100% of horizontal screen real estate for full-bleed cinematic lobby & 3D Campus views.
  */
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
@@ -46,88 +45,72 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   unclaimedQuests,
 }) => {
   return (
-    <>
-      {/* Landscape / Tablet / Desktop Left Game Rail */}
-      <aside
-        className="hidden w-24 shrink-0 flex-col gap-1 border-r border-slate-800/90 bg-[#0D1424] px-2 py-3 md:flex"
-        aria-label="Primary navigation"
-      >
+    <nav
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-2 pb-2 pt-1 sm:pb-3"
+      aria-label="Primary game navigation"
+    >
+      <div className="pointer-events-auto flex w-full max-w-3xl items-center justify-around gap-0.5 rounded-2xl border border-sky-400/25 bg-gradient-to-t from-[#060B16]/96 via-[#0C1528]/92 to-[#101C36]/88 px-1.5 py-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.82)] backdrop-blur-xl sm:gap-1 sm:px-3">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
+          const isShop = item.id === 'store';
+
           return (
             <button
               key={item.id}
               id={`nav-tab-${item.id}`}
               type="button"
               onClick={() => onChange(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-[11px] font-semibold transition-all ${
+              className={`group relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider transition-all sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 sm:text-[11px] ${
                 isActive
-                  ? 'bg-slate-800/95 text-white shadow-sm'
-                  : 'text-slate-400 hover:bg-slate-900/80 hover:text-slate-200'
+                  ? isShop
+                    ? 'bg-gradient-to-b from-amber-400/25 to-amber-500/10 text-amber-200 ring-1 ring-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
+                    : 'bg-gradient-to-b from-sky-400/25 to-blue-600/15 text-white ring-1 ring-sky-400/50 shadow-[0_0_20px_rgba(56,189,248,0.25)]'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
               }`}
             >
+              {/* MLBB Glowing Active Top/Bottom Beam */}
               {isActive && (
                 <span
-                  className="absolute inset-y-2 left-0 w-1 rounded-r-full"
-                  style={{ backgroundColor: 'var(--club-primary)' }}
+                  className={`absolute inset-x-3 -bottom-[6px] h-[3px] rounded-full ${
+                    isShop
+                      ? 'bg-amber-400 shadow-[0_0_10px_#fbbf24]'
+                      : 'bg-sky-400 shadow-[0_0_10px_#38bdf8]'
+                  }`}
                 />
               )}
+
               <div className="relative">
                 <Icon
-                  className={`h-5 w-5 ${
+                  className={`h-4 w-4 transition-transform group-hover:scale-110 ${
                     isActive
-                      ? item.id === 'store'
-                        ? 'text-amber-400'
-                        : 'text-sky-400'
-                      : ''
+                      ? isShop
+                        ? 'text-amber-300'
+                        : 'text-sky-300'
+                      : isShop
+                        ? 'text-amber-400/80'
+                        : 'text-slate-400 group-hover:text-white'
                   }`}
                 />
                 {item.id === 'campus' && upgradingCount > 0 && (
-                  <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono-num text-[9px] font-bold text-slate-950">
+                  <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-1 font-mono-num text-[8px] font-black text-slate-950 shadow">
                     {upgradingCount}
                   </span>
                 )}
                 {item.id === 'league' && hasSeasonReady && (
-                  <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                  <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
                 )}
                 {item.id === 'hq' && unclaimedQuests > 0 && (
-                  <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[9px] font-bold text-slate-950">
+                  <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white shadow">
                     {unclaimedQuests}
                   </span>
                 )}
               </div>
-              <span className="leading-none">{item.label}</span>
+              <span className="truncate leading-none">{item.label}</span>
             </button>
           );
         })}
-      </aside>
-
-      {/* Narrow Portrait Fallback Bottom Bar */}
-      <nav
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-800/90 bg-[#0B101B]/95 backdrop-blur-md md:hidden"
-        aria-label="Mobile navigation"
-      >
-        <div className="grid grid-cols-7 px-1 pb-[env(safe-area-inset-bottom)]">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={`mob-${item.id}`}
-                type="button"
-                onClick={() => onChange(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[9px] font-semibold ${
-                  isActive ? 'text-white' : 'text-slate-400'
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${isActive ? 'text-sky-400' : ''}`} />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-    </>
+      </div>
+    </nav>
   );
 };
