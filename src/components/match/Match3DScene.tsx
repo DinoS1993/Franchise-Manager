@@ -559,12 +559,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const bgHex =
       theme === 'champions_gold' ? 0x111224 : theme === 'cyber_arena' ? 0x05131f : 0x080f1d;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.0072);
+    scene.fog = new THREE.FogExp2(bgHex, 0.0052);
 
     const width = Math.max(320, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 240);
-    camera.position.set(0, dims.length * 0.52, dims.width * 0.94);
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 280);
+    camera.position.set(0, dims.length * 0.64, dims.width * 1.24);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1390,15 +1390,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
 
       if (cur.cameraMode === 'tactical') {
-        camTarget.set(ball.position.x * 0.2, dims.length * 0.84, dims.width * 0.52);
+        camTarget.set(ball.position.x * 0.16, dims.length * 1.05, dims.width * 0.66);
       } else if (cur.cameraMode === 'endzone') {
-        camTarget.set(-(halfLen + 12), dims.length * 0.34, ball.position.z * 0.35);
+        camTarget.set(-(halfLen + 17), dims.length * 0.44, ball.position.z * 0.3);
       } else {
-        const zoom = isScorePulse ? 0.78 : 1.0;
-        camTarget.set(ball.position.x * 0.42, dims.length * 0.46 * zoom, dims.width * 0.92 * zoom);
+        const zoom = isScorePulse ? 0.86 : 1.0;
+        camTarget.set(ball.position.x * 0.36, dims.length * 0.6 * zoom, dims.width * 1.22 * zoom);
       }
       camera.position.lerp(camTarget, 0.055);
-      lookTarget.lerp(new THREE.Vector3(ball.position.x * 0.45, 1.0, ball.position.z * 0.25), 0.08);
+      lookTarget.lerp(new THREE.Vector3(ball.position.x * 0.38, 0.9, ball.position.z * 0.22), 0.08);
       camera.lookAt(lookTarget);
 
       renderer.render(scene, camera);
