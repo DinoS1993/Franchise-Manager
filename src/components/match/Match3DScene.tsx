@@ -533,27 +533,28 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 0.88;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // HDR Studio / Stadium Reflections via PMREM RoomEnvironment
+    // Subtle HDR Studio / Stadium Reflections (kept low so night turf stays rich deep emerald!)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
+    scene.environmentIntensity = 0.25;
     pmrem.dispose();
 
-    // Rich Stadium Lighting + Atmospheric Hemisphere Light
+    // Rich Night Stadium Lighting
     const hemi = new THREE.HemisphereLight(
-      theme === 'champions_gold' ? 0xfef3c7 : theme === 'cyber_arena' ? 0xbae6fd : 0xe0f2fe,
-      0x0f172a,
-      0.68
+      theme === 'champions_gold' ? 0xfef3c7 : theme === 'cyber_arena' ? 0xbae6fd : 0xcbd5e1,
+      0x020617,
+      0.36
     );
     scene.add(hemi);
 
     const sunLight = new THREE.DirectionalLight(
       theme === 'champions_gold' ? 0xfde68a : theme === 'cyber_arena' ? 0x7dd3fc : 0xffffff,
-      1.35
+      1.05
     );
     sunLight.position.set(18, 42, 24);
     sunLight.castShadow = true;
@@ -565,7 +566,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     sunLight.shadow.camera.bottom = -halfWid - 8;
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.42);
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.28);
     fillLight.position.set(-24, 22, -20);
     scene.add(fillLight);
 
@@ -820,7 +821,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         const box = new THREE.Box3().setFromObject(sourceScene);
         const size = new THREE.Vector3();
         box.getSize(size);
-        const targetHeight = 1.84;
+        const targetHeight = 2.02;
         const normScale = size.y > 0.05 ? targetHeight / size.y : 1;
 
         const runClip =
@@ -831,6 +832,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           cloned.scale.setScalar(normScale);
           if (dims.isPool) cloned.position.y = -0.82;
           const teamTint = new THREE.Color(p.isHome ? homeColor : awayColor);
+          const shortTint = new THREE.Color(p.isHome ? '#0F172A' : '#F8FAFC');
           cloned.traverse((node) => {
             if ((node as THREE.Mesh).isMesh) {
               const mesh = node as THREE.Mesh;
@@ -838,10 +840,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               mesh.receiveShadow = true;
               if (mesh.material) {
                 const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
-                if ('color' in mat && /shirt|jersey|torso|top|cloth|body/i.test(mesh.name)) {
-                  (mat as THREE.MeshStandardMaterial).color.lerp(teamTint, 0.72);
+                const std = mat as THREE.MeshStandardMaterial;
+                const lname = mesh.name.toLowerCase();
+                if ('color' in std) {
+                  if (/shirt|jersey|torso|top|cloth|uniform|kit|surface/i.test(lname)) {
+                    std.color.lerp(teamTint, std.map ? 0.45 : 0.85);
+                  } else if (/short|pant|bottom|joint/i.test(lname)) {
+                    std.color.lerp(shortTint, std.map ? 0.35 : 0.78);
+                  } else if (!std.map && !/head|face|skin|hair|eye|shoe|boot/i.test(lname)) {
+                    std.color.lerp(teamTint, 0.75);
+                  }
                 }
-                mesh.material = mat;
+                mesh.material = std;
               }
             }
           });
