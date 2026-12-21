@@ -53,10 +53,10 @@ export function createLeagueTeams(
     primaryColor: club.primaryColor,
   };
 
-  // Pull up to 4 real online player ghost rosters from clubs_public if available
+  // Pull up to 5 real online player ghost rosters from clubs_public if available
   const matchingGhosts: LeagueTeam[] = onlineGhosts
     .filter((g) => !g.isBot && g.clubName !== club.name && g.sportRatings[sportId])
-    .slice(0, 4)
+    .slice(0, 5)
     .map((g) => ({
       id: `ghost_${sportId}_${g.uid}`,
       name: g.clubName,
@@ -68,17 +68,25 @@ export function createLeagueTeams(
       primaryColor: g.primaryColor,
     }));
 
-  // Season 1 Tier 1 rivals hover around 57–63 OVR for fair Top Eleven-style competitiveness
+  // 12-team league = 22 rounds (22-day Monthly Season at 1 League match/day!)
+  const extraRivals = [
+    'SC Valletta',
+    'AC Verona Pro',
+    'FK Jadran',
+    'Club Deportivo Nova',
+    'Olympia Metro',
+  ];
+  const allAiNames = [...config.aiTeamNames, ...extraRivals];
   const tierBase = 58 + (divisionTier - 1) * 4;
-  const ratingSpread = [-3, -2, -1, 0, 1, 2, 4];
-  const neededAi = Math.max(0, 7 - matchingGhosts.length);
+  const ratingSpread = [-4, -3, -2, -1, -1, 0, 0, 1, 2, 3, 4];
+  const neededAi = Math.max(0, 11 - matchingGhosts.length);
 
-  const aiTeams: LeagueTeam[] = config.aiTeamNames.slice(0, neededAi).map((name, idx) => ({
+  const aiTeams: LeagueTeam[] = allAiNames.slice(0, neededAi).map((name, idx) => ({
     id: `ai_${sportId}_${idx + 1}`,
     name,
     shortCode: makeShortCode(name),
     isUser: false,
-    rating: clamp(tierBase + ratingSpread[idx] + rng.int(-1, 1), 50, 92),
+    rating: clamp(tierBase + (ratingSpread[idx] ?? 0) + rng.int(-1, 1), 50, 94),
     tactic: AI_TACTICS[(idx + rng.int(0, 2)) % AI_TACTICS.length],
     primaryColor: AI_TEAM_COLORS[idx % AI_TEAM_COLORS.length],
   }));
@@ -87,7 +95,7 @@ export function createLeagueTeams(
 }
 
 /**
- * Generates a balanced 8-team double round-robin schedule (14 rounds: 7 home, 7 away).
+ * Generates a balanced 12-team double round-robin schedule (22 rounds: 11 home, 11 away).
  */
 export function generateDoubleRoundRobinSchedule(
   teams: LeagueTeam[],
@@ -276,15 +284,18 @@ export function buildSeasonSummary(division: SportDivisionState, now: number): S
   const standings = computeStandings(division);
   const champion = standings[0];
   const userIdx = standings.findIndex((s) => s.isUser);
-  const userRank = userIdx >= 0 ? userIdx + 1 : 8;
+  const userRank = userIdx >= 0 ? userIdx + 1 : standings.length || 12;
   const userRow = standings[userIdx];
 
-  const prizeTable = [550_000, 360_000, 260_000, 190_000, 140_000, 110_000, 85_000, 65_000];
-  const prestigeTable = [85, 55, 40, 28, 18, 12, 8, 5];
+  const prizeTable = [
+    750_000, 520_000, 390_000, 300_000, 240_000, 195_000,
+    160_000, 130_000, 105_000, 85_000, 70_000, 55_000,
+  ];
+  const prestigeTable = [110, 75, 55, 42, 32, 24, 18, 14, 10, 8, 6, 4];
 
   const tierMultiplier = 1 + (division.divisionTier - 1) * 0.25;
-  const prizeMoney = Math.round((prizeTable[userRank - 1] ?? 65_000) * tierMultiplier / 5000) * 5000;
-  const prestigeBonus = prestigeTable[userRank - 1] ?? 5;
+  const prizeMoney = Math.round(((prizeTable[userRank - 1] ?? 55_000) * tierMultiplier) / 5000) * 5000;
+  const prestigeBonus = prestigeTable[userRank - 1] ?? 4;
 
   const mvp = [...division.roster].sort((a, b) => b.overall - a.overall)[0];
 
@@ -302,7 +313,7 @@ export function buildSeasonSummary(division: SportDivisionState, now: number): S
 }
 
 /**
- * Rolls a completed 14-round division into Season N+1:
+ * Rolls a completed 22-round (12-team) division into Season N+1:
  * awards prize money & prestige, ages & develops players, and generates fresh fixtures.
  */
 export function startNextSeason(

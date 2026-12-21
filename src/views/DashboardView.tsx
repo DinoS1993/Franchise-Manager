@@ -11,6 +11,7 @@ import {
   Flame,
   Gift,
   Inbox,
+  Landmark,
   Lock,
   Play,
   ShieldCheck,
@@ -29,6 +30,10 @@ import { getLineupAverageRating } from '../engine/athlete';
 import {
   createInitialStaff,
   getDynastyRank,
+  getEndgameAchievements,
+  getHallOfFameAuraPct,
+  getLegacyMonumentCost,
+  MAX_STAFF_LEVEL,
   STAFF_ROLE_SPECS,
   STAFF_ROLES_ORDER,
 } from '../engine/clubOps';
@@ -46,6 +51,7 @@ import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/
 import { computeStandings } from '../engine/league';
 import type { SponsorContractStyle } from '../types/game';
 import type { NavTab } from '../components/layout/BottomNav';
+import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCountdown, formatCurrency } from '../utils/format';
 
@@ -69,6 +75,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     playMatch,
     playScrimmage,
     hireOrUpgradeStaff,
+    upgradeLegacyMonument,
+    claimLegendCycle,
     setTicketTier,
     setSponsorStyle,
     unlockSport,
@@ -373,7 +381,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <div className="flex items-center gap-2">
                   <Crown className="h-4 w-4 text-amber-400" />
                   <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    Endgame Dynasty Rank · Tier {dynasty.current.tier}/7
+                    Endgame Dynasty Rank · Tier {dynasty.current.tier}/10
                   </span>
                 </div>
                 <ArrowRight className="h-4 w-4 text-slate-400" />
@@ -638,8 +646,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 const spec = STAFF_ROLE_SPECS[role];
                 const mem = staff[role] ?? { role, level: 0, name: 'Vacant' };
                 const nextCost =
-                  Math.round((spec.baseHireCost * Math.pow(1.7, mem.level)) / 5000) * 5000;
-                const isMax = mem.level >= 5;
+                  Math.round((spec.baseHireCost * Math.pow(1.62, mem.level)) / 5000) * 5000;
+                const isMax = mem.level >= MAX_STAFF_LEVEL;
                 return (
                   <div
                     key={role}
@@ -650,7 +658,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
                         <h3 className="text-sm font-bold text-white">{spec.title}</h3>
                         <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-300">
-                          {mem.level === 0 ? 'Vacant' : `Lv.${mem.level} · ${mem.name}`}
+                          {mem.level === 0 ? 'Vacant' : `Lv.${mem.level}/${MAX_STAFF_LEVEL} · ${mem.name}`}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-slate-400">{spec.effect}</p>
@@ -662,7 +670,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       onClick={() => hireOrUpgradeStaff(role)}
                       className="shrink-0 rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:bg-slate-900 disabled:text-slate-500"
                     >
-                      {isMax ? 'World Class' : `${mem.level === 0 ? 'Hire' : 'Promote'} · ${formatCurrency(nextCost, true)}`}
+                      {isMax ? 'Mythic Max' : `${mem.level === 0 ? 'Hire' : 'Promote'} · ${formatCurrency(nextCost, true)}`}
                     </button>
                   </div>
                 );
@@ -743,100 +751,259 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* HQ TAB 3: OMNI-DYNASTY ENDGAME & TROPHY CABINET */}
-      {hqTab === 'dynasty' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr]">
-          <section className="surface-card space-y-4 rounded-2xl p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                  The Ultimate Multi-Sport Endgame
-                </p>
-                <h2 className={`font-display text-3xl font-extrabold uppercase ${dynasty.current.colorClass}`}>
-                  {dynasty.current.title}
-                </h2>
-                <p className="mt-1 text-xs text-slate-300">
-                  Strive to unlock all 8 club divisions, climb to Tier 10 Champions Super Leagues, top the Global Online PvP Ladder, and win a <strong>Multi-Sport Grand Slam Season</strong>!
-                </p>
-              </div>
-              <div className="rounded-2xl border border-amber-500/35 bg-amber-950/30 px-4 py-2 text-center">
-                <p className="font-mono-num text-2xl font-extrabold text-amber-300">
-                  {dynasty.score}
-                </p>
-                <p className="text-[10px] font-bold uppercase text-amber-200/70">Dynasty Pts</p>
-              </div>
-            </div>
+      {/* HQ TAB 3: OMNI-DYNASTY & POST-MAX ETERNAL ENDGAME */}
+      {hqTab === 'dynasty' && (() => {
+        const hallOfFame = franchise.hallOfFame ?? [];
+        const hofAura = getHallOfFameAuraPct(franchise);
+        const monumentLvl = franchise.legacyMonumentLevel ?? 0;
+        const monumentCost = getLegacyMonumentCost(monumentLvl);
+        const legendTrophies = franchise.legendTrophies ?? 0;
+        const bankableLegend = Math.max(0, (franchise.pvp?.elo ?? 1000) - 1200);
+        const achievements = getEndgameAchievements(franchise);
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
-                <Award className="mx-auto mb-1 h-4 w-4 text-cyan-400" />
-                <p className="font-mono-num text-lg font-bold text-white">{franchise.prestige}</p>
-                <p className="text-[10px] text-slate-400">Club Prestige</p>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
-                <Trophy className="mx-auto mb-1 h-4 w-4 text-amber-400" />
-                <p className="font-mono-num text-lg font-bold text-white">{trophies.length}</p>
-                <p className="text-[10px] text-slate-400">League Titles</p>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
-                <Sparkles className="mx-auto mb-1 h-4 w-4 text-emerald-400" />
-                <p className="font-mono-num text-lg font-bold text-white">
-                  {franchise.unlockedSports.length}/8
-                </p>
-                <p className="text-[10px] text-slate-400">Active Sports</p>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
-                <Crown className="mx-auto mb-1 h-4 w-4 text-sky-400" />
-                <p className="font-mono-num text-lg font-bold text-white">{franchise.pvp.elo}</p>
-                <p className="text-[10px] text-slate-400">Global PvP ELO</p>
-              </div>
-            </div>
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_1fr]">
+              {/* Left: Dynasty Overview + Infinite Post-Max Sinks */}
+              <div className="space-y-4">
+                <section className="surface-card space-y-4 rounded-2xl p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                        10-Tier Omni-Dynasty · Tier {dynasty.current.tier}/10
+                      </p>
+                      <h2 className={`font-display text-3xl font-extrabold uppercase ${dynasty.current.colorClass}`}>
+                        {dynasty.current.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-300">
+                        8–12 month road to Lv.15 Campus, Lv.8 Staff & all 8 sports — then eternal glory via <strong>Hall of Fame Legends</strong>, <strong>Legacy Monuments</strong>, and <strong>Legends League Trophies</strong>.
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-amber-500/35 bg-amber-950/30 px-4 py-2 text-center">
+                      <p className="font-mono-num text-2xl font-extrabold text-amber-300">
+                        {dynasty.score}
+                      </p>
+                      <p className="text-[10px] font-bold uppercase text-amber-200/70">Dynasty Pts</p>
+                    </div>
+                  </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-xs text-slate-300">
-              <p className="font-bold text-white">Player Ranking Hierarchy</p>
-              <p className="mt-1 leading-relaxed text-slate-400">
-                Athletes rank across 6 Rarity Tiers: <strong>Bronze (&lt;60)</strong> →{' '}
-                <strong>Silver (60–69)</strong> → <strong>Gold (70–79)</strong> →{' '}
-                <strong className="text-emerald-300">Elite (80–87)</strong> →{' '}
-                <strong className="text-cyan-300">World Class (88–93)</strong> →{' '}
-                <strong className="text-amber-300">Hall of Fame Legend (94–99 OVR)</strong>.
-              </p>
-            </div>
-          </section>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
+                      <Award className="mx-auto mb-1 h-4 w-4 text-cyan-400" />
+                      <p className="font-mono-num text-lg font-bold text-white">{franchise.prestige}</p>
+                      <p className="text-[10px] text-slate-400">Club Prestige</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
+                      <Trophy className="mx-auto mb-1 h-4 w-4 text-amber-400" />
+                      <p className="font-mono-num text-lg font-bold text-white">{trophies.length}</p>
+                      <p className="text-[10px] text-slate-400">League Titles</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
+                      <Sparkles className="mx-auto mb-1 h-4 w-4 text-emerald-400" />
+                      <p className="font-mono-num text-lg font-bold text-white">+{hofAura}%</p>
+                      <p className="text-[10px] text-slate-400">HoF Legacy Aura</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
+                      <Crown className="mx-auto mb-1 h-4 w-4 text-sky-400" />
+                      <p className="font-mono-num text-lg font-bold text-white">{legendTrophies}</p>
+                      <p className="text-[10px] text-slate-400">Legend Trophies</p>
+                    </div>
+                  </div>
 
-          <section className="surface-card rounded-2xl p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-amber-400" />
-              <h3 className="font-display text-2xl font-bold uppercase text-white">
-                Club Trophy Cabinet
-              </h3>
-            </div>
-            {trophies.length === 0 ? (
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
-                Finish <strong>#1</strong> in any sport’s 14-round League Season to place your first golden trophy in the Franchise Cabinet (+320 Dynasty Points each!).
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {trophies.map((tr) => (
-                  <div
-                    key={tr.id}
-                    className="flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Trophy className="h-4 w-4 text-amber-400" />
+                  {/* Two Eternal Post-Max Pillars */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-amber-500/35 bg-gradient-to-br from-amber-950/35 to-slate-950 p-3.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-amber-300">
+                          <Landmark className="h-4 w-4" />
+                          <span className="text-xs font-bold uppercase">Club Legacy Monument</span>
+                        </div>
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-200">
+                          Tier {monumentLvl} · ∞
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                        Infinite post-max Euro sink. Each tier permanently adds <strong>+150 Prestige</strong> & <strong>+300 Dynasty Pts</strong>.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={franchise.treasury < monumentCost}
+                        onClick={upgradeLegacyMonument}
+                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
+                      >
+                        <Landmark className="h-3.5 w-3.5" />
+                        <span>Build Tier {monumentLvl + 1} · {formatCurrency(monumentCost, true)}</span>
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl border border-sky-500/35 bg-gradient-to-br from-sky-950/35 to-slate-950 p-3.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-sky-300">
+                          <Crown className="h-4 w-4" />
+                          <span className="text-xs font-bold uppercase">Legends League Reset</span>
+                        </div>
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
+                          ELO {franchise.pvp.elo}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                        Bank PvP ELO above 1,200 into permanent <strong>Legend Trophies</strong> + Euro/Token bounty and start a fresh climb!
+                      </p>
+                      <button
+                        type="button"
+                        disabled={bankableLegend < 25}
+                        onClick={claimLegendCycle}
+                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500"
+                      >
+                        <Crown className="h-3.5 w-3.5" />
+                        <span>
+                          {bankableLegend >= 25
+                            ? `Bank +${bankableLegend} Legend Trophies`
+                            : 'Reach 1,225+ ELO to Bank'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Club Hall of Fame Wall */}
+                <section className="surface-card space-y-3 rounded-2xl p-5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Award className="h-5 w-5 text-amber-400" />
                       <div>
-                        <p className="font-bold text-amber-200">{tr.title}</p>
-                        <p className="text-[10px] text-slate-400">Season {tr.season}</p>
+                        <h3 className="font-display text-2xl font-bold uppercase text-white">
+                          Hall of Fame & Retired Jerseys
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          Induct Age 30+ or 85+ OVR icons from any Player Dossier. Each Legend grants +1% permanent match aura (max +10%).
+                        </p>
                       </div>
                     </div>
-                    <span className="font-mono-num text-[11px] font-bold text-amber-300">+320 Pts</span>
+                    <span className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-200">
+                      +{hofAura}% Aura
+                    </span>
                   </div>
-                ))}
+
+                  {hallOfFame.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-5 text-center text-xs text-slate-400">
+                      No jerseys retired yet. Develop a club icon to <strong>85+ OVR</strong> or honor a <strong>30+ yr veteran</strong> via their Squad Dossier to immortalize them here!
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {hallOfFame.map((leg) => {
+                        const cfg = getSportConfig(leg.sportId);
+                        return (
+                          <div
+                            key={leg.id}
+                            className="flex items-center gap-3 rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-950/30 to-slate-950 p-2.5"
+                          >
+                            <AthletePortrait
+                              id={leg.athleteId}
+                              name={leg.name}
+                              jerseyNumber={leg.jerseyNumber}
+                              primaryColor={franchise.club.primaryColor}
+                              secondaryColor={franchise.club.secondaryColor}
+                              overall={leg.peakOverall}
+                              size={52}
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-amber-200">
+                                #{leg.jerseyNumber} {leg.name}
+                              </p>
+                              <p className="text-[10px] text-slate-400">
+                                {cfg.shortName} · {leg.position} · Retired Age {leg.retiredAge}
+                              </p>
+                              <p className="mt-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                                Peak {leg.peakOverall} OVR · +1% Club Aura
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
               </div>
-            )}
-          </section>
-        </div>
-      )}
+
+              {/* Right: Grand Slam Achievements + Trophy Cabinet */}
+              <div className="space-y-4">
+                <section className="surface-card space-y-3 rounded-2xl p-5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-emerald-400" />
+                    <h3 className="font-display text-2xl font-bold uppercase text-white">
+                      Grand Slam Milestones
+                    </h3>
+                  </div>
+                  <div className="space-y-2">
+                    {achievements.map((ach) => {
+                      const pct = Math.min(100, Math.round((ach.current / ach.target) * 100));
+                      return (
+                        <div
+                          key={ach.id}
+                          className={`rounded-xl border p-3 text-xs ${
+                            ach.completed
+                              ? 'border-emerald-500/45 bg-emerald-950/25'
+                              : 'border-slate-800 bg-slate-950/65'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-bold ${ach.completed ? 'text-emerald-300' : 'text-white'}`}>
+                              {ach.title}
+                            </span>
+                            <span className="font-mono-num text-[10px] font-bold text-slate-300">
+                              {ach.completed ? 'UNLOCKED' : `${ach.current}/${ach.target}`}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-400">{ach.description}</p>
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className={`h-full rounded-full ${ach.completed ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="surface-card rounded-2xl p-5">
+                  <div className="mb-3 flex items-center gap-2">
+                    <Trophy className="h-5 w-5 text-amber-400" />
+                    <h3 className="font-display text-2xl font-bold uppercase text-white">
+                      Club Trophy Cabinet
+                    </h3>
+                  </div>
+                  {trophies.length === 0 ? (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-5 text-center text-xs text-slate-400">
+                      Finish <strong>#1</strong> in any sport’s 22-round Monthly League Season to place your first golden trophy here (+350 Dynasty Pts each!).
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {trophies.map((tr) => (
+                        <div
+                          key={tr.id}
+                          className="flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <Trophy className="h-4 w-4 text-amber-400" />
+                            <div>
+                              <p className="font-bold text-amber-200">{tr.title}</p>
+                              <p className="text-[10px] text-slate-400">Season {tr.season}</p>
+                            </div>
+                          </div>
+                          <span className="font-mono-num text-[11px] font-bold text-amber-300">+350 Pts</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

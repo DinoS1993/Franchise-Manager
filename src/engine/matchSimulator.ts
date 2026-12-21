@@ -159,6 +159,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
   const cohesionFactor = 0.96 + ((division.cohesion ?? 68) / 100) * 0.08;
   const analyticsEdge = (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.015;
   const setPieceEdge = (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.015;
+  const hofAuraFactor = 1 + Math.min(0.1, (state.hallOfFame?.length ?? 0) * 0.01);
   const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.03 : 1.0;
 
   const applyBoost = (str: TeamStrength, isUser: boolean): TeamStrength => {
@@ -167,12 +168,12 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     const prepDef = 1 + ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5) / 100 + analyticsEdge;
     const prepCtrl = 1 + ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5) / 100;
     const attack =
-      str.attack * prepAtt * condFactor * cohesionFactor * lowTicketHomeBoost +
+      str.attack * prepAtt * condFactor * cohesionFactor * lowTicketHomeBoost * hofAuraFactor +
       (liveBoost?.attackDelta ?? 0);
     const defense =
-      str.defense * prepDef * condFactor * cohesionFactor * lowTicketHomeBoost +
+      str.defense * prepDef * condFactor * cohesionFactor * lowTicketHomeBoost * hofAuraFactor +
       (liveBoost?.defenseDelta ?? 0);
-    const control = str.control * prepCtrl * condFactor * cohesionFactor;
+    const control = str.control * prepCtrl * condFactor * cohesionFactor * hofAuraFactor;
     return { ...str, attack, defense, control, overall: (attack + defense + control) / 3 };
   };
 

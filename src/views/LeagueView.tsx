@@ -22,6 +22,9 @@ export const LeagueView: React.FC = () => {
       ? division.fixtures.filter((f) => f.round === division.currentRound - 1 && f.played)
       : [];
 
+  const teamCount = division.teams.length;
+  const totalRounds = Math.max(1, (teamCount - 1) * 2);
+
   return (
     <div className="space-y-4">
       <SportPills
@@ -35,7 +38,7 @@ export const LeagueView: React.FC = () => {
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-              Season {division.season} · Division Tier {division.divisionTier}
+              Season {division.season} · Division Tier {division.divisionTier} · {teamCount} Clubs · {totalRounds} Rounds
             </p>
             <h2 className="font-display text-2xl font-extrabold uppercase text-white">
               {config.name} League
@@ -49,7 +52,7 @@ export const LeagueView: React.FC = () => {
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              <span>Play R{division.currentRound}</span>
+              <span>Play R{division.currentRound}/{totalRounds}</span>
             </button>
           )}
         </div>
@@ -94,10 +97,12 @@ export const LeagueView: React.FC = () => {
         )}
       </section>
 
-      {/* 8-Team League Table */}
+      {/* Dynamic League Table */}
       <section className="surface-card overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-          <h3 className="font-display text-lg font-bold uppercase text-white">Standings</h3>
+          <h3 className="font-display text-lg font-bold uppercase text-white">
+            {teamCount}-Club Standings
+          </h3>
           <span className="text-[11px] text-slate-400">Top 2 promote next season</span>
         </div>
 

@@ -1,7 +1,9 @@
 import { getSportConfig } from '../data/sports';
 import type {
+  Athlete,
   DivisionTactics,
   FranchiseState,
+  HallOfFameEntry,
   ScoutMission,
   SeasonPassState,
   SponsorContractStyle,
@@ -15,6 +17,8 @@ import type {
 import { generateAthlete } from './athlete';
 import { clamp, createId, createRng, type Rng } from './rng';
 import { pickDefaultAbilityForPosition } from './tactics';
+
+export const MAX_STAFF_LEVEL = 8;
 
 export interface StaffRoleSpec {
   role: StaffRoleId;
@@ -30,35 +34,85 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
     title: 'Head Tactician',
     effect: '+1.5% Tactical Match IQ & Formation Chemistry per level across all sports',
     baseHireCost: 180_000,
-    defaultNames: ['Vacant', 'M. Alonso', 'Z. Obradovic-K', 'E. Ten-V', 'C. Ancelotti-R', 'P. Guardiola-S'],
+    defaultNames: [
+      'Vacant',
+      'M. Alonso',
+      'Z. Obradovic-K',
+      'E. Ten-V',
+      'C. Ancelotti-R',
+      'P. Guardiola-S',
+      'J. Klopp-M',
+      'G. Popovich-B',
+      'A. Ferguson-G',
+    ],
   },
   fitness_coach: {
     role: 'fitness_coach',
     title: 'Fitness Director',
     effect: '-20% training stamina drain & faster daily squad condition recovery',
     baseHireCost: 150_000,
-    defaultNames: ['Vacant', 'A. Pintus-M', 'L. Kovac', 'S. Berg', 'R. Torres', 'D. Verheijen'],
+    defaultNames: [
+      'Vacant',
+      'A. Pintus-M',
+      'L. Kovac',
+      'S. Berg',
+      'R. Torres',
+      'D. Verheijen',
+      'M. Stojkovic',
+      'T. Grover-P',
+      'Dr. H. Muller-W',
+    ],
   },
   chief_scout: {
     role: 'chief_scout',
     title: 'Chief Scout',
     effect: '+3 OVR/POT floor on Regional Scout Missions & Transfer Auctions',
     baseHireCost: 210_000,
-    defaultNames: ['Vacant', 'M. Monchi-R', 'L. Campos-V', 'S. Mislintat', 'P. Mitchell', 'J. Calafat'],
+    defaultNames: [
+      'Vacant',
+      'M. Monchi-R',
+      'L. Campos-V',
+      'S. Mislintat',
+      'P. Mitchell',
+      'J. Calafat',
+      'R. Buford-S',
+      'S. Presti-O',
+      'M. Edwards-L',
+    ],
   },
   commercial_dir: {
     role: 'commercial_dir',
     title: 'Commercial Director',
     effect: '+12% Sponsor payouts & Matchday Ticket Revenue per level',
     baseHireCost: 200_000,
-    defaultNames: ['Vacant', 'E. Rossi', 'H. Lindholm', 'C. Navarro', 'M. Petrovic', 'A. Soriano'],
+    defaultNames: [
+      'Vacant',
+      'E. Rossi',
+      'H. Lindholm',
+      'C. Navarro',
+      'M. Petrovic',
+      'A. Soriano',
+      'F. Perez-M',
+      'U. Hoeness-B',
+      'J. Laporta-C',
+    ],
   },
   youth_dir: {
     role: 'youth_dir',
     title: 'Academy Director',
     effect: '+2 Potential on Youth Academy regens & +20% season XP',
     baseHireCost: 170_000,
-    defaultNames: ['Vacant', 'J. Cruyff-N', 'N. Vujcic-S', 'R. Rangnick-K', 'M. Bielsa-L', 'L. Masia-V'],
+    defaultNames: [
+      'Vacant',
+      'J. Cruyff-N',
+      'N. Vujcic-S',
+      'R. Rangnick-K',
+      'M. Bielsa-L',
+      'L. Masia-V',
+      'D. Vujosevic-P',
+      'A. Wenger-H',
+      'C. Clairefontaine',
+    ],
   },
 };
 
@@ -129,20 +183,26 @@ export interface DynastyTierInfo {
 }
 
 export const DYNASTY_TIERS: DynastyTierInfo[] = [
-  { tier: 1, title: 'Local Athletic Club', minScore: 0, nextScore: 250, colorClass: 'text-slate-300', goalHint: 'Win early matches & expand your Campus' },
-  { tier: 2, title: 'City Contender', minScore: 250, nextScore: 600, colorClass: 'text-emerald-300', goalHint: 'Unlock your 3rd sport division & climb PvP ELO' },
-  { tier: 3, title: 'National Giant', minScore: 600, nextScore: 1200, colorClass: 'text-sky-300', goalHint: 'Win your first League Trophy & reach 500 Prestige' },
-  { tier: 4, title: 'Continental Powerhouse', minScore: 1200, nextScore: 2200, colorClass: 'text-cyan-300', goalHint: 'Unlock 5+ divisions & claim a Multi-Sport Double' },
-  { tier: 5, title: 'European Superclub', minScore: 2200, nextScore: 3800, colorClass: 'text-amber-300', goalHint: 'Reach Tier 3+ Leagues & 1,400+ Online PvP ELO' },
-  { tier: 6, title: 'Global Multi-Sport Empire', minScore: 3800, nextScore: 6000, colorClass: 'text-orange-300', goalHint: 'Unlock all 8 sports & win 5+ Trophies' },
-  { tier: 7, title: 'Immortal Grand Slam Dynasty', minScore: 6000, nextScore: null, colorClass: 'text-amber-200', goalHint: 'Endgame Pinnacle — Defend your Global #1 Crown!' },
+  { tier: 1, title: 'Local Athletic Club', minScore: 0, nextScore: 300, colorClass: 'text-slate-300', goalHint: 'Win early matches & upgrade your starting Campus' },
+  { tier: 2, title: 'City Contender', minScore: 300, nextScore: 750, colorClass: 'text-emerald-300', goalHint: 'Unlock your 3rd sport division & climb PvP ELO' },
+  { tier: 3, title: 'National Giant', minScore: 750, nextScore: 1500, colorClass: 'text-sky-300', goalHint: 'Win your first 22-Round League Trophy & expand Campus Wings' },
+  { tier: 4, title: 'Continental Powerhouse', minScore: 1500, nextScore: 2800, colorClass: 'text-cyan-300', goalHint: 'Unlock 5+ divisions & claim a Multi-Sport Double' },
+  { tier: 5, title: 'European Superclub', minScore: 2800, nextScore: 4600, colorClass: 'text-blue-300', goalHint: 'Reach Tier 3+ Leagues & push Campus past Lv.10' },
+  { tier: 6, title: 'Global Multi-Sport Empire', minScore: 4600, nextScore: 7200, colorClass: 'text-indigo-300', goalHint: 'Unlock all 8 sports & build Lv.6+ Staff Directors' },
+  { tier: 7, title: 'World Dynasty', minScore: 7200, nextScore: 10500, colorClass: 'text-amber-300', goalHint: 'Induct your first Hall of Fame Legends & climb Legends ELO' },
+  { tier: 8, title: 'Grand Slam Sovereign', minScore: 10500, nextScore: 15000, colorClass: 'text-orange-300', goalHint: 'Raise Club Legacy Monuments & bank Legends League Trophies' },
+  { tier: 9, title: 'Mythic Sporting Citadel', minScore: 15000, nextScore: 20000, colorClass: 'text-rose-300', goalHint: 'Chase the 8-Sport Grand Slam & max Lv.15 Campus' },
+  { tier: 10, title: 'Eternal Multi-Sport Pantheon', minScore: 20000, nextScore: null, colorClass: 'text-amber-200', goalHint: 'Eternal Endgame Pinnacle — Defend #1 & Grow Your Immortal Legacy!' },
 ];
 
 export function computeDynastyScore(state: FranchiseState): number {
-  const trophyPts = (state.trophies?.length ?? 0) * 320;
-  const sportPts = state.unlockedSports.length * 110;
+  const trophyPts = (state.trophies?.length ?? 0) * 350;
+  const sportPts = state.unlockedSports.length * 130;
   const pvpPts = Math.max(0, (state.pvp?.elo ?? 1000) - 900);
-  return Math.round(state.prestige * 1.4 + trophyPts + sportPts + pvpPts);
+  const hofPts = (state.hallOfFame?.length ?? 0) * 450;
+  const monumentPts = (state.legacyMonumentLevel ?? 0) * 300;
+  const legendTrophyPts = (state.legendTrophies ?? 0) * 2;
+  return Math.round(state.prestige * 1.4 + trophyPts + sportPts + pvpPts + hofPts + monumentPts + legendTrophyPts);
 }
 
 export function getDynastyRank(state: FranchiseState): {
@@ -507,10 +567,10 @@ export function upgradeStaffRole(
   const staff = { ...(state.staff ?? createInitialStaff()) };
   const current = staff[role] ?? { role, level: 0, name: 'Vacant' };
   const spec = STAFF_ROLE_SPECS[role];
-  if (current.level >= 5) {
-    return { ok: false, reason: `${spec.title} is already World-Class (Lv.5).`, state };
+  if (current.level >= MAX_STAFF_LEVEL) {
+    return { ok: false, reason: `${spec.title} is already Mythic World-Class (Lv.${MAX_STAFF_LEVEL}).`, state };
   }
-  const cost = Math.round((spec.baseHireCost * Math.pow(1.7, current.level)) / 5000) * 5000;
+  const cost = Math.round((spec.baseHireCost * Math.pow(1.62, current.level)) / 5000) * 5000;
   if (state.treasury < cost) {
     return { ok: false, reason: `Need €${cost.toLocaleString()} to hire/promote ${spec.title}.`, state };
   }
@@ -815,3 +875,246 @@ export function claimScoutMissionAthlete(
     ),
   };
 }
+
+// ---------------------------------------------------------------------------
+// POST-MAX ETERNAL ENDGAME (Month 8+ Retention Systems)
+// ---------------------------------------------------------------------------
+
+export function getHallOfFameAuraPct(state: FranchiseState): number {
+  return Math.min(10, (state.hallOfFame?.length ?? 0) * 1);
+}
+
+export function canInductHallOfFame(athlete: Athlete): boolean {
+  return athlete.age >= 30 || athlete.overall >= 85;
+}
+
+/**
+ * Inducts a club veteran or superstar (Age 30+ or 85+ OVR) into the Club Hall of Fame,
+ * permanently retiring their jersey number, granting +1% permanent Club Legacy Aura (up to +10%),
+ * and awarding +120 Prestige + 150 Season XP.
+ */
+export function inductIntoHallOfFame(
+  state: FranchiseState,
+  sportId: SportId,
+  athleteId: string,
+  now: number
+): { ok: boolean; reason?: string; summary?: string; state: FranchiseState } {
+  const div = state.sports[sportId];
+  if (!div) return { ok: false, reason: 'Division not active.', state };
+  const cfg = getSportConfig(sportId);
+  if (div.roster.length <= cfg.starterCount) {
+    return {
+      ok: false,
+      reason: `Sign a replacement first — you need at least ${cfg.starterCount} players in ${cfg.shortName}.`,
+      state,
+    };
+  }
+  const athlete = div.roster.find((a) => a.id === athleteId);
+  if (!athlete) return { ok: false, reason: 'Athlete not found.', state };
+  if (!canInductHallOfFame(athlete)) {
+    return {
+      ok: false,
+      reason: `${athlete.name} must be Age 30+ or reach 85+ OVR before Hall of Fame induction.`,
+      state,
+    };
+  }
+
+  const remainingRoster = div.roster.filter((a) => a.id !== athleteId);
+  let nextStarterIds = div.starterIds.filter((id) => id !== athleteId);
+  if (nextStarterIds.length < cfg.starterCount) {
+    const replacement = remainingRoster
+      .filter((a) => !nextStarterIds.includes(a.id))
+      .sort((a, b) => b.overall - a.overall)[0];
+    if (replacement) nextStarterIds = [...nextStarterIds, replacement.id];
+  }
+
+  const entry: HallOfFameEntry = {
+    id: `hof_${athlete.id}`,
+    athleteId: athlete.id,
+    name: athlete.name,
+    sportId,
+    position: athlete.position,
+    jerseyNumber: athlete.jerseyNumber ?? 10,
+    peakOverall: athlete.overall,
+    retiredAge: athlete.age,
+    inductedAt: now,
+  };
+
+  const nextHof = [entry, ...(state.hallOfFame ?? [])];
+  const nextAura = Math.min(10, nextHof.length);
+
+  return {
+    ok: true,
+    summary: `#${entry.jerseyNumber} ${entry.name} inducted into Hall of Fame! Permanent Club Aura: +${nextAura}%.`,
+    state: addSeasonPassXp(
+      {
+        ...state,
+        prestige: state.prestige + 120,
+        hallOfFame: nextHof,
+        sports: {
+          ...state.sports,
+          [sportId]: {
+            ...div,
+            roster: remainingRoster,
+            starterIds: nextStarterIds,
+          },
+        },
+        updatedAt: now,
+      },
+      150
+    ),
+  };
+}
+
+export function getLegacyMonumentCost(currentLevel: number): number {
+  return Math.round((2_500_000 * Math.pow(1.45, currentLevel)) / 50_000) * 50_000;
+}
+
+/**
+ * Infinite Post-Max Treasury Sink:
+ * Once all 8 Campus facilities reach Lv.15 and Staff Lv.8, surplus Euro millions fund
+ * Club Legacy Monuments that permanently raise Prestige, Dynasty Score & Leaderboard Star Crowns.
+ */
+export function buildLegacyMonument(
+  state: FranchiseState,
+  now: number
+): { ok: boolean; reason?: string; summary?: string; state: FranchiseState } {
+  const currentLvl = state.legacyMonumentLevel ?? 0;
+  const cost = getLegacyMonumentCost(currentLvl);
+  if (state.treasury < cost) {
+    return {
+      ok: false,
+      reason: `Need €${cost.toLocaleString()} treasury to construct Legacy Monument Tier ${currentLvl + 1}.`,
+      state,
+    };
+  }
+  const nextLvl = currentLvl + 1;
+  return {
+    ok: true,
+    summary: `Club Legacy Monument raised to Tier ${nextLvl}! (+150 Prestige & +300 Dynasty Score)`,
+    state: addSeasonPassXp(
+      {
+        ...state,
+        treasury: state.treasury - cost,
+        prestige: state.prestige + 150,
+        legacyMonumentLevel: nextLvl,
+        updatedAt: now,
+      },
+      100
+    ),
+  };
+}
+
+/**
+ * Clash-of-Clans Legends League style Seasonal Trophy Banking:
+ * Players above 1,200 PvP ELO can lock in their excess ELO as permanent All-Time Legend Trophies,
+ * earning a cash + Club Token bounty and resetting their seasonal climb back to 1,200 ELO.
+ */
+export function convertSeasonalLegendTrophies(
+  state: FranchiseState,
+  now: number
+): { ok: boolean; reason?: string; summary?: string; state: FranchiseState } {
+  const currentElo = state.pvp?.elo ?? 1000;
+  const excess = currentElo - 1200;
+  if (excess < 25) {
+    return {
+      ok: false,
+      reason: 'Reach at least 1,225 Online PvP ELO to bank Seasonal Legend Trophies.',
+      state,
+    };
+  }
+
+  const cashBounty = excess * 1500;
+  const tokenBounty = Math.max(10, Math.floor(excess / 8));
+  const nextLegendTrophies = (state.legendTrophies ?? 0) + excess;
+
+  return {
+    ok: true,
+    summary: `Banked +${excess} permanent Legend Trophies! Earned €${cashBounty.toLocaleString()} & +${tokenBounty} Tokens.`,
+    state: addSeasonPassXp(
+      {
+        ...state,
+        treasury: state.treasury + cashBounty,
+        tokens: state.tokens + tokenBounty,
+        prestige: state.prestige + 40,
+        legendTrophies: nextLegendTrophies,
+        pvp: {
+          ...state.pvp,
+          elo: 1200,
+        },
+        updatedAt: now,
+      },
+      120
+    ),
+  };
+}
+
+export interface EndgameAchievement {
+  id: string;
+  title: string;
+  description: string;
+  current: number;
+  target: number;
+  completed: boolean;
+}
+
+export function getEndgameAchievements(state: FranchiseState): EndgameAchievement[] {
+  const uniqueTrophySports = new Set((state.trophies ?? []).map((t) => t.sportId)).size;
+  const totalTrophies = state.trophies?.length ?? 0;
+  const hofCount = state.hallOfFame?.length ?? 0;
+  const monumentLvl = state.legacyMonumentLevel ?? 0;
+  const legendTrophies = state.legendTrophies ?? 0;
+  const dynasty = getDynastyRank(state);
+
+  return [
+    {
+      id: 'multi_double',
+      title: 'Multi-Sport Double',
+      description: 'Win League Championships across 2 different sport divisions.',
+      current: Math.min(2, uniqueTrophySports),
+      target: 2,
+      completed: uniqueTrophySports >= 2,
+    },
+    {
+      id: 'quintuple_crown',
+      title: 'Quintuple Crown',
+      description: 'Lift 5 total League Trophies across your club history.',
+      current: Math.min(5, totalTrophies),
+      target: 5,
+      completed: totalTrophies >= 5,
+    },
+    {
+      id: 'grand_slam_8',
+      title: '8-Sport Grand Slam',
+      description: 'Win a Championship in all 8 unlocked sports on your Campus.',
+      current: Math.min(8, uniqueTrophySports),
+      target: 8,
+      completed: uniqueTrophySports >= 8,
+    },
+    {
+      id: 'hof_curator',
+      title: 'Hall of Fame Curator',
+      description: 'Retire jerseys for 5 Club Legends (+5% Permanent Aura).',
+      current: Math.min(5, hofCount),
+      target: 5,
+      completed: hofCount >= 5,
+    },
+    {
+      id: 'legacy_architect',
+      title: 'Legacy Architect',
+      description: 'Construct Legacy Monument Tier 3+ with endgame treasury.',
+      current: Math.min(3, monumentLvl),
+      target: 3,
+      completed: monumentLvl >= 3,
+    },
+    {
+      id: 'legends_collector',
+      title: 'Eternal Legends Sovereign',
+      description: 'Bank 500+ All-Time Legend Trophies or reach Dynasty Tier 10.',
+      current: Math.min(500, legendTrophies),
+      target: 500,
+      completed: legendTrophies >= 500 || dynasty.current.tier >= 10,
+    },
+  ];
+}
+

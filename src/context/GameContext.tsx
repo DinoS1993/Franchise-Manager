@@ -2,8 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { getSportConfig } from '../data/sports';
 import {
   applySupplyToAthlete,
+  buildLegacyMonument,
   claimScoutMissionAthlete,
   claimSeasonPassReward,
+  convertSeasonalLegendTrophies,
+  inductIntoHallOfFame,
   launchRegionalScoutMission,
   placeAuctionBid,
   resolveExpiredAuctions,
@@ -175,6 +178,9 @@ export interface GameContextValue {
   ) => void;
   unlockAbility: (sportId: SportId, athleteId: string) => void;
   hireOrUpgradeStaff: (role: StaffRoleId) => void;
+  inductHallOfFame: (sportId: SportId, athleteId: string) => void;
+  upgradeLegacyMonument: () => void;
+  claimLegendCycle: () => void;
   setTicketTier: (tier: 'low' | 'standard' | 'premium') => void;
   setSponsorStyle: (style: SponsorContractStyle) => void;
   bidOnAuction: (auctionId: string, buyout?: boolean) => void;
@@ -640,6 +646,36 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const inductHallOfFame = useCallback(
+    (sportId: SportId, athleteId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = inductIntoHallOfFame(current, sportId, athleteId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot induct player yet.', 'error');
+      commitFranchise(res.state);
+      pushToast(res.summary ?? 'Legend inducted into Club Hall of Fame!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const upgradeLegacyMonument = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const res = buildLegacyMonument(current, Date.now());
+    if (!res.ok) return pushToast(res.reason ?? 'Not enough treasury.', 'error');
+    commitFranchise(res.state);
+    pushToast(res.summary ?? 'Club Legacy Monument constructed!', 'success');
+  }, [commitFranchise, pushToast]);
+
+  const claimLegendCycle = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const res = convertSeasonalLegendTrophies(current, Date.now());
+    if (!res.ok) return pushToast(res.reason ?? 'Need 1,225+ ELO to bank Legend Trophies.', 'info');
+    commitFranchise(res.state);
+    pushToast(res.summary ?? 'Seasonal Legend Trophies banked!', 'success');
+  }, [commitFranchise, pushToast]);
+
   const setTicketTier = useCallback(
     (tier: 'low' | 'standard' | 'premium') => {
       const current = franchiseRef.current;
@@ -1048,6 +1084,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       useSupply,
       unlockAbility,
       hireOrUpgradeStaff,
+      inductHallOfFame,
+      upgradeLegacyMonument,
+      claimLegendCycle,
       setTicketTier,
       setSponsorStyle,
       bidOnAuction,
@@ -1076,7 +1115,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, claimDailyLogin,
       claimQuest, scoutAcademy, promoteProspect, buyTarget, forceRefreshMarket, sellOrRelease,
       swapPlayers, setTactic, updateDetailedTactics, runTeamDrill, useSupply, unlockAbility,
-      hireOrUpgradeStaff, setTicketTier, setSponsorStyle, bidOnAuction, startScoutMission,
+      hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
+      setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playScrimmage,
       playMatchday, challengeOnlineClub, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Award,
   Clock,
   Coins,
   DollarSign,
@@ -14,7 +15,7 @@ import {
 import { getSportConfig } from '../../data/sports';
 import { useGame } from '../../context/GameContext';
 import { computeStarRating, getTrainingCooldownRemainingMs } from '../../engine/athlete';
-import { createInitialSupplies } from '../../engine/clubOps';
+import { canInductHallOfFame, createInitialSupplies } from '../../engine/clubOps';
 import { getRolesForPosition } from '../../engine/fmSystems';
 import {
   getAthleteRarity,
@@ -41,6 +42,7 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
     renewContract,
     setAthleteFmSettings,
     sellOrRelease,
+    inductHallOfFame,
   } = useGame();
 
   if (!franchise) return null;
@@ -52,6 +54,7 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
   const cooldownMs = getTrainingCooldownRemainingMs(athlete, now);
   const roles = getRolesForPosition(athlete.position);
   const renewFee = Math.max(15_000, Math.round((athlete.wage * 6) / 1000) * 1000);
+  const hofEligible = canInductHallOfFame(athlete);
 
   return (
     <div
@@ -271,6 +274,27 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
               >
                 <FileSignature className="h-3.5 w-3.5 text-sky-400" />
                 <span>Renew Contract (+2 Seasons · {formatCurrency(renewFee, true)})</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!hofEligible}
+                onClick={() => {
+                  inductHallOfFame(athlete.sportId, athlete.id);
+                  onClose();
+                }}
+                className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold ${
+                  hofEligible
+                    ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-200 hover:from-amber-500/30 hover:to-orange-500/30'
+                    : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                }`}
+              >
+                <Award className="h-3.5 w-3.5 text-amber-400" />
+                <span>
+                  {hofEligible
+                    ? `Induct into Hall of Fame & Retire #${athlete.jerseyNumber ?? 10} (+1% Club Aura)`
+                    : 'Hall of Fame (Requires Age 30+ or 85+ OVR)'}
+                </span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">

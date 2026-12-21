@@ -540,6 +540,14 @@ export type StoreSkuId =
   | 'theme_champions_gold'
   | 'theme_cyber_arena';
 
+export interface HallOfFameEntry {
+  id: string;
+  athlete: Athlete;
+  retiredJersey: number;
+  inductedSeason: number;
+  inductedAt: number;
+}
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
@@ -551,6 +559,9 @@ export interface FranchiseState {
   staff?: Record<StaffRoleId, StaffMemberState>;
   seasonPass?: SeasonPassState;
   trophies?: TrophyEntry[];
+  hallOfFame?: HallOfFameEntry[];
+  legacyMonumentLevel?: number; // Infinite post-max prestige & treasury sink!
+  legendTrophies?: number; // Permanent Clash-style Legends League trophies
   inbox?: InboxMessage[];
   board?: BoardState;
   energy: EnergyState;
