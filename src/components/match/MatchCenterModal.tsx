@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Award,
+  Box,
   Camera,
   Clock,
   Flame,
@@ -14,6 +15,7 @@ import {
   Swords,
   Ticket,
   TrendingUp,
+  Tv,
   Users,
   X,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 import { Match3DScene, type CameraMode } from './Match3DScene';
+import { MatchBroadcastView } from './MatchBroadcastView';
 
 interface MatchCenterModalProps {
   session: ActiveMatchSession;
@@ -31,6 +34,7 @@ interface MatchCenterModalProps {
 }
 
 type Speed = 1 | 2 | 4;
+type MatchVisualEngine = 'broadcast' | '3d';
 
 export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onClose }) => {
   const {
@@ -48,6 +52,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [visibleCount, setVisibleCount] = useState(1);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<Speed>(1);
+  const [visualEngine, setVisualEngine] = useState<MatchVisualEngine>('broadcast');
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
   const [liveTactic, setLiveTactic] = useState<TacticStyle>(division?.tactic ?? 'balanced');
   const [liveFormation, setLiveFormation] = useState<string>(
@@ -324,6 +329,34 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           </div>
 
           <div className="flex items-center gap-1.5">
+            {/* Photorealistic TV Broadcast vs 3D Stadium (GLB) Switcher */}
+            <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+              <button
+                type="button"
+                onClick={() => setVisualEngine('broadcast')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                  visualEngine === 'broadcast'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Tv className="h-3 w-3" />
+                <span>TV Broadcast</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisualEngine('3d')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                  visualEngine === '3d'
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Box className="h-3 w-3" />
+                <span>3D Engine</span>
+              </button>
+            </div>
+
             {formations.length > 1 && !isReplay && !isFinished && (
               <select
                 value={liveFormation}
@@ -338,27 +371,28 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 ))}
               </select>
             )}
-            {(['broadcast', 'tactical', 'endzone'] as CameraMode[]).map((cam) => (
-              <button
-                key={cam}
-                type="button"
-                onClick={() => setCameraMode(cam)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold capitalize transition ${
-                  cameraMode === cam
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'bg-slate-900 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Camera className="h-3 w-3" />
-                <span className="hidden sm:inline">{cam}</span>
-              </button>
-            ))}
+            {visualEngine === '3d' &&
+              (['broadcast', 'tactical', 'endzone'] as CameraMode[]).map((cam) => (
+                <button
+                  key={cam}
+                  type="button"
+                  onClick={() => setCameraMode(cam)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold capitalize transition ${
+                    cameraMode === cam
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'bg-slate-900 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Camera className="h-3 w-3" />
+                  <span className="hidden sm:inline">{cam}</span>
+                </button>
+              ))}
             <button
               id="close-match-modal-btn"
               type="button"
               onClick={onClose}
               className="ml-1 rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              aria-label="Close 3D Match Center"
+              aria-label="Close Match Center"
             >
               <X className="h-4 w-4" />
             </button>
@@ -367,24 +401,45 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
         {/* Landscape 2-Pane Body */}
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.7fr_1fr]">
-          {/* LEFT: Realistic Three.js 3D Stadium + Authentic Sport Touchline Controls */}
+          {/* LEFT: Photorealistic Broadcast Tactical Cam OR 3D Stadium (GLB Rigged) + Touchline Controls */}
           <div className="relative flex min-h-[260px] flex-col border-b border-slate-800 lg:border-b-0 lg:border-r">
             <div className="relative flex-1 bg-[#080F1D] p-2">
-              <Match3DScene
-                sportId={match.sportId}
-                homeColor={match.homeColor ?? '#0EA5E9'}
-                awayColor={match.awayColor ?? '#EF4444'}
-                userIsHome={match.userIsHome}
-                userTactic={liveTactic}
-                userFormation={liveFormation}
-                cameraMode={cameraMode}
-                theme={franchise?.vip.theme ?? 'classic_night'}
-                latestEvent={latestEvent}
-                isPlaying={playing && !isFinished}
-              />
+              {visualEngine === 'broadcast' ? (
+                <MatchBroadcastView
+                  sportId={match.sportId}
+                  homeColor={match.homeColor ?? '#0EA5E9'}
+                  awayColor={match.awayColor ?? '#EF4444'}
+                  homeTeamName={match.homeTeamName}
+                  awayTeamName={match.awayTeamName}
+                  userIsHome={match.userIsHome}
+                  userTactic={liveTactic}
+                  userFormation={liveFormation}
+                  userStarters={
+                    division
+                      ? division.roster.filter((a) => liveStarterIds.includes(a.id))
+                      : []
+                  }
+                  latestEvent={latestEvent}
+                  isPlaying={playing && !isFinished}
+                  isFinished={isFinished}
+                />
+              ) : (
+                <Match3DScene
+                  sportId={match.sportId}
+                  homeColor={match.homeColor ?? '#0EA5E9'}
+                  awayColor={match.awayColor ?? '#EF4444'}
+                  userIsHome={match.userIsHome}
+                  userTactic={liveTactic}
+                  userFormation={liveFormation}
+                  cameraMode={cameraMode}
+                  theme={franchise?.vip.theme ?? 'classic_night'}
+                  latestEvent={latestEvent}
+                  isPlaying={playing && !isFinished}
+                />
+              )}
 
               {/* TV Broadcast Scorebug */}
-              <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/90 px-3 py-1.5 shadow-xl backdrop-blur-md">
+              <div className="pointer-events-none absolute left-4 top-4 z-20 flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/90 px-3 py-1.5 shadow-xl backdrop-blur-md">
                 <div className="flex items-center gap-1.5">
                   <span
                     className="h-3.5 w-1.5 rounded-full"
@@ -411,7 +466,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 </span>
               </div>
 
-              {bannerAlert && (
+              {bannerAlert && visualEngine === '3d' && (
                 <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
                   <div className="rounded-xl border border-amber-400/70 bg-slate-950/92 px-5 py-2 font-display text-2xl font-extrabold uppercase tracking-wider text-amber-300 shadow-2xl">
                     {bannerAlert}

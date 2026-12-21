@@ -37,6 +37,7 @@ import {
 import type { FacilityId } from '../types/game';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
+import { getFacilityBackdrop } from '../utils/venueArt';
 
 const FACILITY_ICONS: Record<FacilityId, React.ComponentType<{ className?: string }>> = {
   stadium: Landmark,
@@ -195,28 +196,47 @@ export const CampusView: React.FC = () => {
 
       {/* RIGHT: Selected Facility + Nested Sub-Department Wings + Youth Academy Intake */}
       <div className="flex flex-col gap-4">
-        <section className="surface-card rounded-2xl p-4">
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-sky-400">
-              <Icon className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <h3 className="truncate font-display text-2xl font-bold uppercase leading-none text-white">
-                  {spec.name}
-                </h3>
-                <span className="rounded-md bg-sky-500/20 px-2 py-0.5 font-mono-num text-xs font-bold text-sky-300">
-                  {fac.level === 0 ? 'Not Built' : `Lv.${fac.level}`}
-                </span>
+        <section className="surface-card overflow-hidden rounded-2xl">
+          {(() => {
+            const hero = getFacilityBackdrop(selectedId);
+            return (
+              <div className="relative h-28 w-full overflow-hidden border-b border-slate-800">
+                <img
+                  src={hero.imageUrl}
+                  alt={spec.name}
+                  style={{ filter: hero.filterCss }}
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0" style={{ background: hero.overlayGradient }} />
+                <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-slate-950/75 text-sky-400 backdrop-blur-md">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                        {hero.venueLabel}
+                      </p>
+                      <h3 className="truncate font-display text-2xl font-extrabold uppercase leading-none text-white drop-shadow">
+                        {spec.name}
+                      </h3>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-lg border border-sky-400/40 bg-slate-950/85 px-2.5 py-1 font-mono-num text-xs font-bold text-sky-300 backdrop-blur-md">
+                    {fac.level === 0 ? 'Not Built' : `Lv.${fac.level}/${spec.maxLevel}`}
+                  </span>
+                </div>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">{spec.description}</p>
-            </div>
-          </div>
+            );
+          })()}
 
-          <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-200">
-            <span className="font-semibold text-slate-400">Core Effect: </span>
-            {getFacilityEffectLabel(selectedId, fac.level)}
-          </div>
+          <div className="p-4">
+            <p className="text-xs leading-relaxed text-slate-300">{spec.description}</p>
+
+            <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-200">
+              <span className="font-semibold text-slate-400">Core Effect: </span>
+              {getFacilityEffectLabel(selectedId, fac.level)}
+            </div>
 
           {isUpgrading ? (
             <div className="mt-3 space-y-2">
@@ -335,6 +355,7 @@ export const CampusView: React.FC = () => {
                 );
               })}
             </div>
+          </div>
           </div>
         </section>
 

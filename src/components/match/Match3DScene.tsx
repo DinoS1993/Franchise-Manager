@@ -1,5 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
 
@@ -337,10 +340,12 @@ function createLedBoardTexture(): THREE.CanvasTexture {
 
 interface ArticulatedPlayer {
   root: THREE.Group;
+  fallbackGroup: THREE.Group;
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
+  mixer: THREE.AnimationMixer | null;
   baseX: number;
   baseZ: number;
   isHome: boolean;
@@ -352,6 +357,10 @@ interface ArticulatedPlayer {
 const SKIN_TONES = [0xf2c9a0, 0xe0ac7e, 0xc68652, 0x8d5524, 0xf7d8ba];
 const HAIR_TONES = [0x1e1b18, 0x4a3525, 0x7c532d, 0xd4a96a, 0x111827];
 
+/**
+ * Smooth sculpted anatomical silhouette (CapsuleGeometry limbs & tapered athletic torso)
+ * with broadcast base halo. Automatically swapped for rigged GLB humans when /models/athlete.glb is present.
+ */
 function buildArticulatedAthlete(
   kitHex: string,
   shortHex: string,
@@ -359,65 +368,109 @@ function buildArticulatedAthlete(
   isPool: boolean
 ): Omit<ArticulatedPlayer, 'baseX' | 'baseZ' | 'isHome' | 'phase' | 'prevX' | 'prevZ'> {
   const root = new THREE.Group();
-  const jerseyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(kitHex), roughness: 0.45 });
-  const shortMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(shortHex), roughness: 0.55 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: SKIN_TONES[idx % SKIN_TONES.length], roughness: 0.6 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: HAIR_TONES[idx % HAIR_TONES.length], roughness: 0.7 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
+  const fallbackGroup = new THREE.Group();
+  root.add(fallbackGroup);
 
-  // Ground shadow disc
+  const jerseyMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(kitHex),
+    roughness: 0.36,
+    metalness: 0.08,
+  });
+  const shortMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(shortHex),
+    roughness: 0.45,
+    metalness: 0.05,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: SKIN_TONES[idx % SKIN_TONES.length],
+    roughness: 0.52,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: HAIR_TONES[idx % HAIR_TONES.length],
+    roughness: 0.65,
+  });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.32, metalness: 0.2 });
+
+  // Ground shadow + broadcast club ring (stays visible for both GLB and sculpted rigs!)
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.55, 16),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32 })
+    new THREE.CircleGeometry(0.54, 24),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.36 })
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.03;
   root.add(shadow);
 
-  // Torso (broad shoulders -> waist)
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.74, 0.34), jerseyMat);
-  torso.position.y = isPool ? 0.25 : 1.18;
+  const kitRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.46, 0.56, 28),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(kitHex),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72,
+    })
+  );
+  kitRing.rotation.x = -Math.PI / 2;
+  kitRing.position.y = 0.04;
+  root.add(kitRing);
+
+  // Smooth tapered athletic torso & shoulders
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 8, 16), jerseyMat);
+  torso.scale.set(1.18, 1, 0.78);
+  torso.position.y = isPool ? 0.24 : 1.18;
   torso.castShadow = true;
-  root.add(torso);
+  fallbackGroup.add(torso);
+
+  const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.36, 6, 12), jerseyMat);
+  shoulders.rotation.z = Math.PI / 2;
+  shoulders.position.y = isPool ? 0.44 : 1.41;
+  shoulders.castShadow = true;
+  fallbackGroup.add(shoulders);
 
   // Pelvis / Shorts
-  const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.32), shortMat);
-  shorts.position.y = isPool ? -0.15 : 0.72;
+  const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.25, 0.32, 16), shortMat);
+  shorts.scale.set(1.08, 1, 0.8);
+  shorts.position.y = isPool ? -0.14 : 0.78;
   shorts.castShadow = true;
-  root.add(shorts);
+  fallbackGroup.add(shorts);
 
-  // Head + Hair Cap
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 12), skinMat);
-  head.position.y = isPool ? 0.76 : 1.76;
+  // Neck + Smooth Sculpted Head + Hair/Cap
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.14, 12), skinMat);
+  neck.position.y = isPool ? 0.56 : 1.54;
+  fallbackGroup.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 16), skinMat);
+  head.scale.set(0.92, 1.06, 0.96);
+  head.position.y = isPool ? 0.74 : 1.74;
   head.castShadow = true;
-  root.add(head);
+  fallbackGroup.add(head);
 
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    isPool ? jerseyMat : hairMat // Water polo players wear team caps!
+    new THREE.SphereGeometry(0.21, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    isPool ? jerseyMat : hairMat
   );
-  hair.position.y = isPool ? 0.78 : 1.79;
-  root.add(hair);
+  hair.scale.set(0.94, 1.04, 0.98);
+  hair.position.y = isPool ? 0.76 : 1.77;
+  fallbackGroup.add(hair);
 
-  // Articulated Legs
-  const legGeo = new THREE.BoxGeometry(0.19, 0.62, 0.2);
+  // Smooth Capsule Legs + Boots
+  const legGeo = new THREE.CapsuleGeometry(0.088, 0.46, 6, 12);
   const leftLeg = new THREE.Mesh(legGeo, isPool ? skinMat : bootMat);
-  leftLeg.position.set(-0.15, isPool ? -0.35 : 0.34, 0);
+  leftLeg.position.set(-0.13, isPool ? -0.34 : 0.34, 0);
   leftLeg.castShadow = true;
   const rightLeg = new THREE.Mesh(legGeo, isPool ? skinMat : bootMat);
-  rightLeg.position.set(0.15, isPool ? -0.35 : 0.34, 0);
+  rightLeg.position.set(0.13, isPool ? -0.34 : 0.34, 0);
   rightLeg.castShadow = true;
-  root.add(leftLeg, rightLeg);
+  fallbackGroup.add(leftLeg, rightLeg);
 
-  // Articulated Arms
-  const armGeo = new THREE.BoxGeometry(0.15, 0.56, 0.16);
+  // Smooth Capsule Arms
+  const armGeo = new THREE.CapsuleGeometry(0.068, 0.42, 6, 10);
   const leftArm = new THREE.Mesh(armGeo, skinMat);
-  leftArm.position.set(-0.4, isPool ? 0.35 : 1.16, 0);
+  leftArm.position.set(-0.34, isPool ? 0.32 : 1.15, 0);
   const rightArm = new THREE.Mesh(armGeo, skinMat);
-  rightArm.position.set(0.4, isPool ? 0.35 : 1.16, 0);
-  root.add(leftArm, rightArm);
+  rightArm.position.set(0.34, isPool ? 0.32 : 1.15, 0);
+  fallbackGroup.add(leftArm, rightArm);
 
-  return { root, leftLeg, rightLeg, leftArm, rightArm };
+  return { root, fallbackGroup, leftLeg, rightLeg, leftArm, rightArm, mixer: null };
 }
 
 export const Match3DScene: React.FC<Match3DSceneProps> = ({
@@ -433,6 +486,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   isPlaying,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
   const stateRef = useRef({
     userTactic,
     cameraMode,
@@ -455,6 +509,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    let disposed = false;
     const dims = getVenueDimensions(sportId);
     const halfLen = dims.length / 2;
     const halfWid = dims.width / 2;
@@ -476,9 +531,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.15;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    // HDR Studio / Stadium Reflections via PMREM RoomEnvironment
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmrem.dispose();
 
     // Rich Stadium Lighting + Atmospheric Hemisphere Light
     const hemi = new THREE.HemisphereLight(
@@ -745,13 +806,68 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     spawnFromPreset(false);
     const allPlayers = [...homePlayers, ...awayPlayers];
 
+    // Async Rigged 3D Humanoid (.glb) Hydration:
+    // If /models/athlete.glb (Mixamo / Ready Player Me) exists in public/models/,
+    // seamlessly swap all players on the pitch/court to skeletal animated 3D humans!
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      '/models/athlete.glb',
+      (gltf) => {
+        if (disposed) return;
+        const sourceScene = gltf.scene;
+        const box = new THREE.Box3().setFromObject(sourceScene);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetHeight = 1.84;
+        const normScale = size.y > 0.05 ? targetHeight / size.y : 1;
+
+        const runClip =
+          gltf.animations.find((c) => /run|jog|sprint/i.test(c.name)) ?? gltf.animations[0] ?? null;
+
+        allPlayers.forEach((p) => {
+          const cloned = cloneSkinned(sourceScene);
+          cloned.scale.setScalar(normScale);
+          if (dims.isPool) cloned.position.y = -0.82;
+          const teamTint = new THREE.Color(p.isHome ? homeColor : awayColor);
+          cloned.traverse((node) => {
+            if ((node as THREE.Mesh).isMesh) {
+              const mesh = node as THREE.Mesh;
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              if (mesh.material) {
+                const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
+                if ('color' in mat && /shirt|jersey|torso|top|cloth|body/i.test(mesh.name)) {
+                  (mat as THREE.MeshStandardMaterial).color.lerp(teamTint, 0.72);
+                }
+                mesh.material = mat;
+              }
+            }
+          });
+          p.fallbackGroup.visible = false;
+          p.root.add(cloned);
+          if (runClip) {
+            const mixer = new THREE.AnimationMixer(cloned);
+            const action = mixer.clipAction(runClip);
+            action.time = (p.phase % 1) * runClip.duration;
+            action.play();
+            p.mixer = mixer;
+          }
+        });
+        setGlbStatus('loaded');
+      },
+      undefined,
+      () => {
+        if (!disposed) setGlbStatus('fallback');
+      }
+    );
+
     // 3D Ball / Puck + Dynamic Highlight Carrier Ring
     const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(dims.ballRadius, 20, 20),
+      new THREE.SphereGeometry(dims.ballRadius, 24, 24),
       new THREE.MeshStandardMaterial({
         color: dims.ballColor,
-        roughness: 0.25,
-        metalness: 0.1,
+        roughness: 0.22,
+        metalness: 0.14,
       })
     );
     ball.castShadow = true;
@@ -759,7 +875,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     scene.add(ball);
 
     const carrierRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.65, 0.88, 24),
+      new THREE.RingGeometry(0.65, 0.88, 28),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
     );
     carrierRing.rotation.x = -Math.PI / 2;
@@ -776,10 +892,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     let passIdx = 0;
     let lastPassSwitch = 0;
+    let prevFrameMs = performance.now();
     let rafId = 0;
 
     const animate = (timeMs: number) => {
       rafId = window.requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (timeMs - prevFrameMs) / 1000));
+      prevFrameMs = timeMs;
       const t = timeMs * 0.001;
       const cur = stateRef.current;
 
@@ -813,7 +932,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         }
       } else {
         goalFlash.intensity *= 0.9;
-        // Pass between teammates every ~1.8 seconds!
         if (timeMs - lastPassSwitch > 1750) {
           lastPassSwitch = timeMs;
           passIdx = (passIdx + 1) % allPlayers.length;
@@ -831,7 +949,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       ball.rotation.x += 0.12;
       ball.rotation.z += 0.08;
 
-      // Find nearest player to ball for broadcast carrier ring
       let nearest = allPlayers[0];
       let bestDist = Infinity;
 
@@ -866,18 +983,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         p.prevX = nx;
         p.prevZ = nz;
 
-        // Rotate smoothly toward movement or ball
         const faceX = speedMag > 0.015 ? vx : ball.position.x - nx;
         const faceZ = speedMag > 0.015 ? vz : ball.position.z - nz;
         p.root.rotation.y = Math.atan2(faceX, faceZ);
 
-        // Realistic articulated running stride!
-        const strideAmp = Math.min(0.75, speedMag * 7.5 + 0.18);
-        const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
-        p.leftLeg.rotation.x = swing;
-        p.rightLeg.rotation.x = -swing;
-        p.leftArm.rotation.x = -swing * 0.85;
-        p.rightArm.rotation.x = swing * 0.85;
+        // Update skeletal GLB AnimationMixer if loaded, else drive smooth sculpted stride
+        if (p.mixer) {
+          p.mixer.update(dt * Math.max(0.45, Math.min(1.8, speedMag * 16)));
+        } else {
+          const strideAmp = Math.min(0.75, speedMag * 7.5 + 0.18);
+          const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
+          p.leftLeg.rotation.x = swing;
+          p.rightLeg.rotation.x = -swing;
+          p.leftArm.rotation.x = -swing * 0.85;
+          p.rightArm.rotation.x = swing * 0.85;
+        }
 
         const celeb =
           isScorePulse && ((ev?.team === 'home' && p.isHome) || (ev?.team === 'away' && !p.isHome));
@@ -893,7 +1013,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       carrierRing.position.x = nearest.root.position.x;
       carrierRing.position.z = nearest.root.position.z;
 
-      // Animate 960+ Crowd Spectators Jumping on Goals/Scores!
       if (isScorePulse) {
         for (let i = 0; i < fanMeta.length; i++) {
           const fm = fanMeta[i];
@@ -904,13 +1023,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         fanMesh.instanceMatrix.needsUpdate = true;
       }
 
-      // Smooth Broadcast / Tactical / End-Zone Camera
       if (cur.cameraMode === 'tactical') {
         camTarget.set(ball.position.x * 0.2, dims.length * 0.84, dims.width * 0.52);
       } else if (cur.cameraMode === 'endzone') {
         camTarget.set(-(halfLen + 12), dims.length * 0.34, ball.position.z * 0.35);
       } else {
-        // Slight dramatic zoom-in on goals/scores!
         const zoom = isScorePulse ? 0.78 : 1.0;
         camTarget.set(ball.position.x * 0.42, dims.length * 0.46 * zoom, dims.width * 0.92 * zoom);
       }
@@ -934,13 +1051,24 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     resizeObserver.observe(container);
 
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       courtTex.dispose();
       ledTex.dispose();
+      envTex.dispose();
       renderer.dispose();
     };
   }, [sportId, homeColor, awayColor, userIsHome, userFormation, theme]);
 
-  return <div ref={containerRef} className="h-full w-full overflow-hidden rounded-xl" />;
+  return (
+    <div className="relative h-full w-full overflow-hidden rounded-xl">
+      <div ref={containerRef} className="h-full w-full" />
+      <div className="pointer-events-none absolute bottom-2 left-2 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
+        {glbStatus === 'loaded'
+          ? '3D Engine · Rigged GLB Humans Active'
+          : 'PBR 3D Engine · Drop Mixamo GLB at public/models/athlete.glb'}
+      </div>
+    </div>
+  );
 };
