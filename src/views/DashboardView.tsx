@@ -11,19 +11,19 @@ import {
   Unlock,
   Zap,
 } from 'lucide-react';
-import { getSportConfig, SPORT_ORDER } from '../../data/sports';
-import { useGame } from '../../context/GameContext';
-import { getLineupAverageRating } from '../../engine/athlete';
+import { getSportConfig, SPORT_ORDER } from '../data/sports';
+import { useGame } from '../context/GameContext';
+import { getLineupAverageRating } from '../engine/athlete';
 import {
   canClaimSponsor,
   checkSportUnlock,
   SPONSOR_TIERS,
-} from '../../engine/economy';
-import { FACILITY_SPECS } from '../../engine/facilities';
-import { computeStandings } from '../../engine/league';
-import type { NavTab } from '../layout/BottomNav';
-import { SportPills } from '../shared/SportPills';
-import { formatCountdown, formatCurrency } from '../../utils/format';
+} from '../engine/economy';
+import { FACILITY_SPECS } from '../engine/facilities';
+import { computeStandings } from '../engine/league';
+import type { NavTab } from '../components/layout/BottomNav';
+import { SportPills } from '../components/shared/SportPills';
+import { formatCountdown, formatCurrency } from '../utils/format';
 
 interface DashboardViewProps {
   onNavigate: (tab: NavTab) => void;
