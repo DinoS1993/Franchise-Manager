@@ -105,7 +105,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     (subRules.maxSubs === null || subsUsed < subRules.maxSubs) &&
     subRules.maxSubs !== 0;
 
+  const initSessionIdRef = useRef<string>(session.match.id);
   useEffect(() => {
+    if (initSessionIdRef.current === session.match.id) return;
+    initSessionIdRef.current = session.match.id;
     setMatch(session.match);
     setVisibleCount(1);
     setPlaying(session.mode === 'replay');
@@ -113,7 +116,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     setPeriodBreakPrompt(null);
     handledPeriodBreakIdRef.current = '';
     finalizedRef.current = session.committed;
-  }, [session.match.id, session.committed, session.mode]);
+  }, [session.match, session.mode, session.committed]);
 
   useEffect(() => {
     if (!playing || isFinished) return;

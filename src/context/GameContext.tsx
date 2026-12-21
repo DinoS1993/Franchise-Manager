@@ -958,7 +958,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         commitFranchise(next);
       }
 
-      setActiveMatchSession((prev) => (prev ? { ...prev, match: finalMatch, committed: true } : null));
+      setActiveMatchSession((prev) =>
+        prev ? { ...prev, match: { ...finalMatch, id: prev.match.id }, committed: true } : null
+      );
     },
     [commitFranchise]
   );
