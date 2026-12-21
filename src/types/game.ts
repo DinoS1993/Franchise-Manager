@@ -304,6 +304,8 @@ export interface TrophyEntry {
   id: string;
   title: string;
   sportId: SportId | 'club';
+  kind?: 'league' | 'cup';
+  tier?: number;
   season: number;
   wonAt: number;
 }
@@ -624,6 +626,7 @@ export interface PublicClubSnapshot {
   pvpElo: number;
   trophiesCount?: number;
   dynastyTier?: string;
+  unlockedAchievementIds?: string[];
   unlockedSports: SportId[];
   sportRatings: Partial<
     Record<SportId, { rating: number; tactic: TacticStyle; starPlayer: string }>
@@ -673,6 +676,7 @@ export interface FranchiseState {
   staff?: Record<StaffRoleId, StaffMemberState>;
   seasonPass?: SeasonPassState;
   trophies?: TrophyEntry[];
+  claimedAchievementIds?: string[];
   hallOfFame?: HallOfFameEntry[];
   legacyMonumentLevel?: number; // Infinite post-max prestige & treasury sink!
   legendTrophies?: number; // Permanent Clash-style Legends League trophies

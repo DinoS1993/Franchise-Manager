@@ -659,6 +659,8 @@ export function commitLeagueMatchResult(
           id: createId('trp', rng),
           title: `${getSportConfig(sportId).shortName} Tier ${division.divisionTier} Champion`,
           sportId,
+          kind: 'league',
+          tier: division.divisionTier,
           season: division.season,
           wonAt: now,
         },

@@ -55,6 +55,7 @@ import {
 import { commitCupMatchResult, prepareCupMatch } from '../engine/cup';
 import { startNextSeason } from '../engine/league';
 import { simulateMatch } from '../engine/matchSimulator';
+import { claimAchievementReward } from '../engine/achievements';
 import {
   applyPvpMatchResult,
   claimPvpRankReward,
@@ -201,6 +202,7 @@ export interface GameContextValue {
   challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
   challengeClubByCode: (codeOrQuery: string, sportId: SportId) => Promise<boolean>;
   claimPvpRank: (rankId: string) => void;
+  claimAchievement: (achievementId: string) => void;
   refreshOnlineClubs: () => Promise<void>;
   advanceSeason: (sportId: SportId) => void;
   triggerRewardedAd: (
@@ -1122,6 +1124,24 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const claimAchievement = useCallback(
+    (achievementId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = claimAchievementReward(current, achievementId, Date.now());
+      if (!res.ok || !res.spec) {
+        pushToast(res.reason ?? 'Achievement reward unavailable.', 'info');
+        return;
+      }
+      commitFranchise(res.state);
+      pushToast(
+        `Achievement Claimed: ${res.spec.title}! +${formatCurrency(res.spec.rewardCash, true)} · +${res.spec.rewardTokens} Tokens · +${res.spec.rewardPrestige} Prestige`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
   const advanceSeason = useCallback(
     (sportId: SportId) => {
       const current = franchiseRef.current;
@@ -1256,6 +1276,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       challengeOnlineClub,
       challengeClubByCode,
       claimPvpRank,
+      claimAchievement,
       refreshOnlineClubs,
       advanceSeason,
       triggerRewardedAd,
@@ -1275,7 +1296,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
-      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
+      playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
     ]
   );

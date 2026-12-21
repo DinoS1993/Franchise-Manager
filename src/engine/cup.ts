@@ -366,6 +366,8 @@ export function commitCupMatchResult(
         id: createId('trp', rng),
         title: `${config.shortName} Cup Winner`,
         sportId,
+        kind: 'cup',
+        tier: division.divisionTier,
         season: division.season,
         wonAt: now,
       },

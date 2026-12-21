@@ -6,6 +6,7 @@ import type {
   PvpRecord,
   SportId,
 } from '../types/game';
+import { getUnlockedAchievementIds } from './achievements';
 import { getLineupAverageRating } from './athlete';
 import { syncSponsorWithPrestige } from './economy';
 import { recordQuestProgress } from './retention';
@@ -42,6 +43,8 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
     secondaryColor: state.club.secondaryColor,
     prestige: state.prestige,
     pvpElo: state.pvp?.elo ?? 1000,
+    trophiesCount: state.trophies?.length ?? 0,
+    unlockedAchievementIds: getUnlockedAchievementIds(state),
     unlockedSports: [...state.unlockedSports],
     sportRatings,
     isBot: false,

@@ -29,11 +29,11 @@ import {
 } from 'lucide-react';
 import { getSportConfig, SPORT_ORDER } from '../data/sports';
 import { useGame } from '../context/GameContext';
+import { computeAchievementsWithRarity } from '../engine/achievements';
 import { getLineupAverageRating } from '../engine/athlete';
 import {
   createInitialStaff,
   getDynastyRank,
-  getEndgameAchievements,
   getHallOfFameAuraPct,
   getLegacyMonumentCost,
   MAX_STAFF_LEVEL,
@@ -58,6 +58,7 @@ import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { ClubShield } from '../components/shared/ClubShield';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
+import { TrophyAndAchievementsPanel } from '../components/shared/TrophyAndAchievementsPanel';
 import { formatCountdown, formatCurrency } from '../utils/format';
 import { getSportVenueBackdrop } from '../utils/venueArt';
 
@@ -70,12 +71,15 @@ type HqTab = 'overview' | 'quests' | 'expand' | 'inbox' | 'operations' | 'dynast
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const {
     franchise,
+    user,
+    onlineClubs,
     now,
     setActiveSport,
     setTactic,
     claimSponsor,
     claimDailyLogin,
     claimQuest,
+    claimAchievement,
     markInboxRead,
     claimBoardGoal,
     playMatch,
@@ -124,6 +128,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const claimableQuestsCount = franchise.daily.quests.filter(
     (q) => !q.claimed && q.progress >= q.target
   ).length;
+  const claimableAchievementsCount = computeAchievementsWithRarity(
+    franchise,
+    onlineClubs,
+    user?.uid
+  ).meta.claimableCount;
 
   const starCaptain = [...activeDivision.roster].sort((a, b) => b.overall - a.overall)[0];
 
@@ -277,11 +286,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </div>
             </button>
 
-            {/* Dynasty & Hall of Fame Endgame */}
+            {/* Dynasty, Trophy Museum & Achievements */}
             <button
               type="button"
               onClick={() => setHqTab('dynasty')}
-              className="flex items-center gap-2.5 rounded-xl border border-amber-400/30 bg-slate-950/75 px-3 py-2 text-left backdrop-blur-md transition hover:border-amber-400/70"
+              className={`relative flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left backdrop-blur-md transition ${
+                claimableAchievementsCount > 0
+                  ? 'border-amber-400/80 bg-gradient-to-r from-amber-500/20 to-slate-950/85 hover:border-amber-300'
+                  : 'border-amber-400/30 bg-slate-950/75 hover:border-amber-400/70'
+              }`}
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300">
                 <Crown className="h-4 w-4" />
@@ -291,9 +304,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   Dynasty · T{dynasty.current.tier}
                 </p>
                 <p className="truncate text-[10px] text-slate-400">
-                  HoF · Monuments
+                  Trophies · Achievements
                 </p>
               </div>
+              {claimableAchievementsCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-400 px-1 font-mono-num text-[9px] font-black text-slate-950 shadow">
+                  {claimableAchievementsCount}
+                </span>
+              )}
             </button>
 
             {/* Expand 8 Sports Drawer */}
@@ -1033,7 +1051,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* SUB-ROOM: OMNI-DYNASTY & POST-MAX ETERNAL ENDGAME */}
+      {/* SUB-ROOM: OMNI-DYNASTY, TROPHY MUSEUM & CAREER ACHIEVEMENTS */}
       {hqTab === 'dynasty' && (() => {
         const hallOfFame = franchise.hallOfFame ?? [];
         const hofAura = getHallOfFameAuraPct(franchise);
@@ -1041,11 +1059,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         const monumentCost = getLegacyMonumentCost(monumentLvl);
         const legendTrophies = franchise.legendTrophies ?? 0;
         const bankableLegend = Math.max(0, (franchise.pvp?.elo ?? 1000) - 1200);
-        const achievements = getEndgameAchievements(franchise);
 
         return (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.25fr_1fr]">
-            <div className="space-y-4">
+          <div className="space-y-4">
+            {/* Full-Width Photorealistic Trophy Museum + Global Rarity Career Achievements */}
+            <TrophyAndAchievementsPanel
+              franchise={franchise}
+              onlineClubs={onlineClubs}
+              currentUid={user?.uid}
+              onClaimAchievement={claimAchievement}
+            />
+
+            {/* Dynasty Progression, Monuments, Legends Reset & Hall of Fame */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr]">
               <section className="surface-card space-y-4 rounded-2xl p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -1074,7 +1100,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
                     <Trophy className="mx-auto mb-1 h-4 w-4 text-amber-400" />
                     <p className="font-mono-num text-lg font-bold text-white">{trophies.length}</p>
-                    <p className="text-[10px] text-slate-400">League Titles</p>
+                    <p className="text-[10px] text-slate-400">Club Trophies</p>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center">
                     <Sparkles className="mx-auto mb-1 h-4 w-4 text-emerald-400" />
@@ -1211,80 +1237,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         </div>
                       );
                     })}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <div className="space-y-4">
-              <section className="surface-card space-y-3 rounded-2xl p-5">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-emerald-400" />
-                  <h3 className="font-display text-2xl font-bold uppercase text-white">
-                    Grand Slam Milestones
-                  </h3>
-                </div>
-                <div className="space-y-2">
-                  {achievements.map((ach) => {
-                    const pct = Math.min(100, Math.round((ach.current / ach.target) * 100));
-                    return (
-                      <div
-                        key={ach.id}
-                        className={`rounded-xl border p-3 text-xs ${
-                          ach.completed
-                            ? 'border-emerald-500/45 bg-emerald-950/25'
-                            : 'border-slate-800 bg-slate-950/65'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`font-bold ${ach.completed ? 'text-emerald-300' : 'text-white'}`}>
-                            {ach.title}
-                          </span>
-                          <span className="font-mono-num text-[10px] font-bold text-slate-300">
-                            {ach.completed ? 'UNLOCKED' : `${ach.current}/${ach.target}`}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-slate-400">{ach.description}</p>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
-                          <div
-                            className={`h-full rounded-full ${ach.completed ? 'bg-emerald-400' : 'bg-sky-400'}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="surface-card rounded-2xl p-5">
-                <div className="mb-3 flex items-center gap-2">
-                  <Trophy className="h-5 w-5 text-amber-400" />
-                  <h3 className="font-display text-2xl font-bold uppercase text-white">
-                    Club Trophy Cabinet
-                  </h3>
-                </div>
-                {trophies.length === 0 ? (
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-5 text-center text-xs text-slate-400">
-                    Finish <strong>#1</strong> in any sport’s 22-round Monthly League Season to place your first trophy here (+350 Dynasty Pts each!).
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {trophies.map((tr) => (
-                      <div
-                        key={tr.id}
-                        className="flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Trophy className="h-4 w-4 text-amber-400" />
-                          <div>
-                            <p className="font-bold text-amber-200">{tr.title}</p>
-                            <p className="text-[10px] text-slate-400">Season {tr.season}</p>
-                          </div>
-                        </div>
-                        <span className="font-mono-num text-[11px] font-bold text-amber-300">+350 Pts</span>
-                      </div>
-                    ))}
                   </div>
                 )}
               </section>
