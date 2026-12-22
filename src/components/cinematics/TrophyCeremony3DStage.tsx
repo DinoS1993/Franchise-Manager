@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ClubIdentity } from '../../types/game';
 import type { TrophyCeremonyPayload } from './cinematicTypes';
 import {
@@ -12,6 +13,13 @@ import {
   resolveHomeKit,
   type ArticulatedAthleteRig,
 } from './cinematic3DUtils';
+import {
+  extractSkeletonMeta,
+  instantiateRealisticAthlete,
+  loadCinematicAnimationBuckets,
+  loadPreferredAthleteGLB,
+  loadRealisticTrophyGLB,
+} from './cinematicAssetLoader';
 
 interface TrophyCeremony3DStageProps {
   payload: TrophyCeremonyPayload;
@@ -19,6 +27,7 @@ interface TrophyCeremony3DStageProps {
   elapsedMs: number;
   paused: boolean;
   runKey: number;
+  onAssetStatus?: (label: string) => void;
 }
 
 function clamp01(v: number): number {
@@ -35,29 +44,48 @@ function easeInOutQuad(t: number): number {
   return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
 }
 
+interface RealSquadMember {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  rightHandBone: THREE.Object3D | null;
+  leftHandBone: THREE.Object3D | null;
+  headBone: THREE.Object3D | null;
+  baseY: number;
+  baseYaw: number;
+  phase: number;
+  isCaptain: boolean;
+  cheerAction: THREE.AnimationAction | null;
+  kneeAction: THREE.AnimationAction | null;
+  activeMode: 'ready' | 'celebrate';
+}
+
 export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
   payload,
   club,
   elapsedMs,
   paused,
   runKey,
+  onAssetStatus,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clockRef = useRef({ elapsedMs, paused });
   clockRef.current.elapsedMs = elapsedMs;
   clockRef.current.paused = paused;
+  const onAssetStatusRef = useRef(onAssetStatus);
+  onAssetStatusRef.current = onAssetStatus;
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    let disposed = false;
     const { kit, sponsorText } = resolveHomeKit(club);
-    const width = Math.max(320, container.clientWidth);
-    const height = Math.max(240, container.clientHeight);
+    const width = Math.max(300, container.clientWidth);
+    const height = Math.max(220, container.clientHeight);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#050915');
-    scene.fog = new THREE.FogExp2('#050915', 0.024);
+    scene.fog = new THREE.FogExp2('#050915', 0.022);
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 160);
     camera.position.set(0, 3.1, 10.2);
@@ -68,31 +96,31 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.08;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
-    scene.environmentIntensity = 0.65;
+    scene.environmentIntensity = 0.7;
     pmrem.dispose();
 
-    // Stadium night lighting + championship golden rim lights
-    const hemi = new THREE.HemisphereLight('#FEF3C7', '#091124', 0.55);
+    // Stadium night lighting + golden championship key & rim spotlights
+    const hemi = new THREE.HemisphereLight('#FEF3C7', '#091124', 0.62);
     scene.add(hemi);
 
-    const keySpot = new THREE.SpotLight('#FFF7ED', 52, 42, Math.PI / 4, 0.45, 1.1);
+    const keySpot = new THREE.SpotLight('#FFF7ED', 58, 42, Math.PI / 4, 0.45, 1.05);
     keySpot.position.set(4.5, 11.5, 8.5);
     keySpot.castShadow = true;
     keySpot.shadow.mapSize.set(1024, 1024);
     scene.add(keySpot);
 
-    const goldRim = new THREE.SpotLight('#FBBF24', 44, 38, Math.PI / 3.5, 0.5, 1.1);
+    const goldRim = new THREE.SpotLight('#FBBF24', 48, 38, Math.PI / 3.5, 0.5, 1.05);
     goldRim.position.set(-5.5, 9.5, -5.5);
     scene.add(goldRim);
 
-    const clubRim = new THREE.PointLight(kit.primary || '#38BDF8', 22, 22);
+    const clubRim = new THREE.PointLight(kit.primary || '#38BDF8', 24, 24);
     clubRim.position.set(5.2, 4.2, -3.0);
     scene.add(clubRim);
 
@@ -119,11 +147,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const podiumGroup = new THREE.Group();
     scene.add(podiumGroup);
 
-    const stageMat = new THREE.MeshStandardMaterial({
-      color: '#0F172A',
-      metalness: 0.45,
-      roughness: 0.3,
-    });
+    const stageMat = new THREE.MeshStandardMaterial({ color: '#0F172A', metalness: 0.45, roughness: 0.3 });
     const goldTrimMat = new THREE.MeshStandardMaterial({
       color: '#FBBF24',
       emissive: '#D97706',
@@ -148,7 +172,6 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     baseRim.position.y = 0.48;
     podiumGroup.add(baseRim);
 
-    // Center elevated Captain riser
     const centerRiser = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.26, 2.2), stageMat);
     centerRiser.position.set(0, 0.61, 0.1);
     centerRiser.receiveShadow = true;
@@ -158,7 +181,6 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     riserTrim.position.set(0, 0.74, 0.1);
     podiumGroup.add(riserTrim);
 
-    // Trophy plinth at the front of the captain riser
     const plinth = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32, 0.38, 0.82, 24),
       new THREE.MeshStandardMaterial({ color: '#1E293B', metalness: 0.5, roughness: 0.25 })
@@ -172,7 +194,6 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     plinthRing.position.set(0, 0.74 + 0.82, 0.72);
     podiumGroup.add(plinthRing);
 
-    // Arched Champions Backdrop Wall behind the podium
     const wallTex = createSponsorWallTexture(
       club.name,
       club.shortCode,
@@ -187,7 +208,6 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     backdropWall.position.set(0, 2.02, -1.78);
     podiumGroup.add(backdropWall);
 
-    // Glowing overhead Champions arch frame
     const trussMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.75, roughness: 0.3 });
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.4, 0.28), trussMat);
@@ -198,7 +218,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     headerBar.position.set(0, 4.78, -1.55);
     podiumGroup.add(headerBar);
 
-    // Distant curved stadium stands + cheering fan dots
+    // Distant curved stadium stands + cheering crowd dots
     const standMat = new THREE.MeshStandardMaterial({ color: '#0B1324', roughness: 0.92 });
     for (let tier = 0; tier < 3; tier++) {
       const stand = new THREE.Mesh(new THREE.BoxGeometry(36, 1.8, 2.4), standMat);
@@ -246,61 +266,144 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       beams.push(beam);
     }
 
-    // 7 Articulated 3D Champions wearing the club's Home Kit!
-    const squadRigs: ArticulatedAthleteRig[] = [];
-    const captainSurname = (payload.captainName || 'CAPTAIN').split(' ').pop() || 'CAPTAIN';
-    const captainAppearance = pickAthleteAppearance(captainSurname + club.name);
-
-    const captain = createArticulatedAthlete({
-      kit,
-      clubShortCode: club.shortCode,
-      sponsorText,
-      surname: captainSurname,
-      jerseyNumber: 10,
-      skinColor: captainAppearance.skin,
-      hairColor: captainAppearance.hair,
-      isCaptain: true,
-      scale: 1.04,
-    });
-    captain.root.position.set(0, 0.74, -0.05);
-    scene.add(captain.root);
-    squadRigs.push(captain);
-
-    const teammateSlots: { x: number; y: number; z: number; yaw: number; num: number; seed: string }[] = [
-      { x: -1.65, y: 0.48, z: -0.25, yaw: 0.22, num: 9, seed: 'tm_left_1' },
-      { x: 1.65, y: 0.48, z: -0.25, yaw: -0.22, num: 7, seed: 'tm_right_1' },
-      { x: -2.65, y: 0.48, z: 0.15, yaw: 0.34, num: 4, seed: 'tm_left_2' },
-      { x: 2.65, y: 0.48, z: 0.15, yaw: -0.34, num: 8, seed: 'tm_right_2' },
-      { x: -3.55, y: 0.48, z: 0.45, yaw: 0.46, num: 11, seed: 'tm_left_3' },
-      { x: 3.55, y: 0.48, z: 0.45, yaw: -0.46, num: 19, seed: 'tm_right_3' },
+    // Slot definitions for Captain + 6 Teammates
+    const squadSlots = [
+      { x: 0, y: 0.74, z: -0.05, yaw: 0, num: 10, isCaptain: true, seed: 'cap' },
+      { x: -1.65, y: 0.48, z: -0.25, yaw: 0.22, num: 9, isCaptain: false, seed: 'tm_l1' },
+      { x: 1.65, y: 0.48, z: -0.25, yaw: -0.22, num: 7, isCaptain: false, seed: 'tm_r1' },
+      { x: -2.65, y: 0.48, z: 0.15, yaw: 0.34, num: 4, isCaptain: false, seed: 'tm_l2' },
+      { x: 2.65, y: 0.48, z: 0.15, yaw: -0.34, num: 8, isCaptain: false, seed: 'tm_r2' },
+      { x: -3.55, y: 0.48, z: 0.45, yaw: 0.46, num: 11, isCaptain: false, seed: 'tm_l3' },
+      { x: 3.55, y: 0.48, z: 0.45, yaw: -0.46, num: 19, isCaptain: false, seed: 'tm_r3' },
     ];
 
-    const teammates: { rig: ArticulatedAthleteRig; baseY: number; phase: number; baseYaw: number }[] = [];
-    for (let i = 0; i < teammateSlots.length; i++) {
-      const slot = teammateSlots[i];
+    // Fallback procedural squad (automatically hidden the instant real GLB humans load!)
+    const fallbackGroup = new THREE.Group();
+    scene.add(fallbackGroup);
+    const fallbackRigs: ArticulatedAthleteRig[] = [];
+    const captainSurname = (payload.captainName || 'CAPTAIN').split(' ').pop() || 'CAPTAIN';
+
+    for (let i = 0; i < squadSlots.length; i++) {
+      const slot = squadSlots[i];
       const look = pickAthleteAppearance(slot.seed + club.name);
       const rig = createArticulatedAthlete({
         kit,
         clubShortCode: club.shortCode,
         sponsorText,
-        surname: club.shortCode || 'CHAMP',
+        surname: slot.isCaptain ? captainSurname : club.shortCode || 'CHAMP',
         jerseyNumber: slot.num,
         skinColor: look.skin,
         hairColor: look.hair,
-        scale: 0.96 + (i % 3) * 0.03,
+        isCaptain: slot.isCaptain,
+        scale: slot.isCaptain ? 1.04 : 0.96 + (i % 3) * 0.03,
       });
       rig.root.position.set(slot.x, slot.y, slot.z);
       rig.root.rotation.y = slot.yaw;
-      scene.add(rig.root);
-      squadRigs.push(rig);
-      teammates.push({ rig, baseY: slot.y, phase: i * 0.95, baseYaw: slot.yaw });
+      fallbackGroup.add(rig.root);
+      fallbackRigs.push(rig);
     }
 
-    // 3D Sculpted Golden Trophy
-    const trophy = create3DTrophyMesh(payload.category);
+    // Trophy holder group (starts with procedural trophy, swapped for real /models/cinematics/trophy.glb if present!)
     const trophyRestPos = new THREE.Vector3(0, 0.74 + 0.82, 0.72);
-    trophy.position.copy(trophyRestPos);
-    scene.add(trophy);
+    const trophyHolder = new THREE.Group();
+    trophyHolder.position.copy(trophyRestPos);
+    const fallbackTrophy = create3DTrophyMesh(payload.category);
+    trophyHolder.add(fallbackTrophy);
+    scene.add(trophyHolder);
+
+    // Real GLB squad state
+    const realSquad: RealSquadMember[] = [];
+    let realCaptain: RealSquadMember | null = null;
+    let usingRealGLB = false;
+    let usingRealTrophy = false;
+
+    // Async Option-3 GLB hydration: Load real athlete.glb / athlete_women.glb + trophy.glb + cheering-signing-kicking-kneeing-animations.glb!
+    const gltfLoader = new GLTFLoader();
+    void (async () => {
+      const [athleteGltf, realTrophy] = await Promise.all([
+        loadPreferredAthleteGLB(gltfLoader, payload.sportId),
+        loadRealisticTrophyGLB(gltfLoader, 0.82),
+      ]);
+
+      if (disposed) return;
+
+      if (realTrophy) {
+        fallbackTrophy.visible = false;
+        trophyHolder.add(realTrophy);
+        usingRealTrophy = true;
+      }
+
+      if (athleteGltf) {
+        const { boneNames, prefix } = extractSkeletonMeta(athleteGltf.scene);
+        const { buckets, totalLoaded } = await loadCinematicAnimationBuckets(
+          gltfLoader,
+          boneNames,
+          prefix
+        );
+        if (disposed) return;
+
+        const targetHeight = athleteGltf.isFemale ? 1.82 : 1.94;
+        const cheerClips = buckets.cheer?.length ? buckets.cheer : athleteGltf.animations.slice(0, 1);
+        const kneeClips = buckets.knee?.length ? buckets.knee : cheerClips;
+
+        for (let i = 0; i < squadSlots.length; i++) {
+          const slot = squadSlots[i];
+          const holder = new THREE.Group();
+          holder.position.set(slot.x, slot.y, slot.z);
+          holder.rotation.y = slot.yaw;
+
+          const inst = instantiateRealisticAthlete({
+            sourceScene: athleteGltf.scene,
+            targetHeight: slot.isCaptain ? targetHeight * 1.03 : targetHeight,
+            jerseyHex: kit.primary || '#0EA5E9',
+            shortHex: kit.secondary || '#0F172A',
+            variantIdx: i,
+          });
+          holder.add(inst.model);
+          scene.add(holder);
+
+          const cheerClip = cheerClips[i % cheerClips.length] || null;
+          const kneeClip = kneeClips[i % kneeClips.length] || cheerClip;
+          const cheerAction = cheerClip ? inst.mixer.clipAction(cheerClip) : null;
+          const kneeAction = kneeClip ? inst.mixer.clipAction(kneeClip) : null;
+
+          if (cheerAction) {
+            cheerAction.setLoop(THREE.LoopRepeat, Infinity);
+            cheerAction.time = (i * 0.37) % Math.max(0.2, cheerClip!.duration || 1);
+            cheerAction.timeScale = 0.55; // Calm proud swaying before lift
+            cheerAction.play();
+            inst.mixer.update(0.016);
+          }
+
+          const member: RealSquadMember = {
+            root: holder,
+            mixer: inst.mixer,
+            rightHandBone: inst.rightHandBone,
+            leftHandBone: inst.leftHandBone,
+            headBone: inst.headBone,
+            baseY: slot.y,
+            baseYaw: slot.yaw,
+            phase: i * 0.85,
+            isCaptain: slot.isCaptain,
+            cheerAction,
+            kneeAction,
+            activeMode: 'ready',
+          };
+          realSquad.push(member);
+          if (slot.isCaptain) realCaptain = member;
+        }
+
+        fallbackGroup.visible = false;
+        usingRealGLB = true;
+
+        const parts = ['Real GLB 3D'];
+        if (usingRealTrophy) parts.push('trophy.glb');
+        if (totalLoaded > 0) parts.push(`${totalLoaded} mocap clips`);
+        onAssetStatusRef.current?.(parts.join(' · '));
+      } else if (usingRealTrophy) {
+        onAssetStatusRef.current?.('3D Ceremony · trophy.glb');
+      }
+    })();
 
     // 3D Metallic Confetti InstancedMesh (220 spinning fluttering strips)
     const confettiCount = 220;
@@ -348,30 +451,30 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const pyroMat = new THREE.MeshBasicMaterial({ color: '#FEF08A' });
     const pyroMesh = new THREE.InstancedMesh(pyroGeo, pyroMat, pyroCount);
     const pyroOrigins = [-3.4, -1.6, 1.6, 3.4];
-    const pyroData = Array.from({ length: pyroCount }, (_, i) => {
-      const originX = pyroOrigins[i % pyroOrigins.length];
-      return {
-        originX,
-        x: originX,
-        y: -20,
-        z: -1.35,
-        vx: (Math.random() - 0.5) * 1.1,
-        vy: 3.4 + Math.random() * 4.2,
-        vz: (Math.random() - 0.5) * 0.9,
-        life: Math.random(),
-      };
-    });
+    const pyroData = Array.from({ length: pyroCount }, (_, i) => ({
+      originX: pyroOrigins[i % pyroOrigins.length],
+      x: pyroOrigins[i % pyroOrigins.length],
+      y: -20,
+      z: -1.35,
+      vx: (Math.random() - 0.5) * 1.1,
+      vy: 3.4 + Math.random() * 4.2,
+      vz: (Math.random() - 0.5) * 0.9,
+      life: Math.random(),
+    }));
     scene.add(pyroMesh);
 
-    // Resize observer
     const onResize = () => {
-      const w = Math.max(320, container.clientWidth);
-      const h = Math.max(240, container.clientHeight);
+      const w = Math.max(300, container.clientWidth);
+      const h = Math.max(220, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
+
+    const tmpRight = new THREE.Vector3();
+    const tmpLeft = new THREE.Vector3();
+    const tmpHead = new THREE.Vector3();
 
     let rafId = 0;
     let lastNow = performance.now();
@@ -383,95 +486,119 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       const tSec = clockRef.current.elapsedMs / 1000;
       const isPaused = clockRef.current.paused;
 
-      // Sweeping floodlight beams
       for (let i = 0; i < beams.length; i++) {
         beams[i].rotation.z = Math.sin(tSec * 1.2 + i * 1.4) * 0.36;
         beams[i].rotation.x = 0.28 + Math.cos(tSec * 0.8 + i) * 0.12;
       }
 
-      // === CAPTAIN TROPHY LIFT CHOREOGRAPHY ===
-      // 0.0–1.5s: Captain approaches & reaches out toward trophy
-      // 1.5–2.5s: Captain leans slightly forward & grips both trophy handles firmly
-      // 2.5–3.35s: EXPLOSIVE HOIST OVERHEAD!
-      // 3.35–9.0s: Holding trophy high, pumping triumphantly to the roaring crowd!
-      const reachT = easeInOutQuad((tSec - 0.5) / 1.15);
-      const crouchT = tSec >= 2.1 && tSec < 2.65 ? Math.sin(((tSec - 2.1) / 0.55) * Math.PI) : 0;
       const liftT = easeOutCubic((tSec - 2.45) / 0.9);
       const celebrateT = clamp01((tSec - 3.25) / 0.5);
+      const pumpWave = celebrateT * Math.sin(tSec * 6.0) * 0.12;
 
-      const pumpWave = celebrateT * Math.sin(tSec * 6.2) * 0.12;
-      const captainJump = celebrateT * Math.max(0, Math.sin(tSec * 5.2)) * 0.14;
+      if (usingRealGLB && realCaptain) {
+        // === REALISTIC MIXAMO GLB SQUAD & REAL TROPHY.GLB HAND TRACKING ===
+        for (let i = 0; i < realSquad.length; i++) {
+          const m = realSquad[i];
+          if (!isPaused) {
+            m.mixer.update(dt);
+          }
 
-      captain.root.position.y = 0.74 + captainJump;
-      captain.hips.position.y = 0.94 - crouchT * 0.14;
-      captain.torso.rotation.x = reachT * 0.24 * (1 - liftT) - liftT * 0.08;
-      captain.headPivot.rotation.x = -liftT * 0.26 + Math.sin(tSec * 4) * 0.05 * celebrateT;
+          if (tSec >= 2.45 && m.activeMode !== 'celebrate') {
+            m.activeMode = 'celebrate';
+            // Outer wing teammates perform dramatic knee celebration if available, inner squad & captain cheer!
+            const useKnee = !m.isCaptain && (i === 5 || i === 6) && m.kneeAction && m.kneeAction !== m.cheerAction;
+            if (useKnee && m.kneeAction) {
+              m.cheerAction?.fadeOut(0.25);
+              m.kneeAction.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(0.25).play();
+              m.kneeAction.timeScale = 1.0;
+            } else if (m.cheerAction) {
+              m.cheerAction.timeScale = 1.15;
+            }
+          } else if (tSec < 2.2 && m.activeMode !== 'ready') {
+            m.activeMode = 'ready';
+            m.kneeAction?.fadeOut(0.2);
+            if (m.cheerAction) {
+              m.cheerAction.reset().setLoop(THREE.LoopRepeat, Infinity).play();
+              m.cheerAction.timeScale = 0.45;
+            }
+          }
 
-      // Knees bend on crouch
-      captain.leftHip.rotation.x = -crouchT * 0.42;
-      captain.rightHip.rotation.x = -crouchT * 0.42;
-      captain.leftKnee.rotation.x = crouchT * 0.72;
-      captain.rightKnee.rotation.x = crouchT * 0.72;
+          // Subtle energetic podium bounce on trophy hoist
+          const hop =
+            tSec >= 2.85
+              ? Math.max(0, Math.sin(tSec * 5.2 + m.phase)) * (m.isCaptain ? 0.08 : 0.16)
+              : 0;
+          m.root.position.y = m.baseY + hop;
+        }
 
-      // Arms reach forward to grip handles, then hoist straight skyward!
-      const armPitch = -reachT * 1.05 * (1 - liftT) + liftT * (-2.88 + pumpWave * 1.4);
-      const armSpread = 0.18 + liftT * 0.14;
-      captain.leftShoulder.rotation.set(armPitch, 0, armSpread);
-      captain.rightShoulder.rotation.set(armPitch, 0, -armSpread);
-      captain.leftElbow.rotation.x = -0.45 * (1 - liftT) - 0.18 * liftT;
-      captain.rightElbow.rotation.x = -0.45 * (1 - liftT) - 0.18 * liftT;
-
-      // Trophy physically tracks from plinth into the captain's raised hands!
-      const liftTargetY = 0.74 + captainJump + 2.15 + pumpWave;
-      const liftTargetZ = 0.06;
-      if (tSec < 2.45) {
-        trophy.position.copy(trophyRestPos);
-        trophy.rotation.set(0, tSec * 0.45, 0);
-      } else {
-        trophy.position.set(
-          0,
-          THREE.MathUtils.lerp(trophyRestPos.y, liftTargetY, liftT),
-          THREE.MathUtils.lerp(trophyRestPos.z, liftTargetZ, liftT)
-        );
-        trophy.rotation.set(
-          Math.sin(tSec * 6.2) * 0.07 * celebrateT,
-          Math.sin(tSec * 1.8) * 0.35 * celebrateT,
-          Math.cos(tSec * 5.0) * 0.06 * celebrateT
-        );
-      }
-
-      // === TEAMMATES CELEBRATING IN STAGGERED WAVES ===
-      for (const tm of teammates) {
-        if (tSec < 2.85) {
-          // Anticipation clapping & bobbing toward captain
-          const clap = Math.sin(tSec * 9 + tm.phase);
-          tm.rig.root.position.y = tm.baseY;
-          tm.rig.leftShoulder.rotation.set(-0.75, 0.25 + clap * 0.12, -0.15);
-          tm.rig.rightShoulder.rotation.set(-0.75, -0.25 - clap * 0.12, 0.15);
-          tm.rig.leftElbow.rotation.x = -0.85;
-          tm.rig.rightElbow.rotation.x = -0.85;
-          tm.rig.headPivot.rotation.y = -Math.sign(tm.rig.root.position.x) * 0.35;
+        // Attach real trophy.glb smoothly from plinth -> overhead above Captain's Mixamo hand/head bones!
+        if (tSec < 2.45) {
+          trophyHolder.position.copy(trophyRestPos);
+          trophyHolder.rotation.set(0, tSec * 0.5, 0);
         } else {
-          // Wild championship jumping + arms thrown to the sky!
-          const jumpPhase = tSec * 5.8 + tm.phase;
-          const hop = Math.max(0, Math.sin(jumpPhase)) * 0.38;
-          tm.rig.root.position.y = tm.baseY + hop;
-          tm.rig.root.rotation.y = tm.baseYaw + Math.sin(tSec * 2.4 + tm.phase) * 0.22;
-          const fistPump = Math.sin(tSec * 9.5 + tm.phase) * 0.25;
-          tm.rig.leftShoulder.rotation.set(-2.75 + fistPump, 0, 0.38);
-          tm.rig.rightShoulder.rotation.set(-2.75 - fistPump, 0, -0.38);
-          tm.rig.leftElbow.rotation.x = -0.25;
-          tm.rig.rightElbow.rotation.x = -0.25;
-          tm.rig.leftHip.rotation.x = -hop * 0.8;
-          tm.rig.rightHip.rotation.x = -hop * 0.8;
-          tm.rig.leftKnee.rotation.x = hop * 1.4;
-          tm.rig.rightKnee.rotation.x = hop * 1.4;
-          tm.rig.headPivot.rotation.y = 0;
-          tm.rig.headPivot.rotation.x = -0.2;
+          realCaptain.root.updateMatrixWorld(true);
+          let targetX = 0;
+          let targetY = realCaptain.baseY + 2.15 + pumpWave;
+          let targetZ = 0.2;
+
+          if (realCaptain.rightHandBone && realCaptain.leftHandBone) {
+            realCaptain.rightHandBone.getWorldPosition(tmpRight);
+            realCaptain.leftHandBone.getWorldPosition(tmpLeft);
+            targetX = (tmpRight.x + tmpLeft.x) * 0.5;
+            const handY = Math.max(tmpRight.y, tmpLeft.y);
+            const headY = realCaptain.headBone
+              ? realCaptain.headBone.getWorldPosition(tmpHead).y
+              : realCaptain.baseY + 1.85;
+            // Ensure trophy always hoists proudly above shoulders/head even if a cheering clip swings arms mid-chest
+            targetY = Math.max(handY, headY + 0.12) + pumpWave;
+            targetZ = (tmpRight.z + tmpLeft.z) * 0.5 + 0.08;
+          }
+
+          trophyHolder.position.set(
+            THREE.MathUtils.lerp(trophyRestPos.x, targetX, liftT),
+            THREE.MathUtils.lerp(trophyRestPos.y, targetY, liftT),
+            THREE.MathUtils.lerp(trophyRestPos.z, targetZ, liftT)
+          );
+          trophyHolder.rotation.set(
+            Math.sin(tSec * 5.8) * 0.07 * celebrateT,
+            Math.sin(tSec * 1.6) * 0.32 * celebrateT,
+            Math.cos(tSec * 4.8) * 0.06 * celebrateT
+          );
+        }
+      } else {
+        // Fallback articulated animation when local GLBs are not present
+        const captain = fallbackRigs[0];
+        const reachT = easeInOutQuad((tSec - 0.5) / 1.15);
+        const captainJump = celebrateT * Math.max(0, Math.sin(tSec * 5.2)) * 0.14;
+        captain.root.position.y = 0.74 + captainJump;
+        captain.torso.rotation.x = reachT * 0.24 * (1 - liftT) - liftT * 0.08;
+        const armPitch = -reachT * 1.05 * (1 - liftT) + liftT * (-2.88 + pumpWave * 1.4);
+        captain.leftShoulder.rotation.set(armPitch, 0, 0.24);
+        captain.rightShoulder.rotation.set(armPitch, 0, -0.24);
+
+        if (tSec < 2.45) {
+          trophyHolder.position.copy(trophyRestPos);
+          trophyHolder.rotation.set(0, tSec * 0.45, 0);
+        } else {
+          trophyHolder.position.set(
+            0,
+            THREE.MathUtils.lerp(trophyRestPos.y, 0.74 + captainJump + 2.15 + pumpWave, liftT),
+            THREE.MathUtils.lerp(trophyRestPos.z, 0.06, liftT)
+          );
+          trophyHolder.rotation.set(0, Math.sin(tSec * 1.8) * 0.35 * celebrateT, 0);
+        }
+
+        for (let i = 1; i < fallbackRigs.length; i++) {
+          const rig = fallbackRigs[i];
+          const phase = i * 0.9;
+          const hop = tSec >= 2.85 ? Math.max(0, Math.sin(tSec * 5.8 + phase)) * 0.35 : 0;
+          rig.root.position.y = 0.48 + hop;
+          rig.leftShoulder.rotation.set(tSec >= 2.85 ? -2.75 : -0.75, 0, 0.35);
+          rig.rightShoulder.rotation.set(tSec >= 2.85 ? -2.75 : -0.75, 0, -0.35);
         }
       }
 
-      // === PYROTECHNIC SPARK FOUNTAINS & 3D CONFETTI CANNONS ===
+      // === PYROTECHNIC FOUNTAINS & 3D CONFETTI CANNONS ===
       if (tSec >= 2.85 && !confettiLaunched) {
         confettiLaunched = true;
         for (const c of confettiData) c.active = true;
@@ -519,7 +646,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       }
       confettiMesh.instanceMatrix.needsUpdate = true;
 
-      const pyroActive = tSec >= 2.85 && tSec <= 7.8;
+      const pyroActive = tSec >= 2.85 && tSec <= 8.2;
       for (let i = 0; i < pyroCount; i++) {
         const p = pyroData[i];
         if (!pyroActive) {
@@ -554,29 +681,27 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       pyroMesh.instanceMatrix.needsUpdate = true;
 
       // === CINEMATIC BROADCAST CAMERA CHOREOGRAPHY ===
+      const portraitBoost = camera.aspect < 0.85 ? 2.6 : 0;
       if (tSec < 2.5) {
-        // Act 1: Smooth low-angle push-in toward the Captain & golden trophy
         const p = easeInOutQuad(tSec / 2.5);
         camera.position.set(
           THREE.MathUtils.lerp(-1.4, 0.25, p),
           THREE.MathUtils.lerp(3.0, 2.25, p),
-          THREE.MathUtils.lerp(9.8, 5.8, p)
+          THREE.MathUtils.lerp(9.8, 5.8, p) + portraitBoost
         );
         camera.lookAt(0, 1.95, 0.2);
       } else if (tSec < 5.0) {
-        // Act 2: Dramatic hero lift rise & zoom on the hoisted trophy!
         const p = easeOutCubic((tSec - 2.5) / 2.5);
         camera.position.set(
           THREE.MathUtils.lerp(0.25, -1.7, p),
           THREE.MathUtils.lerp(2.25, 2.65, p),
-          THREE.MathUtils.lerp(5.8, 5.25, p)
+          THREE.MathUtils.lerp(5.8, 5.3, p) + portraitBoost
         );
         camera.lookAt(0, THREE.MathUtils.lerp(2.0, 2.55, p), 0);
       } else {
-        // Act 3: Sweeping 75-degree stadium crane orbit showcasing the whole celebrating squad
         const p = clamp01((tSec - 5.0) / 4.0);
         const angle = THREE.MathUtils.lerp(-0.32, 0.72, easeInOutQuad(p));
-        const radius = THREE.MathUtils.lerp(5.5, 7.6, p);
+        const radius = THREE.MathUtils.lerp(5.6, 7.8, p) + portraitBoost;
         camera.position.set(
           Math.sin(angle) * radius,
           THREE.MathUtils.lerp(2.65, 3.25, p),
@@ -592,9 +717,10 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
-      for (const rig of squadRigs) rig.dispose();
+      for (const rig of fallbackRigs) rig.dispose();
       turfTex.dispose();
       wallTex.dispose();
       envTex.dispose();
@@ -606,7 +732,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       fanMat.dispose();
       renderer.dispose();
     };
-  }, [club, payload.category, payload.captainName, payload.title, runKey]);
+  }, [club, payload.category, payload.captainName, payload.sportId, payload.title, runKey]);
 
   return <div ref={containerRef} className="absolute inset-0 h-full w-full" />;
 };

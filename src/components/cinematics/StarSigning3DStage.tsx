@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ClubIdentity } from '../../types/game';
 import type { StarSigningPayload } from './cinematicTypes';
 import {
@@ -12,6 +13,15 @@ import {
   pickAthleteAppearance,
   resolveHomeKit,
 } from './cinematic3DUtils';
+import {
+  CINEMATIC_MODEL_PATHS,
+  extractSkeletonMeta,
+  instantiateRealisticAthlete,
+  loadCinematicAnimationBuckets,
+  loadGLBOptional,
+  loadPreferredAthleteGLB,
+  type CinematicClipBucket,
+} from './cinematicAssetLoader';
 
 interface StarSigning3DStageProps {
   payload: StarSigningPayload;
@@ -19,6 +29,7 @@ interface StarSigning3DStageProps {
   elapsedMs: number;
   paused: boolean;
   runKey: number;
+  onAssetStatus?: (label: string) => void;
 }
 
 function clamp01(v: number): number {
@@ -30,22 +41,33 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - u, 3);
 }
 
+interface RealActor {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  actions: Partial<Record<CinematicClipBucket, THREE.AnimationAction>>;
+  activeBucket: CinematicClipBucket | null;
+}
+
 export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
   payload,
   club,
   elapsedMs,
   paused,
   runKey,
+  onAssetStatus,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clockRef = useRef({ elapsedMs, paused });
   clockRef.current.elapsedMs = elapsedMs;
   clockRef.current.paused = paused;
+  const onAssetStatusRef = useRef(onAssetStatus);
+  onAssetStatusRef.current = onAssetStatus;
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    let disposed = false;
     const { athlete } = payload;
     const { kit, sponsorText } = resolveHomeKit(club);
     const surname = athlete.name.split(' ').pop() || athlete.name;
@@ -53,12 +75,12 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     const appearance = pickAthleteAppearance(athlete.id + athlete.name, athlete.region);
     const managerAppearance = pickAthleteAppearance('manager_' + club.name);
 
-    const width = Math.max(320, container.clientWidth);
-    const height = Math.max(240, container.clientHeight);
+    const width = Math.max(300, container.clientWidth);
+    const height = Math.max(220, container.clientHeight);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#050914');
-    scene.fog = new THREE.FogExp2('#050914', 0.025);
+    scene.fog = new THREE.FogExp2('#050914', 0.024);
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.15, 140);
     camera.position.set(0.3, 1.85, 4.4);
@@ -76,20 +98,20 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
-    scene.environmentIntensity = 0.6;
+    scene.environmentIntensity = 0.68;
     pmrem.dispose();
 
     // Lighting
-    const hemi = new THREE.HemisphereLight('#F8FAFC', '#091020', 0.65);
+    const hemi = new THREE.HemisphereLight('#F8FAFC', '#091020', 0.68);
     scene.add(hemi);
 
-    const keyLight = new THREE.SpotLight('#FFFFFF', 46, 36, Math.PI / 4, 0.45, 1.1);
+    const keyLight = new THREE.SpotLight('#FFFFFF', 50, 36, Math.PI / 4, 0.45, 1.05);
     keyLight.position.set(3.2, 8.2, 6.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     scene.add(keyLight);
 
-    const clubBacklight = new THREE.SpotLight(kit.primary || '#38BDF8', 36, 30, Math.PI / 3, 0.5, 1.0);
+    const clubBacklight = new THREE.SpotLight(kit.primary || '#38BDF8', 40, 30, Math.PI / 3, 0.5, 1.0);
     clubBacklight.position.set(-4.0, 5.5, -3.5);
     scene.add(clubBacklight);
 
@@ -174,7 +196,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       deskGroup.add(foam);
     }
 
-    // Official Contract Folder + Ink Signature Canvas on Desk
+    // Official Contract Folder + Animated Ink Signature Canvas on Desk
     const contractCanvas = document.createElement('canvas');
     contractCanvas.width = 256;
     contractCanvas.height = 320;
@@ -192,14 +214,12 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       for (let line = 0; line < 7; line++) {
         cCtx.fillRect(24, 62 + line * 22, line === 6 ? 130 : 208, 6);
       }
-      // Signature line
       cCtx.strokeStyle = '#334155';
       cCtx.lineWidth = 2;
       cCtx.beginPath();
       cCtx.moveTo(32, 266);
       cCtx.lineTo(224, 266);
       cCtx.stroke();
-      // Animated handwritten ink signature!
       if (signProgress > 0.02) {
         cCtx.strokeStyle = '#1D4ED8';
         cCtx.lineWidth = 4;
@@ -233,16 +253,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     contractPaper.position.set(-0.34, 1.032, 0.36);
     deskGroup.add(contractPaper);
 
-    // Golden Signing Pen attached to player's right hand during Act 1
-    const pen = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.011, 0.008, 0.22, 8),
-      new THREE.MeshStandardMaterial({ color: '#FBBF24', metalness: 0.9, roughness: 0.2 })
-    );
-    pen.rotation.x = Math.PI / 2.6;
-    pen.position.set(0, -0.04, 0.06);
-
-    // Articulated Star Signing Athlete + Club Manager
-    const player = createArticulatedAthlete({
+    // Fallback procedural actors (hidden immediately once real GLB humans load!)
+    const fallbackPlayer = createArticulatedAthlete({
       kit,
       clubShortCode: club.shortCode,
       sponsorText,
@@ -252,10 +264,9 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       hairColor: appearance.hair,
       scale: 1.04,
     });
-    player.rightHand.add(pen);
-    scene.add(player.root);
+    scene.add(fallbackPlayer.root);
 
-    const manager = createArticulatedAthlete({
+    const fallbackManager = createArticulatedAthlete({
       kit,
       clubShortCode: club.shortCode,
       sponsorText,
@@ -266,7 +277,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       formalSuit: true,
       scale: 1.02,
     });
-    studioGroup.add(manager.root);
+    studioGroup.add(fallbackManager.root);
 
     // Stretched 3D Club Display Jersey (visible in Act 2!)
     const displayJersey = createDisplayJerseyMesh(
@@ -296,7 +307,6 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     turf.receiveShadow = true;
     pitchGroup.add(turf);
 
-    // Glowing presentation circle under the juggling player
     const spotlightRing = new THREE.Mesh(
       new THREE.RingGeometry(1.45, 1.62, 48),
       new THREE.MeshBasicMaterial({
@@ -310,7 +320,6 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     spotlightRing.position.y = 0.02;
     pitchGroup.add(spotlightRing);
 
-    // Sweeping stadium light cones behind the juggling star
     const coneMat = new THREE.MeshBasicMaterial({
       color: '#FEF08A',
       transparent: true,
@@ -326,49 +335,143 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       pitchBeams.push(beam);
     }
 
-    // Sport-specific 3D Ball / Puck for Act 3!
     const sportBall = create3DSportBall(athlete.sportId);
     sportBall.position.set(0.18, 0.4, 0.45);
     pitchGroup.add(sportBall);
 
-    // Optional 3D Tennis Racket or Hockey Stick in hand for those sports
-    let propInHand: THREE.Group | null = null;
-    if (athlete.sportId === 'tennis') {
-      propInHand = new THREE.Group();
-      const handle = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.018, 0.022, 0.34, 8),
-        new THREE.MeshStandardMaterial({ color: '#1E293B' })
+    // ================================================================
+    // OPTION 3 REALISTIC GLB HYDRATION (athlete.glb / athlete_women.glb +
+    // cheering-signing-kicking-kneeing-animations.glb + optional manager.glb)
+    // ================================================================
+    let realPlayer: RealActor | null = null;
+    let realManager: RealActor | null = null;
+    let usingRealGLB = false;
+
+    const switchActorBucket = (actor: RealActor, desired: CinematicClipBucket, speed = 1) => {
+      if (actor.activeBucket === desired) {
+        const cur = actor.actions[desired];
+        if (cur) cur.timeScale = speed;
+        return;
+      }
+      const next =
+        actor.actions[desired] ||
+        actor.actions.cheer ||
+        actor.actions.sign ||
+        actor.actions.kick ||
+        actor.actions.knee;
+      if (!next) return;
+
+      const prev = actor.activeBucket ? actor.actions[actor.activeBucket] : null;
+      next.reset();
+      next.setLoop(THREE.LoopRepeat, Infinity);
+      next.timeScale = speed;
+      next.play();
+      if (prev && prev !== next) {
+        prev.crossFadeTo(next, 0.25, false);
+      }
+      actor.activeBucket = desired;
+    };
+
+    const gltfLoader = new GLTFLoader();
+    void (async () => {
+      const [athleteGltf, managerGltf] = await Promise.all([
+        loadPreferredAthleteGLB(gltfLoader, athlete.sportId),
+        loadGLBOptional(gltfLoader, CINEMATIC_MODEL_PATHS.managerModel),
+      ]);
+      if (disposed || !athleteGltf) return;
+
+      const { boneNames, prefix } = extractSkeletonMeta(athleteGltf.scene);
+      const { buckets, totalLoaded } = await loadCinematicAnimationBuckets(
+        gltfLoader,
+        boneNames,
+        prefix
       );
-      handle.position.y = -0.15;
-      const hoop = new THREE.Mesh(
-        new THREE.TorusGeometry(0.15, 0.016, 8, 20),
-        new THREE.MeshStandardMaterial({ color: kit.primary || '#22D3EE', metalness: 0.5 })
+      if (disposed) return;
+
+      const targetHeight = athleteGltf.isFemale ? 1.82 : 1.94;
+      const pHolder = new THREE.Group();
+      const pInst = instantiateRealisticAthlete({
+        sourceScene: athleteGltf.scene,
+        targetHeight,
+        jerseyHex: kit.primary || '#0EA5E9',
+        shortHex: kit.secondary || '#0F172A',
+        variantIdx: 0,
+      });
+      pHolder.add(pInst.model);
+      scene.add(pHolder);
+
+      const buildActions = (mixer: THREE.AnimationMixer, fallbackClips: THREE.AnimationClip[]) => {
+        const map: Partial<Record<CinematicClipBucket, THREE.AnimationAction>> = {};
+        const fallbackClip = fallbackClips[0] || null;
+        for (const key of ['cheer', 'sign', 'kick', 'knee'] as CinematicClipBucket[]) {
+          const clip = buckets[key]?.[0] || fallbackClip;
+          if (clip) {
+            const act = mixer.clipAction(clip);
+            act.setLoop(THREE.LoopRepeat, Infinity);
+            map[key] = act;
+          }
+        }
+        return map;
+      };
+
+      realPlayer = {
+        root: pHolder,
+        mixer: pInst.mixer,
+        actions: buildActions(pInst.mixer, athleteGltf.animations),
+        activeBucket: null,
+      };
+      switchActorBucket(realPlayer, 'sign', 1.0);
+      realPlayer.mixer.update(0.016);
+
+      // Manager: use dedicated /models/cinematics/manager.glb if present, else realistic suited athlete.glb!
+      const mgrSource = managerGltf?.scene || athleteGltf.scene;
+      const mHolder = new THREE.Group();
+      const mInst = instantiateRealisticAthlete({
+        sourceScene: mgrSource,
+        targetHeight: 1.92,
+        jerseyHex: '#111827',
+        shortHex: '#0B1120',
+        variantIdx: 5,
+        formalSuit: !managerGltf,
+      });
+      mHolder.add(mInst.model);
+      studioGroup.add(mHolder);
+
+      const mgrMeta = extractSkeletonMeta(mgrSource);
+      const mgrBuckets = managerGltf
+        ? (await loadCinematicAnimationBuckets(gltfLoader, mgrMeta.boneNames, mgrMeta.prefix)).buckets
+        : buckets;
+      if (disposed) return;
+
+      const mgrActions: Partial<Record<CinematicClipBucket, THREE.AnimationAction>> = {};
+      for (const key of ['cheer', 'sign', 'kick', 'knee'] as CinematicClipBucket[]) {
+        const clip = mgrBuckets[key]?.[0] || managerGltf?.animations?.[0] || athleteGltf.animations[0];
+        if (clip) {
+          mgrActions[key] = mInst.mixer.clipAction(clip);
+        }
+      }
+
+      realManager = {
+        root: mHolder,
+        mixer: mInst.mixer,
+        actions: mgrActions,
+        activeBucket: null,
+      };
+      switchActorBucket(realManager, 'cheer', 0.45);
+      realManager.mixer.update(0.016);
+
+      fallbackPlayer.root.visible = false;
+      fallbackManager.root.visible = false;
+      usingRealGLB = true;
+
+      onAssetStatusRef.current?.(
+        `Real GLB 3D · ${totalLoaded > 0 ? `${totalLoaded} mocap clips` : 'Mixamo Rig'}`
       );
-      hoop.scale.set(0.82, 1.15, 1);
-      hoop.position.y = -0.45;
-      propInHand.add(handle, hoop);
-      propInHand.visible = false;
-      player.rightHand.add(propInHand);
-    } else if (athlete.sportId === 'ice_hockey') {
-      propInHand = new THREE.Group();
-      const shaft = new THREE.Mesh(
-        new THREE.BoxGeometry(0.032, 1.15, 0.025),
-        new THREE.MeshStandardMaterial({ color: '#0F172A' })
-      );
-      shaft.position.y = -0.5;
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(0.26, 0.075, 0.025),
-        new THREE.MeshStandardMaterial({ color: '#F8FAFC' })
-      );
-      blade.position.set(0.12, -1.08, 0);
-      propInHand.add(shaft, blade);
-      propInHand.visible = false;
-      player.rightHand.add(propInHand);
-    }
+    })();
 
     const onResize = () => {
-      const w = Math.max(320, container.clientWidth);
-      const h = Math.max(240, container.clientHeight);
+      const w = Math.max(300, container.clientWidth);
+      const h = Math.max(220, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -376,29 +479,15 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     window.addEventListener('resize', onResize);
 
     let rafId = 0;
+    let lastNow = performance.now();
     let lastSignDrawn = -1;
 
-    const resetRig = (rig: typeof player) => {
-      rig.root.position.set(0, 0, 0);
-      rig.root.rotation.set(0, 0, 0);
-      rig.hips.position.set(0, 0.94, 0);
-      rig.hips.rotation.set(0, 0, 0);
-      rig.torso.rotation.set(0, 0, 0);
-      rig.headPivot.rotation.set(0, 0, 0);
-      rig.leftShoulder.rotation.set(0, 0, 0);
-      rig.leftElbow.rotation.set(0, 0, 0);
-      rig.rightShoulder.rotation.set(0, 0, 0);
-      rig.rightElbow.rotation.set(0, 0, 0);
-      rig.leftHip.rotation.set(0, 0, 0);
-      rig.leftKnee.rotation.set(0, 0, 0);
-      rig.rightHip.rotation.set(0, 0, 0);
-      rig.rightKnee.rotation.set(0, 0, 0);
-    };
-
-    const animate = () => {
+    const animate = (now: number) => {
+      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
       const tSec = clockRef.current.elapsedMs / 1000;
-      resetRig(player);
-      resetRig(manager);
+      const isPaused = clockRef.current.paused;
+      const isPortrait = camera.aspect < 0.85;
 
       // Paparazzi camera strobe flash bursts during Press Conference & Jersey Reveal
       let flashIntensity = 0;
@@ -411,6 +500,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       }
       flashLight.intensity = flashIntensity;
 
+      // Update real Mixamo animation mixers
+      if (usingRealGLB && !isPaused) {
+        realPlayer?.mixer.update(dt);
+        realManager?.mixer.update(dt);
+      }
+
+      // Horizontal framing offset: desktop places athlete slightly left of the right-side Stats HUD;
+      // mobile portrait centers the athlete cleanly in the upper 60% above the bottom Stats strip!
+      const lookShiftX = isPortrait ? 0 : 0.42;
+      const portraitZAdd = isPortrait ? 1.45 : 0;
+      const portraitLookYOffset = isPortrait ? -0.22 : 0;
+
       // ================================================================
       // ACT 1 (0.0s – 3.4s): PRESS CONFERENCE & CONTRACT SIGNING
       // ================================================================
@@ -419,79 +520,37 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         deskGroup.visible = true;
         displayJersey.visible = false;
         pitchGroup.visible = false;
-        pen.visible = tSec < 2.15;
-        if (propInHand) propInHand.visible = false;
 
-        // Seated positions behind the press desk
-        player.root.position.set(-0.48, -0.34, -0.15);
-        player.leftHip.rotation.x = -1.45;
-        player.rightHip.rotation.x = -1.45;
-        player.leftKnee.rotation.x = 1.45;
-        player.rightKnee.rotation.x = 1.45;
-
-        manager.root.position.set(0.56, -0.34, -0.15);
-        manager.leftHip.rotation.x = -1.45;
-        manager.rightHip.rotation.x = -1.45;
-        manager.leftKnee.rotation.x = 1.45;
-        manager.rightKnee.rotation.x = 1.45;
-
-        if (tSec < 2.15) {
-          // Signing the official contract!
-          const signT = clamp01((tSec - 0.3) / 1.7);
-          if (Math.abs(signT - lastSignDrawn) > 0.025) {
-            lastSignDrawn = signT;
-            drawContract(signT);
-            contractTex.needsUpdate = true;
-          }
-
-          const scribble = Math.sin(tSec * 18) * 0.09;
-          player.torso.rotation.x = 0.28;
-          player.headPivot.rotation.x = 0.34;
-          player.rightShoulder.rotation.set(-0.98 + scribble * 0.4, -0.18 + signT * 0.24, -0.1);
-          player.rightElbow.rotation.x = -0.62;
-          player.leftShoulder.rotation.set(-0.85, 0.22, 0.14);
-          player.leftElbow.rotation.x = -0.75;
-
-          // Manager watches player sign and nods approvingly
-          manager.headPivot.rotation.y = -0.38;
-          manager.headPivot.rotation.x = 0.12 + Math.sin(tSec * 4) * 0.06;
-          manager.leftShoulder.rotation.set(-0.75, 0.15, 0.12);
-          manager.leftElbow.rotation.x = -0.8;
-          manager.rightShoulder.rotation.set(-0.75, -0.15, -0.12);
-          manager.rightElbow.rotation.x = -0.8;
-        } else {
-          // Contract signed! Sit up & firm handshake across the desk!
-          if (lastSignDrawn < 1) {
-            lastSignDrawn = 1;
-            drawContract(1);
-            contractTex.needsUpdate = true;
-          }
-          const shakeT = easeOutCubic((tSec - 2.15) / 0.4);
-          const pump = Math.sin((tSec - 2.15) * 10) * 0.12 * shakeT;
-
-          player.torso.rotation.y = 0.32 * shakeT;
-          player.headPivot.rotation.y = 0.22 * shakeT;
-          player.rightShoulder.rotation.set(-1.12 + pump, -0.42 * shakeT, -0.12);
-          player.rightElbow.rotation.x = -0.35;
-          player.leftShoulder.rotation.set(-0.5, 0.15, 0.12);
-          player.leftElbow.rotation.x = -0.7;
-
-          manager.torso.rotation.y = -0.32 * shakeT;
-          manager.headPivot.rotation.y = -0.22 * shakeT;
-          manager.leftShoulder.rotation.set(-1.12 + pump, 0.42 * shakeT, 0.12);
-          manager.leftElbow.rotation.x = -0.35;
-          manager.rightShoulder.rotation.set(-0.5, -0.15, -0.12);
-          manager.rightElbow.rotation.x = -0.7;
+        const signT = clamp01((tSec - 0.3) / 1.85);
+        if (Math.abs(signT - lastSignDrawn) > 0.025) {
+          lastSignDrawn = signT;
+          drawContract(signT);
+          contractTex.needsUpdate = true;
         }
 
-        // Camera glides subtly across the press room desk (shifted slightly left so right-side stats HUD stays clear!)
+        if (usingRealGLB && realPlayer && realManager) {
+          // Real Mixamo player playing the `sign` mocap animation behind the press desk!
+          realPlayer.root.position.set(-0.52, -0.32, -0.18);
+          realPlayer.root.rotation.set(0, 0.14, 0);
+          switchActorBucket(realPlayer, tSec < 2.4 ? 'sign' : 'cheer', tSec < 2.4 ? 1.0 : 0.75);
+
+          realManager.root.position.set(0.56, -0.32, -0.18);
+          realManager.root.rotation.set(0, -0.22, 0);
+          switchActorBucket(realManager, 'cheer', 0.45);
+        } else {
+          fallbackPlayer.root.position.set(-0.48, -0.34, -0.15);
+          fallbackPlayer.torso.rotation.x = tSec < 2.15 ? 0.25 : 0.05;
+          fallbackPlayer.rightShoulder.rotation.set(-0.98 + Math.sin(tSec * 16) * 0.06, -0.15, -0.1);
+          fallbackManager.root.position.set(0.56, -0.34, -0.15);
+        }
+
         const camP = clamp01(tSec / 3.4);
         camera.position.set(
-          THREE.MathUtils.lerp(-0.15, 0.55, camP),
-          THREE.MathUtils.lerp(1.75, 1.62, camP),
-          THREE.MathUtils.lerp(3.55, 3.15, camP)
+          THREE.MathUtils.lerp(-0.15, 0.45, camP),
+          THREE.MathUtils.lerp(1.78, 1.66, camP),
+          THREE.MathUtils.lerp(3.65, 3.25, camP) + portraitZAdd
         );
-        camera.lookAt(0.35, 1.24, 0.1);
+        camera.lookAt(lookShiftX, 1.24 + portraitLookYOffset, 0.1);
       }
 
       // ================================================================
@@ -502,157 +561,103 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         deskGroup.visible = false;
         displayJersey.visible = true;
         pitchGroup.visible = false;
-        pen.visible = false;
-        if (propInHand) propInHand.visible = false;
 
         const a2 = tSec - 3.4;
         const holdPop = easeOutCubic(a2 / 0.55);
-        const sway = Math.sin(a2 * 2.1) * 0.12;
+        const sway = Math.sin(a2 * 2.0) * 0.09;
 
-        // Player on left, Manager on right, holding the stretched club jersey between them!
-        player.root.position.set(-0.66, 0, -0.05);
-        player.root.rotation.y = 0.18 + sway * 0.5;
-        player.headPivot.rotation.y = -0.08 + Math.sin(a2 * 1.8) * 0.14;
-        player.rightShoulder.rotation.set(-1.15 * holdPop, -0.42, -0.12);
-        player.rightElbow.rotation.x = -0.45 * holdPop;
-        player.leftShoulder.rotation.set(-0.82 * holdPop, 0.2, 0.18);
-        player.leftElbow.rotation.x = -0.75 * holdPop;
+        if (usingRealGLB && realPlayer && realManager) {
+          realPlayer.root.position.set(-0.74, 0, -0.1);
+          realPlayer.root.rotation.set(0, 0.22, 0);
+          switchActorBucket(realPlayer, 'cheer', 0.65);
 
-        manager.root.position.set(0.68, 0, -0.05);
-        manager.root.rotation.y = -0.18 + sway * 0.5;
-        manager.headPivot.rotation.y = 0.08 + Math.sin(a2 * 1.8) * 0.1;
-        manager.leftShoulder.rotation.set(-1.15 * holdPop, 0.42, 0.12);
-        manager.leftElbow.rotation.x = -0.45 * holdPop;
-        manager.rightShoulder.rotation.set(-0.25, -0.1, -0.15);
-        manager.rightElbow.rotation.x = -0.35;
+          realManager.root.position.set(0.76, 0, -0.1);
+          realManager.root.rotation.set(0, -0.22, 0);
+          switchActorBucket(realManager, 'cheer', 0.45);
+        } else {
+          fallbackPlayer.root.position.set(-0.66, 0, -0.05);
+          fallbackPlayer.rightShoulder.rotation.set(-1.1 * holdPop, -0.4, -0.1);
+          fallbackManager.root.position.set(0.68, 0, -0.05);
+          fallbackManager.leftShoulder.rotation.set(-1.1 * holdPop, 0.4, 0.1);
+        }
 
-        // Stretched 3D club jersey prominently displayed in front of both!
-        displayJersey.position.set(0.01, 1.22 + holdPop * 0.16, 0.42);
-        displayJersey.rotation.set(-0.04, sway, Math.sin(a2 * 2.8) * 0.025);
+        displayJersey.position.set(0.01, 1.24 + holdPop * 0.15, 0.48);
+        displayJersey.rotation.set(-0.04, sway, Math.sin(a2 * 2.6) * 0.025);
         displayJersey.scale.setScalar(0.86 + holdPop * 0.14);
 
         const camP = clamp01(a2 / 3.2);
         camera.position.set(
-          THREE.MathUtils.lerp(0.15, 0.85, camP),
-          THREE.MathUtils.lerp(1.58, 1.5, camP),
-          THREE.MathUtils.lerp(3.85, 3.25, camP)
+          THREE.MathUtils.lerp(0.15, 0.72, camP),
+          THREE.MathUtils.lerp(1.62, 1.52, camP),
+          THREE.MathUtils.lerp(4.0, 3.45, camP) + portraitZAdd
         );
-        camera.lookAt(0.42, 1.38, 0.15);
+        camera.lookAt(lookShiftX, 1.34 + portraitLookYOffset, 0.15);
       }
 
       // ================================================================
-      // ACT 3 (6.6s – 10.0s): PITCH DEBUT — BALL JUGGLING / SKILL ROUTINE
+      // ACT 3 (6.6s – 10.0s): PITCH DEBUT — KICKING / KNEEING BALL SKILLS
       // ================================================================
       else {
         studioGroup.visible = false;
         pitchGroup.visible = true;
-        pen.visible = false;
-        if (propInHand) propInHand.visible = true;
 
         const a3 = tSec - 6.6;
         for (let i = 0; i < pitchBeams.length; i++) {
           pitchBeams[i].rotation.z = Math.sin(tSec * 1.5 + i * 1.2) * 0.35;
         }
 
-        // Put the star player slightly left of center so the right-side Stats HUD frames them like a TV broadcast!
-        player.root.position.set(-0.35, 0, 0);
-        player.root.rotation.y = 0.25;
+        const starX = isPortrait ? 0 : -0.35;
 
-        if (athlete.sportId === 'basketball') {
-          // Basketball crossover dribble -> high finger-spin flourish!
-          if (a3 < 1.8) {
-            const cycle = (a3 * 2.3) % 1;
-            const side = Math.floor(a3 * 2.3) % 2 === 0 ? 1 : -1;
-            const bounce = Math.abs(Math.sin(cycle * Math.PI));
-            sportBall.position.set(-0.35 + side * 0.42, 0.2 + bounce * 0.72, 0.36);
-            sportBall.rotation.x += 0.2;
-            player.hips.position.y = 0.84 + bounce * 0.06;
-            player.torso.rotation.x = 0.22;
-            player.leftHip.rotation.x = -0.25;
-            player.rightHip.rotation.x = -0.25;
-            player.leftKnee.rotation.x = 0.45;
-            player.rightKnee.rotation.x = 0.45;
-            player.rightShoulder.rotation.set(side > 0 ? -0.95 - bounce * 0.3 : -0.45, 0, -0.25);
-            player.leftShoulder.rotation.set(side < 0 ? -0.95 - bounce * 0.3 : -0.45, 0, 0.25);
-            player.rightElbow.rotation.x = -0.55;
-            player.leftElbow.rotation.x = -0.55;
+        // Sync realistic Mixamo `kick` -> `knee` -> `cheer` clips with the 3D ball juggling arc!
+        if (usingRealGLB && realPlayer) {
+          realPlayer.root.position.set(starX, 0, 0);
+          realPlayer.root.rotation.set(0, 0.25, 0);
+          if (a3 < 1.55) {
+            switchActorBucket(realPlayer, 'kick', 1.05);
+          } else if (a3 < 2.65) {
+            switchActorBucket(realPlayer, 'knee', 1.05);
           } else {
-            // Iconic spinning basketball on raised right index finger!
-            const lift = easeOutCubic((a3 - 1.8) / 0.45);
-            player.rightShoulder.rotation.set(-2.75 * lift, 0, -0.22);
-            player.rightElbow.rotation.x = -0.12;
-            player.leftShoulder.rotation.set(-0.35, 0, 0.35);
-            player.leftElbow.rotation.x = -0.65;
-            player.headPivot.rotation.x = -0.25 * lift;
-            sportBall.position.set(-0.35 + 0.36, 0.95 + lift * 1.48, 0.12);
-            sportBall.rotation.y = tSec * 16;
+            switchActorBucket(realPlayer, 'cheer', 1.15);
           }
         } else {
-          // Iconic Keepy-Uppies / Ball Juggling Routine!
-          // 4 rhythmic touches (0.62s each) alternating Right Foot -> Left Foot -> Right Knee -> Left Foot, then Flair Volley Salute!
-          const touchDur = 0.62;
-          const touchIdx = Math.floor(a3 / touchDur);
-          const u = (a3 % touchDur) / touchDur;
-
-          if (touchIdx < 4) {
-            const isRight = touchIdx % 2 === 0;
-            const isKnee = touchIdx === 2;
-            const kickWindow = Math.sin(clamp01(u / 0.32) * Math.PI); // Quick crisp tap right at start of arc
-            const ballArc = 4 * u * (1 - u); // Parabolic gravity arc 0 -> 1 -> 0
-            const baseH = isKnee ? 0.64 : 0.26;
-            const peakH = isKnee ? 1.55 : 1.38;
-
-            sportBall.position.set(
-              -0.35 + (isRight ? 0.16 : -0.14) + Math.sin(a3 * 2.5) * 0.06,
-              baseH + ballArc * (peakH - baseH),
-              0.46
-            );
-            sportBall.rotation.x = -a3 * 9;
-            sportBall.rotation.z = a3 * 4;
-
-            // Player balance & kicking leg articulation synced to every tap!
-            player.torso.rotation.x = -0.06 + kickWindow * 0.08;
-            player.headPivot.rotation.x = 0.34 - ballArc * 0.22; // Eyes track the ball!
-            player.leftShoulder.rotation.set(-0.35, 0, 0.48 + kickWindow * 0.22);
-            player.rightShoulder.rotation.set(-0.35, 0, -0.48 - kickWindow * 0.22);
-            player.leftElbow.rotation.x = -0.5;
-            player.rightElbow.rotation.x = -0.5;
-
-            if (isRight) {
-              player.rightHip.rotation.x = -(isKnee ? 1.45 : 1.05) * kickWindow;
-              player.rightKnee.rotation.x = (isKnee ? 1.35 : 0.42) * kickWindow;
-              player.leftKnee.rotation.x = 0.12;
-            } else {
-              player.leftHip.rotation.x = -1.05 * kickWindow;
-              player.leftKnee.rotation.x = 0.42 * kickWindow;
-              player.rightKnee.rotation.x = 0.12;
-            }
-          } else {
-            // Finale: High flair kick & celebratory arms-wide stadium salute!
-            const fin = clamp01((a3 - 4 * touchDur) / 0.9);
-            const salute = easeOutCubic(fin);
-            const ballArc = 4 * Math.min(1, fin * 0.95) * (1 - Math.min(1, fin * 0.95));
-            sportBall.position.set(-0.35 + 0.45 * fin, 0.22 + ballArc * 2.15, 0.52 + fin * 0.5);
-            sportBall.rotation.x = -a3 * 12;
-
-            player.hips.position.y = 0.94 + Math.sin(fin * Math.PI) * 0.1;
-            player.leftShoulder.rotation.set(-2.35 * salute, 0, 0.58 * salute);
-            player.rightShoulder.rotation.set(-2.35 * salute, 0, -0.58 * salute);
-            player.leftElbow.rotation.x = -0.2;
-            player.rightElbow.rotation.x = -0.2;
-            player.headPivot.rotation.x = -0.18 * salute;
-          }
+          fallbackPlayer.root.position.set(starX, 0, 0);
+          fallbackPlayer.root.rotation.set(0, 0.25, 0);
         }
 
-        // Smooth heroic broadcast orbit camera framing the juggling star
-        const camAngle = THREE.MathUtils.lerp(-0.22, 0.55, clamp01(a3 / 3.4));
-        const radius = THREE.MathUtils.lerp(4.45, 3.95, clamp01(a3 / 3.4));
+        // Physics ball juggling arc synced to Kicking (0-1.55s) -> Kneeing (1.55-2.65s) -> Flair Flick (2.65-3.4s)
+        const touchDur = 0.65;
+        const touchIdx = Math.floor(a3 / touchDur);
+        const u = (a3 % touchDur) / touchDur;
+
+        if (touchIdx < 4) {
+          const isKneePhase = a3 >= 1.55;
+          const isRight = touchIdx % 2 === 0;
+          const ballArc = 4 * u * (1 - u);
+          const baseH = isKneePhase ? 0.68 : 0.26;
+          const peakH = isKneePhase ? 1.65 : 1.42;
+
+          sportBall.position.set(
+            starX + (isRight ? 0.18 : -0.14) + Math.sin(a3 * 2.5) * 0.06,
+            baseH + ballArc * (peakH - baseH),
+            0.52
+          );
+          sportBall.rotation.x = -a3 * 9;
+          sportBall.rotation.z = a3 * 4;
+        } else {
+          const fin = clamp01((a3 - 4 * touchDur) / 0.85);
+          const ballArc = 4 * Math.min(1, fin * 0.95) * (1 - Math.min(1, fin * 0.95));
+          sportBall.position.set(starX + 0.45 * fin, 0.24 + ballArc * 2.2, 0.56 + fin * 0.5);
+          sportBall.rotation.x = -a3 * 12;
+        }
+
+        const camAngle = THREE.MathUtils.lerp(-0.22, 0.52, clamp01(a3 / 3.4));
+        const radius = THREE.MathUtils.lerp(4.45, 3.95, clamp01(a3 / 3.4)) + portraitZAdd;
         camera.position.set(
-          Math.sin(camAngle) * radius + 0.35,
-          THREE.MathUtils.lerp(1.42, 1.72, clamp01(a3 / 3.4)),
+          Math.sin(camAngle) * radius + (isPortrait ? 0 : 0.35),
+          THREE.MathUtils.lerp(1.45, 1.72, clamp01(a3 / 3.4)),
           Math.cos(camAngle) * radius
         );
-        camera.lookAt(0.25, 1.05, 0.15);
+        camera.lookAt(isPortrait ? 0 : 0.25, 1.05 + portraitLookYOffset, 0.15);
       }
 
       renderer.render(scene, camera);
@@ -662,10 +667,11 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
-      player.dispose();
-      manager.dispose();
+      fallbackPlayer.dispose();
+      fallbackManager.dispose();
       sponsorTex.dispose();
       contractTex.dispose();
       turfTex.dispose();

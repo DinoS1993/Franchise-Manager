@@ -5,6 +5,10 @@ import { soundEngine } from '../../services/soundEngine';
 import { ClubShield } from '../shared/ClubShield';
 import type { TrophyCeremonyPayload } from './cinematicTypes';
 import { TrophyCeremony3DStage } from './TrophyCeremony3DStage';
+import {
+  getTrophyVideoCandidates,
+  probeFirstAvailableVideo,
+} from './cinematicAssetLoader';
 
 interface TrophyCelebrationCinematicProps {
   payload: TrophyCeremonyPayload;
@@ -22,11 +26,35 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   const [elapsedMs, setElapsedMs] = useState(0);
   const [paused, setPaused] = useState(false);
   const [runKey, setRunKey] = useState(0);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [assetStatus, setAssetStatus] = useState<string>('');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
 
   useEffect(() => {
     pausedRef.current = paused;
+    const vid = videoRef.current;
+    if (vid) {
+      if (paused) vid.pause();
+      else void vid.play().catch(() => {});
+    }
   }, [paused]);
+
+  // Option 3 Priority 1: Check for an optional HD video in /videos/ before falling back to Realistic GLB 3D
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setVideoUrl(null);
+    void probeFirstAvailableVideo(
+      getTrophyVideoCandidates(payload.category, payload.sportId),
+      ctrl.signal
+    ).then((found) => {
+      if (!ctrl.signal.aborted && found) {
+        setVideoUrl(found);
+        setAssetStatus('HD Video');
+      }
+    });
+    return () => ctrl.abort();
+  }, [payload.category, payload.sportId]);
 
   // Synchronized stadium roar + trophy hoist brass fanfare + celebration chime
   useEffect(() => {
@@ -79,6 +107,11 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
     setElapsedMs(0);
     setPaused(false);
     setRunKey((k) => k + 1);
+    const vid = videoRef.current;
+    if (vid) {
+      vid.currentTime = 0;
+      void vid.play().catch(() => {});
+    }
   };
 
   return (
@@ -88,37 +121,53 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
       aria-modal="true"
       aria-label={`Trophy Celebration Ceremony — ${payload.title}`}
     >
-      {/* Real-Time 3D Stadium Trophy Lift Ceremony */}
-      <TrophyCeremony3DStage
-        payload={payload}
-        club={club}
-        elapsedMs={elapsedMs}
-        paused={paused}
-        runKey={runKey}
-      />
+      {/* Option 3: Play HD Video if dropped into /videos/, else Real-Time Mixamo GLB + trophy.glb 3D Ceremony */}
+      {videoUrl ? (
+        <video
+          ref={videoRef}
+          key={`${videoUrl}_${runKey}`}
+          src={videoUrl}
+          autoPlay
+          playsInline
+          muted
+          loop
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ) : (
+        <TrophyCeremony3DStage
+          payload={payload}
+          club={club}
+          elapsedMs={elapsedMs}
+          paused={paused}
+          runKey={runKey}
+          onAssetStatus={setAssetStatus}
+        />
+      )}
 
       {/* Subtle cinematic vignette keeping center stage crystal-clear */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_48%,rgba(3,7,18,0.68)_100%)]" />
 
       {/* Top Cinematic Letterbox Bar + Broadcast Bug */}
-      <div className="relative z-10 flex items-center justify-between border-b border-amber-400/20 bg-gradient-to-b from-black/85 via-black/55 to-transparent px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200 backdrop-blur-md">
+      <div className="relative z-10 flex items-center justify-between gap-2 border-b border-amber-400/20 bg-gradient-to-b from-black/85 via-black/55 to-transparent px-3 py-2.5 sm:px-6 sm:py-3">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200 backdrop-blur-md">
             <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
             LIVE CEREMONY
           </span>
           <span className="rounded-full border border-white/15 bg-black/45 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-200 backdrop-blur-md">
             {actLabel}
           </span>
-          <span className="hidden text-xs font-semibold text-slate-300/90 sm:inline">
-            {payload.subtitle}
-          </span>
+          {assetStatus && (
+            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 sm:inline-flex">
+              {assetStatus}
+            </span>
+          )}
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition hover:bg-white/15"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/55 px-2.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition hover:bg-white/15"
         >
           <span>Skip</span>
           <X className="h-3.5 w-3.5" />
@@ -126,13 +175,12 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
       </div>
 
       {/* Bottom Broadcast Lower-Third Overlay (never blocks the players hoisting the trophy!) */}
-      <div className="relative z-10 mt-auto bg-gradient-to-t from-black/95 via-black/70 to-transparent px-4 pb-4 pt-10 sm:px-6">
-        <div className="mx-auto flex max-w-5xl flex-col gap-3">
+      <div className="relative z-10 mt-auto bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-3 pt-8 sm:px-6 sm:pb-4 sm:pt-10">
+        <div className="mx-auto flex max-w-5xl flex-col gap-2.5 sm:gap-3">
           {/* TV Lower-Third Championship Banner */}
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-400/35 bg-slate-950/75 p-3.5 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-md sm:flex-row sm:items-center sm:px-5">
-            <div className="flex items-center gap-3.5 min-w-0">
-              {/* Real Photorealistic Trophy Badge */}
-              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-amber-300/60 bg-slate-900 shadow-[0_0_24px_rgba(251,191,36,0.35)] sm:h-16 sm:w-16">
+          <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-amber-400/35 bg-slate-950/75 p-3 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-md sm:flex-row sm:items-center sm:px-5 sm:py-3.5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-amber-300/60 bg-slate-900 shadow-[0_0_24px_rgba(251,191,36,0.35)] sm:h-16 sm:w-16">
                 <img
                   src={payload.trophyImageUrl}
                   alt={payload.trophyName}
@@ -142,8 +190,8 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
               </div>
 
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
                     <Crown className="h-3.5 w-3.5" />
                     {payload.trophyName}
                   </span>
@@ -153,10 +201,10 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
                     </span>
                   )}
                 </div>
-                <h2 className="truncate text-lg font-black uppercase tracking-tight text-white sm:text-2xl">
+                <h2 className="truncate text-base font-black uppercase tracking-tight text-white sm:text-2xl">
                   {payload.title}
                 </h2>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300 sm:text-xs">
                   <span className="inline-flex items-center gap-1.5 font-bold text-white">
                     <ClubShield
                       shortCode={club.shortCode}
@@ -168,7 +216,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
                     {club.name}
                   </span>
                   <span className="text-slate-500">•</span>
-                  <span>
+                  <span className="truncate">
                     {payload.captainName
                       ? `Captain ${payload.captainName} lifts the trophy`
                       : `Season ${payload.season} Trophy Ceremony`}
@@ -182,7 +230,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
                 <button
                   type="button"
                   onClick={onClose}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-amber-500/30 transition hover:brightness-110"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-amber-500/30 transition hover:brightness-110 sm:w-auto"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>Continue</span>
@@ -192,7 +240,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
           </div>
 
           {/* Video Timeline & Playback Controls */}
-          <div className="flex items-center gap-3 text-xs text-slate-300">
+          <div className="flex items-center gap-2.5 text-xs text-slate-300 sm:gap-3">
             <button
               type="button"
               onClick={() => setPaused((p) => !p)}
@@ -210,13 +258,12 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
               <span>Replay</span>
             </button>
 
-            <div className="flex flex-1 items-center gap-2.5">
+            <div className="flex flex-1 items-center gap-2">
               <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 transition-[width] duration-75"
                   style={{ width: `${progressPct}%` }}
                 />
-                {/* Act Markers */}
                 <span className="absolute top-0 left-[27%] h-full w-0.5 bg-black/60" />
                 <span className="absolute top-0 left-[60%] h-full w-0.5 bg-black/60" />
               </div>

@@ -6,6 +6,7 @@
   "description": "Franchise Manager — Multi-Sport Club Franchise PWA",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
+    "dev:phone": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test": "vitest run",

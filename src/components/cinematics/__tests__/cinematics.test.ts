@@ -152,4 +152,44 @@ describe('Sport-specific penalty animations & broadcast cinematics', () => {
     expect(resolved.kit.pattern).toBe('stripes');
     expect(resolved.sponsorText).toBe('APEX');
   });
+
+  it('classifies Option 3 GLB mocap clips (named & generic Mixamo order) and HD video candidates', async () => {
+    const {
+      CINEMATIC_MODEL_PATHS,
+      classifyCinematicClipName,
+      getSigningVideoCandidates,
+      getTrophyVideoCandidates,
+      mapCinematicClipBuckets,
+    } = await import('../cinematicAssetLoader');
+
+    expect(CINEMATIC_MODEL_PATHS.cinematicAnims).toBe(
+      '/models/cinematics/cheering-signing-kicking-kneeing-animations.glb'
+    );
+    expect(CINEMATIC_MODEL_PATHS.trophyModel).toBe('/models/cinematics/trophy.glb');
+
+    expect(classifyCinematicClipName('Cheering_Victory')).toBe('cheer');
+    expect(classifyCinematicClipName('Signing_Contract')).toBe('sign');
+    expect(classifyCinematicClipName('Soccer_Kicking')).toBe('kick');
+    expect(classifyCinematicClipName('Kneeing_Slide')).toBe('knee');
+
+    // Generic Mixamo clip names map deterministically in pack order: cheer -> sign -> kick -> knee
+    const genericBuckets = mapCinematicClipBuckets([
+      { name: 'mixamo.com' },
+      { name: 'mixamo.com.001' },
+      { name: 'mixamo.com.002' },
+      { name: 'mixamo.com.003' },
+    ]);
+    expect(genericBuckets.cheer?.[0].name).toBe('mixamo.com');
+    expect(genericBuckets.sign?.[0].name).toBe('mixamo.com.001');
+    expect(genericBuckets.kick?.[0].name).toBe('mixamo.com.002');
+    expect(genericBuckets.knee?.[0].name).toBe('mixamo.com.003');
+
+    const trophyVideos = getTrophyVideoCandidates('cup', 'football');
+    expect(trophyVideos[0]).toBe('/videos/trophy_cup_football.mp4');
+    expect(trophyVideos).toContain('/videos/trophy.mp4');
+
+    const signingVideos = getSigningVideoCandidates('basketball');
+    expect(signingVideos[0]).toBe('/videos/signing_basketball.mp4');
+    expect(signingVideos).toContain('/videos/signing.mp4');
+  });
 });
