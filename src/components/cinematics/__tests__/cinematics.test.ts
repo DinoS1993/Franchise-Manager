@@ -21,8 +21,7 @@ function makeAthlete(overrides: Partial<Athlete>): Athlete {
     physical: 66,
     tacticalIQ: 64,
     morale: 85,
-    form: 75,
-    value: 500_000,
+    marketValue: 500_000,
     wage: 12_000,
     ...overrides,
   };
@@ -87,7 +86,7 @@ describe('Sport-specific penalty animations & broadcast cinematics', () => {
     expect(shouldTriggerStarSigningCinematic(makeAthlete({ overall: 64, potential: 86 }))).toBe(true);
     expect(
       shouldTriggerStarSigningCinematic(
-        makeAthlete({ overall: 69, potential: 76, specialAbility: 'finisher' })
+        makeAthlete({ overall: 69, potential: 76, specialAbility: 'clinical_finisher' })
       )
     ).toBe(true);
 
@@ -127,5 +126,30 @@ describe('Sport-specific penalty animations & broadcast cinematics', () => {
       season: 4,
     });
     expect(legend.trophyImageUrl).toBe('/assets/trophies/trophy_legend.jpg');
+  });
+
+  it('resolves deterministic 3D athlete appearance and club home kit configuration', async () => {
+    const { pickAthleteAppearance, resolveHomeKit } = await import('../cinematic3DUtils');
+    const lookA = pickAthleteAppearance('ath_1', 'balkans_east');
+    const lookB = pickAthleteAppearance('ath_1', 'balkans_east');
+    expect(lookA).toEqual(lookB);
+    expect(lookA.skin.startsWith('#')).toBe(true);
+    expect(lookA.hair.startsWith('#')).toBe(true);
+
+    const resolved = resolveHomeKit({
+      name: 'Belgrade Athletic',
+      shortCode: 'BEL',
+      city: 'Belgrade',
+      primaryColor: '#DC2626',
+      secondaryColor: '#FFFFFF',
+      foundedAt: 1,
+      kits: {
+        home: { primary: '#DC2626', secondary: '#FFFFFF', accent: '#FBBF24', pattern: 'stripes' },
+        away: { primary: '#0F172A', secondary: '#38BDF8', accent: '#FFFFFF', pattern: 'solid' },
+        sponsorText: 'APEX',
+      },
+    });
+    expect(resolved.kit.pattern).toBe('stripes');
+    expect(resolved.sponsorText).toBe('APEX');
   });
 });
