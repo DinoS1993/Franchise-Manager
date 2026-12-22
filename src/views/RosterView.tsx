@@ -314,19 +314,19 @@ export const RosterView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
               <div>
                 <h2 className="font-display text-xl font-extrabold uppercase text-white">
-                  {config.shortName} · {activeFormation.name}
+                  {`${config.shortName} · ${activeFormation.name}`}
                 </h2>
                 <p className="text-[11px] text-sky-300">{subRules.ruleSummary}</p>
               </div>
               <div className="flex items-center gap-1.5 font-mono-num text-xs">
                 <span className="rounded-lg bg-slate-900 px-2 py-1 font-bold text-sky-300">
-                  OVR {avgStarterOvr}
+                  {`OVR ${avgStarterOvr}`}
                 </span>
                 <span className="rounded-lg bg-slate-900 px-2 py-1 font-bold text-emerald-300">
-                  Cond {avgCondition}%
+                  {`Cond ${avgCondition}%`}
                 </span>
                 <span className="rounded-lg bg-slate-900 px-2 py-1 font-bold text-amber-300">
-                  Coh {division.cohesion ?? 68}%
+                  {`Coh ${division.cohesion ?? 68}%`}
                 </span>
               </div>
             </div>
@@ -336,7 +336,7 @@ export const RosterView: React.FC = () => {
               <label className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-950/15 px-2.5 py-1.5">
                 <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold uppercase text-amber-300">
                   <Crown className="h-3.5 w-3.5" />
-                  Captain (+2% DEF)
+                  <span>Captain (+2% DEF)</span>
                 </span>
                 <select
                   value={leadership.captain?.id ?? ''}
@@ -355,7 +355,7 @@ export const RosterView: React.FC = () => {
               <label className="flex items-center justify-between gap-2 rounded-lg border border-emerald-400/30 bg-emerald-950/15 px-2.5 py-1.5">
                 <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-extrabold uppercase text-emerald-300">
                   <Target className="h-3.5 w-3.5" />
-                  {leadership.specialistRoleLabel}
+                  <span>{leadership.specialistRoleLabel}</span>
                 </span>
                 <select
                   value={leadership.specialist?.id ?? ''}
@@ -458,7 +458,7 @@ export const RosterView: React.FC = () => {
             <div className="border-t border-slate-800 bg-[#0D1424] px-3 py-2.5">
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <span className="font-bold uppercase tracking-wider text-slate-400">
-                  Bench ({bench.length}) — Tap starter on pitch then tap bench player to swap
+                  {`Bench (${bench.length}) — Tap starter on pitch then tap bench player to swap`}
                 </span>
                 {swapSourceId && (
                   <button
@@ -466,7 +466,8 @@ export const RosterView: React.FC = () => {
                     onClick={() => setSwapSourceId(null)}
                     className="inline-flex items-center gap-1 text-amber-300 hover:text-white"
                   >
-                    <X className="h-3 w-3" /> Cancel Swap
+                    <X className="h-3 w-3" />
+                    <span>Cancel Swap</span>
                   </button>
                 )}
               </div>
@@ -520,8 +521,7 @@ export const RosterView: React.FC = () => {
                     >
                       <p className="truncate">{f.name}</p>
                       <p className="mt-0.5 font-mono-num text-[10px] text-slate-400">
-                        ATT {f.attackMod >= 0 ? `+${f.attackMod}` : f.attackMod} · DEF{' '}
-                        {f.defenseMod >= 0 ? `+${f.defenseMod}` : f.defenseMod}
+                        {`ATT ${f.attackMod >= 0 ? `+${f.attackMod}` : f.attackMod} · DEF ${f.defenseMod >= 0 ? `+${f.defenseMod}` : f.defenseMod}`}
                       </p>
                     </button>
                   ))}
@@ -656,7 +656,7 @@ export const RosterView: React.FC = () => {
                 </h2>
               </div>
               <span className="rounded-lg bg-slate-900 px-3 py-1 font-mono-num text-xs font-bold text-sky-300">
-                Avg Cond: {avgCondition}%
+                {`Avg Cond: ${avgCondition}%`}
               </span>
             </div>
 
@@ -748,7 +748,7 @@ export const RosterView: React.FC = () => {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500 py-2.5 text-xs font-bold text-white hover:bg-rose-400 disabled:opacity-40"
               >
                 <Activity className="h-4 w-4" />
-                <span>Apply Red Medical Kit to Full {config.shortName} Squad (+14% Cond, +10% Morale)</span>
+                <span>{`Apply Red Medical Kit to Full ${config.shortName} Squad (+14% Cond, +10% Morale)`}</span>
               </button>
             </div>
 

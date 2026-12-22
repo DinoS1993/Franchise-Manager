@@ -134,10 +134,10 @@ export const CampusView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 px-4 py-2.5">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-              Stage {shownCampusStage.roman}: {shownCampusStage.title} · {campusEvo.totalLevels}/{campusEvo.maxLevels} Campus Lvls
+              {`Stage ${shownCampusStage.roman}: ${shownCampusStage.title} · ${campusEvo.totalLevels}/${campusEvo.maxLevels} Campus Lvls`}
             </p>
             <h2 className="font-display text-xl font-extrabold uppercase text-white">
-              {franchise.club.name} Campus
+              {`${franchise.club.name} Campus`}
             </h2>
           </div>
 
@@ -170,7 +170,7 @@ export const CampusView: React.FC = () => {
 
             <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-300">
               <Hammer className="h-3.5 w-3.5" />
-              Builders {activeBuilders}/{maxBuilders}
+              <span>{`Builders ${activeBuilders}/${maxBuilders}`}</span>
             </span>
           </div>
         </div>
@@ -199,15 +199,14 @@ export const CampusView: React.FC = () => {
               >
                 <Eye className="h-3 w-3" />
                 <span>
-                  Previewing Stage {shownCampusStage.roman} (Unlocks at {shownCampusStage.minTotalLevels} Lvls) · Return to Active
+                  {`Previewing Stage ${shownCampusStage.roman} (Unlocks at ${shownCampusStage.minTotalLevels} Lvls) · Return to Active`}
                 </span>
               </button>
             ) : campusEvo.nextStage ? (
-              <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] text-slate-200 backdrop-blur-md">
-                <span className="font-bold text-sky-300">
-                  {Math.max(0, campusEvo.nextStage.minTotalLevels - campusEvo.totalLevels)} lvls
+              <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] font-semibold text-sky-200 backdrop-blur-md">
+                <span>
+                  {`${Math.max(0, campusEvo.nextStage.minTotalLevels - campusEvo.totalLevels)} lvls to ${campusEvo.nextStage.title}`}
                 </span>
-                <span className="text-slate-400">to {campusEvo.nextStage.title}</span>
               </div>
             ) : (
               <div className="inline-flex items-center gap-1 rounded-lg border border-amber-300/60 bg-slate-950/80 px-2.5 py-1 text-[10px] font-bold text-amber-300 backdrop-blur-md">
@@ -391,7 +390,7 @@ export const CampusView: React.FC = () => {
                     {previewTier !== null && previewTier !== currentStage.tier && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
                         <Eye className="h-2.5 w-2.5" />
-                        Preview (Lv.{shownStage.minLevel}+)
+                        <span>{`Preview (Lv.${shownStage.minLevel}+)`}</span>
                       </span>
                     )}
                   </div>
@@ -431,7 +430,7 @@ export const CampusView: React.FC = () => {
               </span>
               {nextVisualMilestone ? (
                 <span className="text-sky-300">
-                  Next tier at <strong className="font-mono-num">Lv.{nextVisualMilestone.requiredLevel}</strong> ({nextVisualMilestone.stageName})
+                  {`Next tier at Lv.${nextVisualMilestone.requiredLevel} (${nextVisualMilestone.stageName})`}
                 </span>
               ) : (
                 <span className="font-bold text-amber-300">Max Iconic Landmark Unlocked!</span>
@@ -494,8 +493,8 @@ export const CampusView: React.FC = () => {
             <p className="mt-1 text-[11px] text-sky-300/90">{shownStage.architecturalNote}</p>
 
             <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs text-slate-200">
-              <span className="font-semibold text-slate-400">Core Effect: </span>
-              {getFacilityEffectLabel(selectedId, fac.level)}
+              <span className="font-semibold text-slate-400">Core Effect:</span>{' '}
+              <span>{getFacilityEffectLabel(selectedId, fac.level)}</span>
             </div>
 
             {isUpgrading ? (
@@ -503,7 +502,7 @@ export const CampusView: React.FC = () => {
                 <div className="flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
                     <Clock className="h-3.5 w-3.5" />
-                    Upgrading to Lv.{fac.level + 1}
+                    <span>{`Upgrading to Lv.${fac.level + 1}`}</span>
                   </span>
                   <span className="font-mono-num text-sm font-bold text-white">
                     {formatCountdown(remainingMs)}
@@ -535,7 +534,7 @@ export const CampusView: React.FC = () => {
                     className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 disabled:opacity-40"
                   >
                     <Coins className="h-3.5 w-3.5" />
-                    <span>Finish ({tokenFinishCost}T)</span>
+                    <span>{`Finish (${tokenFinishCost}T)`}</span>
                   </button>
                 </div>
               </div>
@@ -554,8 +553,7 @@ export const CampusView: React.FC = () => {
                 >
                   <ArrowUpCircle className="h-4 w-4" />
                   <span>
-                    {fac.level === 0 ? 'Construct Building' : `Upgrade Main Building to Lv.${fac.level + 1}`} ·{' '}
-                    <span className="font-mono-num">{formatCurrency(cost, true)}</span> ({formatCountdown(durationMs)})
+                    {`${fac.level === 0 ? 'Construct Building' : `Upgrade Main Building to Lv.${fac.level + 1}`} · ${formatCurrency(cost, true)} (${formatCountdown(durationMs)})`}
                   </span>
                 </button>
               )
@@ -566,7 +564,7 @@ export const CampusView: React.FC = () => {
               <div className="mb-2 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
                   <Layers className="h-3.5 w-3.5" />
-                  Inside {spec.shortName} — Specialized Wings
+                  <span>{`Inside ${spec.shortName} — Specialized Wings`}</span>
                 </span>
                 <span className="text-[10px] text-slate-400">Instant upgrade · +8 Prestige</span>
               </div>
@@ -588,7 +586,7 @@ export const CampusView: React.FC = () => {
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-xs font-bold text-white">{sub.name}</span>
                           <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
-                            Lv.{subLvl}/{sub.maxLevel}
+                            {`Lv.${subLvl}/${sub.maxLevel}`}
                           </span>
                         </div>
                         <p className="mt-0.5 text-[10px] text-sky-300">{sub.effectShort}</p>
@@ -603,7 +601,7 @@ export const CampusView: React.FC = () => {
                         {lockedParent ? (
                           <>
                             <Lock className="h-3 w-3" />
-                            <span>Lv.{sub.requiredParentLevel}</span>
+                            <span>{`Lv.${sub.requiredParentLevel}`}</span>
                           </>
                         ) : subMax ? (
                           <span>MAX</span>
@@ -647,8 +645,7 @@ export const CampusView: React.FC = () => {
                 <span>Scout</span>
               ) : (
                 <span className="font-mono-num">
-                  {formatCountdown(scoutCountdown)} · {franchise.academy.matchesSinceScout}/
-                  {ACADEMY_MATCHES_REQUIRED}m
+                  {`${formatCountdown(scoutCountdown)} · ${franchise.academy.matchesSinceScout}/${ACADEMY_MATCHES_REQUIRED}m`}
                 </span>
               )}
             </button>
@@ -688,8 +685,7 @@ export const CampusView: React.FC = () => {
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-400">
-                          {cfg.shortName} · <strong className="text-white">{ath.overall}</strong>/
-                          <strong className="text-emerald-300">{ath.potential}</strong> POT{' '}
+                          <span>{`${cfg.shortName} · ${ath.overall}/${ath.potential} POT`}</span>{' '}
                           <span className="text-amber-400">
                             {formatStars(computeStarRating(ath.overall))}
                           </span>

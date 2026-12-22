@@ -155,6 +155,15 @@ export function translateText(bundle: LocaleBundle, rawText: string): string {
     }
   }
 
+  // 3b. Leading star badge ("★ Clinical Finisher")
+  if (normalized.startsWith('★ ')) {
+    const rest = normalized.slice(2);
+    const restRes = translateText(bundle, rest);
+    if (restRes !== rest) {
+      return `${leading}★ ${restRes}${trailing}`;
+    }
+  }
+
   // 4. Label + colon value decomposition ("Champion: FC Sol" or "Style: Low Block")
   const colonIdx = normalized.indexOf(': ');
   if (colonIdx > 1 && colonIdx < 48) {
@@ -165,6 +174,18 @@ export function translateText(bundle: LocaleBundle, rawText: string): string {
     if (leftHit || rightRes !== right) {
       const cleanLeft = (leftHit ?? left).replace(/:$/, '');
       return `${leading}${cleanLeft}: ${rightRes}${trailing}`;
+    }
+  }
+
+  // 4b. Parenthetical decomposition ("Silver (1050)", "Apply Counter (Balanced)", "Preview (Lv.4+)")
+  const parenMatch = normalized.match(/^(.+?)\s+\(([^()]+)\)$/);
+  if (parenMatch) {
+    const left = parenMatch[1];
+    const inside = parenMatch[2];
+    const leftRes = translateText(bundle, left);
+    const insideRes = translateText(bundle, inside);
+    if (leftRes !== left || insideRes !== inside) {
+      return `${leading}${leftRes} (${insideRes})${trailing}`;
     }
   }
 

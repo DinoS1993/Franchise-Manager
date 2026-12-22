@@ -40,11 +40,11 @@ export const StoreView: React.FC = () => {
         <div className="flex items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-1.5 font-mono-num font-bold text-amber-300">
             <Coins className="h-4 w-4" />
-            {franchise.tokens} Club Tokens
+            <span>{`${franchise.tokens} Club Tokens`}</span>
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono-num text-slate-300">
             <Tv className="h-3.5 w-3.5 text-sky-400" />
-            Ads Today: {adsLeft}/{franchise.daily.maxAdsPerDay}
+            <span>{`Ads Today: ${adsLeft}/${franchise.daily.maxAdsPerDay}`}</span>
           </span>
         </div>
       </div>
@@ -55,7 +55,7 @@ export const StoreView: React.FC = () => {
           <div>
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-400">
               <Crown className="h-3.5 w-3.5" />
-              <span>Season {pass.seasonNumber} Battle Pass · {pass.xp} XP Earned</span>
+              <span>{`Season ${pass.seasonNumber} Battle Pass · ${pass.xp} XP Earned`}</span>
             </div>
             <h3 className="font-display text-xl font-extrabold uppercase text-white">
               President’s Road (Free + Premium Track)
@@ -74,7 +74,7 @@ export const StoreView: React.FC = () => {
           ) : (
             <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Premium Pass Active
+              <span>Premium Pass Active</span>
             </span>
           )}
         </div>
@@ -93,7 +93,7 @@ export const StoreView: React.FC = () => {
               >
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-display text-sm font-bold uppercase text-white">
-                    Tier {t.tier}
+                    {`Tier ${t.tier}`}
                   </span>
                   <span className="font-mono-num text-[10px] text-slate-400">{t.xpRequired} XP</span>
                 </div>

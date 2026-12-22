@@ -381,7 +381,7 @@ export const LeagueView: React.FC = () => {
               className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
               <Sparkles className="h-4 w-4" />
-              <span>Collect Rewards, Develop Squad & Start Season {division.season + 1}</span>
+              <span>{`Collect Rewards, Develop Squad & Start Season ${division.season + 1}`}</span>
             </button>
           </div>
         )}
@@ -401,16 +401,18 @@ export const LeagueView: React.FC = () => {
                     <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-sky-300">
                       {oppReport.userIsHome ? (
                         <>
-                          <Home className="h-3 w-3" /> Home Fixture
+                          <Home className="h-3 w-3" />
+                          <span>Home Fixture</span>
                         </>
                       ) : (
                         <>
-                          <Plane className="h-3 w-3" /> Away Fixture
+                          <Plane className="h-3 w-3" />
+                          <span>Away Fixture</span>
                         </>
                       )}
                     </span>
                     <span className="text-[11px] font-semibold text-slate-400">
-                      Round {division.currentRound} of {totalRounds} · Pre-Match Analytics
+                      {`Round ${division.currentRound} of ${totalRounds} · Pre-Match Analytics`}
                     </span>
                   </div>
                   <h3 className="mt-1 font-display text-xl font-extrabold uppercase text-white">
@@ -418,13 +420,14 @@ export const LeagueView: React.FC = () => {
                     <span className="text-slate-500">vs</span>{' '}
                     {oppReport.userIsHome ? oppReport.opponentName : franchise.club.name}
                   </h3>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    Your Squad:{' '}
-                    <strong className="font-mono-num text-sky-300">{userOvr} OVR</strong> ({userTactic.toUpperCase()}) · Rival:{' '}
-                    <strong className="font-mono-num text-amber-300">
-                      {oppReport.opponentRating} OVR
-                    </strong>{' '}
-                    ({oppReport.opponentStyleLabel} · {oppReport.opponentTactic.toUpperCase()})
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-400">
+                    <span className="text-sky-300">
+                      {`Your Squad: ${userOvr} OVR (${userTactic.toUpperCase()})`}
+                    </span>
+                    <span>·</span>
+                    <span className="text-amber-300">
+                      {`Rival: ${oppReport.opponentRating} OVR (${oppReport.opponentStyleLabel} · ${oppReport.opponentTactic.toUpperCase()})`}
+                    </span>
                   </p>
                 </div>
 
@@ -472,7 +475,7 @@ export const LeagueView: React.FC = () => {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-display text-lg font-bold uppercase text-white">
-                    {teamCount}-Club Standings
+                    {`${teamCount}-Club Standings`}
                   </h3>
                   {(() => {
                     const liveRivals = division.teams.filter((t) => !t.isUser && t.isOnlineGhost).length;
@@ -481,10 +484,11 @@ export const LeagueView: React.FC = () => {
                       <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 ring-1 ring-white/10">
                         {liveRivals > 0 ? (
                           <>
-                            <span className="text-emerald-300">{liveRivals} Live</span> · {aiRivals} AI
+                            <span className="text-emerald-300">{`${liveRivals} Live`}</span> ·{' '}
+                            <span>{`${aiRivals} AI`}</span>
                           </>
                         ) : (
-                          <span>{aiRivals} AI Rivals · Auto-fills Live Players</span>
+                          <span>{`${aiRivals} AI Rivals · Auto-fills Live Players`}</span>
                         )}
                       </span>
                     );

@@ -133,11 +133,11 @@ export const MarketView: React.FC = () => {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-slate-400">
-                        {cfg.shortName} · Age {ath.age} · POT{' '}
-                        <strong className="font-mono-num text-emerald-300">{ath.potential}</strong>{' '}
+                        <span>{`${cfg.shortName} · Age ${ath.age}`}</span> ·{' '}
+                        <strong className="font-mono-num text-emerald-300">{`POT ${ath.potential}`}</strong>{' '}
                         {ath.specialAbility && (
                           <span className="ml-1 text-amber-300">
-                            ★ {SPECIAL_ABILITY_META[ath.specialAbility].label}
+                            {`★ ${SPECIAL_ABILITY_META[ath.specialAbility].label}`}
                           </span>
                         )}
                       </p>
@@ -196,7 +196,7 @@ export const MarketView: React.FC = () => {
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
                   >
                     <Zap className="h-3.5 w-3.5" />
-                    <span>Buyout {formatCurrency(auc.buyoutPrice, true)}</span>
+                    <span>{`Buyout ${formatCurrency(auc.buyoutPrice, true)}`}</span>
                   </button>
                 </div>
               </div>
@@ -218,7 +218,7 @@ export const MarketView: React.FC = () => {
             <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border-emerald-500/40 p-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                  Active Scouting Mission · {mission.regionName}
+                  {`Active Scouting Mission · ${mission.regionName}`}
                 </p>
                 <h3 className="font-display text-xl font-bold uppercase text-white">
                   {mission.endsAt <= now

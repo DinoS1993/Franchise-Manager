@@ -135,4 +135,44 @@ describe('26-language pan-European + East Asian i18n system', () => {
     expect(translateText(EN_BUNDLE, 'Main Stadium')).toBe('Main Stadium');
     expect(translateText(fr, 'FC Nordstern')).toBe('FC Nordstern');
   });
+
+  it('translates Campus, League, PvP Arena, Tactics Board, and Audio Settings across all 25 non-English locales', async () => {
+    const coreCases = [
+      '8 lvls to Pro Multi-Sport Park',
+      'Next tier at Lv.4 (Pro Academy Residence)',
+      'Upgrade Main Building to Lv.2 · €430k (06:00)',
+      'Inside Academy — Specialized Wings',
+      'Round 2 of 22 · Pre-Match Analytics',
+      'Apply Counter (balanced)',
+      'Your Squad: 73 OVR (ATTACKING)',
+      'Rival: 61 OVR (Low Block · DEFENSIVE)',
+      'FCA Win 89%',
+      'FK Jadran use Low Block. Use patient Balanced buildup and high possession prep to unlock them.',
+      '12-Club Standings',
+      '11 AI Rivals · Auto-fills Live Players',
+      'Bronze League',
+      '50 ELO to Silver League',
+      'Paste Friend Club Code or Name...',
+      'Football Online Opponents (6)',
+      'Searches live online clubs & global rivals for Football (1 Energy).',
+      'Training Prep',
+      'Football · 4-3-3 Wing Attack',
+      'FIFA Rule: Max 5 substitutions · Subbed-off players cannot re-enter',
+      'Bench (10) — Tap starter on pitch then tap bench player to swap',
+      'Test Tactics in Free 3D Scrimmage (No Energy Cost)',
+      'Audio & Match SFX',
+      'Preview Match Sounds',
+    ];
+
+    for (const lang of SUPPORTED_LANGUAGES) {
+      if (lang.code === 'en') continue;
+      const bundle = await loadLocaleBundle(lang.code);
+      for (const phrase of coreCases) {
+        expect(
+          translateText(bundle, phrase),
+          `Untranslated "${phrase}" in ${lang.code}`
+        ).not.toBe(phrase);
+      }
+    }
+  });
 });

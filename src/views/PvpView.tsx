@@ -278,9 +278,7 @@ export const PvpView: React.FC = () => {
                   ) : (
                     <Gift className={`h-3 w-3 ${claimable ? 'text-emerald-300' : 'text-slate-500'}`} />
                   )}
-                  <span>
-                    {tier.name.split(' ')[0]} ({tier.minElo})
-                  </span>
+                  <span>{`${tier.name.split(' ')[0]} (${tier.minElo})`}</span>
                 </button>
               );
             })}
@@ -322,7 +320,7 @@ export const PvpView: React.FC = () => {
             </button>
           </form>
           <p className="text-[10px] text-slate-500">
-            Searches live online clubs &amp; global rivals for {activeConfig.shortName} (1 Energy).
+            {`Searches live online clubs & global rivals for ${activeConfig.shortName} (1 Energy).`}
           </p>
         </section>
       </div>
@@ -338,7 +336,7 @@ export const PvpView: React.FC = () => {
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              {activeConfig.shortName} Online Opponents ({opponentsForSport.length})
+              {`${activeConfig.shortName} Online Opponents (${opponentsForSport.length})`}
             </h3>
             <span className="text-[11px] text-slate-400">1 Match Energy · Live 3D Broadcast</span>
           </div>
@@ -372,7 +370,7 @@ export const PvpView: React.FC = () => {
                         {!opp.isBot ? (
                           <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
                             <UserCheck className="h-2.5 w-2.5" />
-                            Live Player
+                            <span>Live Player</span>
                           </span>
                         ) : (
                           <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-400">
@@ -381,11 +379,11 @@ export const PvpView: React.FC = () => {
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-400">
-                        {opp.city} · <strong className="font-mono-num text-amber-300">{opp.pvpElo} ELO</strong> ·{' '}
-                        <strong className="font-mono-num text-sky-300">{meta.rating} OVR</strong> ·{' '}
+                        {opp.city} · <strong className="font-mono-num text-amber-300">{`${opp.pvpElo} ELO`}</strong> ·{' '}
+                        <strong className="font-mono-num text-sky-300">{`${meta.rating} OVR`}</strong> ·{' '}
                         <span className="capitalize">{meta.tactic}</span>
                       </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">Star: {meta.starPlayer}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">{`Star: ${meta.starPlayer}`}</p>
                     </div>
                   </div>
 
