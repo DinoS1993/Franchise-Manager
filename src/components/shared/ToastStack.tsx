@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import type { ToastMessage } from '../../context/GameContext';
+import { useI18n } from '../../i18n';
 
 interface ToastStackProps {
   toasts: ToastMessage[];
@@ -8,10 +9,14 @@ interface ToastStackProps {
 }
 
 export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => {
+  const { t, tt } = useI18n();
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-16 z-50 mx-auto flex max-w-md flex-col gap-2 px-4">
+    <div
+      data-i18n-bound="true"
+      className="pointer-events-none fixed inset-x-0 top-16 z-50 mx-auto flex max-w-md flex-col gap-2 px-4"
+    >
       {toasts.map((toast) => {
         const Icon =
           toast.tone === 'success'
@@ -32,12 +37,12 @@ export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => 
             className={`pointer-events-auto flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md ${accent}`}
           >
             <Icon className="h-4 w-4 shrink-0" />
-            <span className="flex-1 leading-snug">{toast.text}</span>
+            <span className="flex-1 leading-snug">{tt(toast.text)}</span>
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
               className="rounded p-0.5 text-slate-400 hover:text-white"
-              aria-label="Dismiss notification"
+              aria-label={t('common.dismissNotification')}
             >
               <X className="h-3.5 w-3.5" />
             </button>

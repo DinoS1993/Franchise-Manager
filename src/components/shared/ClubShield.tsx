@@ -254,6 +254,7 @@ export const ClubShield: React.FC<ClubShieldProps> = ({
 
         {/* Crisp Club Monogram */}
         <text
+          data-i18n-ignore="true"
           x="50"
           y="87"
           textAnchor="middle"

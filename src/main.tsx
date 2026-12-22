@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { GameProvider } from './context/GameContext';
+import { I18nProvider } from './i18n';
 import './index.css';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -12,8 +13,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <GameProvider>
-      <App />
-    </GameProvider>
+    <I18nProvider>
+      <GameProvider>
+        <App />
+      </GameProvider>
+    </I18nProvider>
   </StrictMode>
 );

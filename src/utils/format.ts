@@ -1,3 +1,5 @@
+import { localizeRuntimeText } from '../i18n/translator';
+
 export function formatCurrency(amount: number, compact = false): string {
   const sign = amount < 0 ? '-' : '';
   const abs = Math.abs(amount);
@@ -13,7 +15,7 @@ export function formatCurrency(amount: number, compact = false): string {
 }
 
 export function formatCountdown(ms: number): string {
-  if (ms <= 0) return 'Ready';
+  if (ms <= 0) return localizeRuntimeText('Ready');
   const totalSec = Math.ceil(ms / 1000);
   const hours = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);

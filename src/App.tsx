@@ -10,6 +10,7 @@ import { OnboardingScreen } from './components/onboarding/OnboardingScreen';
 import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
 import { FACILITY_ORDER, getFacilityRemainingMs } from './engine/facilities';
+import { useI18n } from './i18n';
 import { CampusView } from './views/CampusView';
 import { DashboardView } from './views/DashboardView';
 import { LeagueView } from './views/LeagueView';
@@ -28,6 +29,7 @@ export const App: React.FC = () => {
     activeMatchSession,
     closeActiveMatch,
   } = useGame();
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
 
   const upgradingCount = useMemo(() => {
@@ -55,8 +57,11 @@ export const App: React.FC = () => {
       <div className="flex min-h-screen items-center justify-center bg-[#070B14] text-slate-300">
         <div className="text-center">
           <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
-          <p className="font-display text-lg font-bold uppercase tracking-wider text-white">
-            Entering Franchise Arena…
+          <p
+            data-i18n-bound="true"
+            className="font-display text-lg font-bold uppercase tracking-wider text-white"
+          >
+            {t('app.entering')}
           </p>
         </div>
       </div>

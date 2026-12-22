@@ -1,5 +1,6 @@
 import React from 'react';
 import { getSportConfig } from '../../data/sports';
+import { useI18n } from '../../i18n';
 import type { SportId } from '../../types/game';
 
 interface SportPillsProps {
@@ -19,11 +20,14 @@ export const SportPills: React.FC<SportPillsProps> = ({
   allSelected = false,
   onSelectAll,
 }) => {
+  const { t, tt } = useI18n();
+
   return (
     <div
       className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1"
       role="tablist"
-      aria-label="Active sport divisions"
+      aria-label={tt('Active sport divisions')}
+      data-i18n-bound="true"
     >
       {includeAllOption && onSelectAll && (
         <button
@@ -35,7 +39,7 @@ export const SportPills: React.FC<SportPillsProps> = ({
               : 'bg-slate-800/75 text-slate-300 hover:bg-slate-800'
           }`}
         >
-          All Sports
+          {tt('All Sports')}
         </button>
       )}
       {unlockedSports.map((sportId) => {
@@ -58,7 +62,7 @@ export const SportPills: React.FC<SportPillsProps> = ({
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: config.accentColor }}
             />
-            <span>{config.shortName}</span>
+            <span>{t(`sports.${sportId}.short`)}</span>
           </button>
         );
       })}

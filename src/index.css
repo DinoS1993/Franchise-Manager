@@ -15,13 +15,13 @@
   body {
     background-color: var(--bg-canvas);
     color: #f1f5f9;
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
   }
 }
 
 .font-display {
-  font-family: 'Barlow Condensed', system-ui, sans-serif;
+  font-family: 'Barlow Condensed', 'PingFang SC', 'Microsoft YaHei', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans', system-ui, sans-serif;
   letter-spacing: 0.02em;
 }
 
