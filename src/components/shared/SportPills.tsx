@@ -32,6 +32,7 @@ export const SportPills: React.FC<SportPillsProps> = ({
       {includeAllOption && onSelectAll && (
         <button
           type="button"
+          data-sfx="tab"
           onClick={onSelectAll}
           className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
             allSelected
@@ -50,6 +51,7 @@ export const SportPills: React.FC<SportPillsProps> = ({
             key={sportId}
             type="button"
             role="tab"
+            data-sfx="tab"
             aria-selected={isActive}
             onClick={() => onSelect(sportId)}
             className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${

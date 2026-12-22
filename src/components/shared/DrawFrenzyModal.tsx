@@ -19,6 +19,7 @@ import {
   type DrawFrenzyReward,
   type DrawFrenzyStash,
 } from '../../engine/miniEvent';
+import { soundEngine } from '../../services/soundEngine';
 import type { FranchiseState } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 
@@ -83,8 +84,10 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
     setPickedIdx(idx);
     const chosen = cards[idx];
     if (chosen.kind === 'bust') {
+      soundEngine.play('red_card');
       setBusted(true);
     } else {
+      soundEngine.play('ui_reward');
       setStash((prev) => addRewardToStash(prev, chosen));
     }
   };
@@ -98,6 +101,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
 
   const handleRescue = () => {
     if (rescuedOnce || availableTokens < DRAW_FRENZY_RESCUE_TOKENS) return;
+    soundEngine.play('ui_confirm');
     setSpentRescueTokens((t) => t + DRAW_FRENZY_RESCUE_TOKENS);
     setRescuedOnce(true);
     setBusted(false);
@@ -113,6 +117,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
   };
 
   const handleCashOut = () => {
+    soundEngine.play('ui_reward');
     onCollect(stash, {
       spentExtraTicketTokens: spentTicketTokens,
       spentRescueTokens: spentRescueTokens,
@@ -121,6 +126,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
   };
 
   const handleAcceptBust = () => {
+    soundEngine.play('ui_cancel');
     onCollect(EMPTY_STASH, {
       spentExtraTicketTokens: spentTicketTokens,
       spentRescueTokens: spentRescueTokens,
@@ -240,6 +246,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
                     <button
                       key={`${round}-${idx}`}
                       type="button"
+                      data-sfx="none"
                       disabled={revealed}
                       onClick={() => handlePickCard(idx)}
                       className={`flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition ${
@@ -290,6 +297,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
                     {!rescuedOnce && (
                       <button
                         type="button"
+                        data-sfx="none"
                         disabled={availableTokens < DRAW_FRENZY_RESCUE_TOKENS}
                         onClick={handleRescue}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
@@ -300,6 +308,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
                     )}
                     <button
                       type="button"
+                      data-sfx="none"
                       onClick={handleAcceptBust}
                       className="rounded-xl border border-rose-500/40 bg-slate-950 px-4 py-2 text-xs font-bold text-rose-200 hover:bg-rose-950/50"
                     >
@@ -311,6 +320,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
+                    data-sfx="none"
                     disabled={!hasLoot}
                     onClick={handleCashOut}
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500"

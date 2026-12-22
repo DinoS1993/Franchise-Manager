@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import type { ToastMessage } from '../../context/GameContext';
 import { useI18n } from '../../i18n';
+import { soundEngine } from '../../services/soundEngine';
 
 interface ToastStackProps {
   toasts: ToastMessage[];
@@ -10,6 +11,20 @@ interface ToastStackProps {
 
 export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => {
   const { t, tt } = useI18n();
+  const playedToastIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    for (const toast of toasts) {
+      if (playedToastIdsRef.current.has(toast.id)) continue;
+      playedToastIdsRef.current.add(toast.id);
+      if (toast.tone === 'success') {
+        soundEngine.play('ui_reward');
+      } else if (toast.tone === 'error') {
+        soundEngine.play('ui_error');
+      }
+    }
+  }, [toasts]);
+
   if (toasts.length === 0) return null;
 
   return (

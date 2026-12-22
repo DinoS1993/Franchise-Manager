@@ -385,7 +385,7 @@ export interface MatchEvent {
     | 'drama'
     | 'period_end'
     | 'full_time';
-  dramaKind?: 'card' | 'knock' | 'derby';
+  dramaKind?: 'card' | 'red_card' | 'knock' | 'derby';
   injuredAthleteId?: string;
   actorName?: string;
   points?: number;

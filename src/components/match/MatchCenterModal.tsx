@@ -20,6 +20,8 @@ import {
   Trophy,
   Tv,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { getSportConfig } from '../../data/sports';
@@ -28,6 +30,11 @@ import { getResolvedClubKits } from '../../engine/kitDesigner';
 import { computeLiveWinProbability, predictMatchProbability } from '../../engine/matchSimulator';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
 import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
+import {
+  resolveMatchEventSound,
+  soundEngine,
+  type SoundEffectId,
+} from '../../services/soundEngine';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 import { Match3DScene, type CameraMode } from './Match3DScene';
@@ -87,10 +94,24 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [bannerAlert, setBannerAlert] = useState<string | null>(null);
   const [knockedStarterId, setKnockedStarterId] = useState<string | null>(null);
   const [rightPaneTab, setRightPaneTab] = useState<'commentary' | 'stats'>('commentary');
+  const [audioMuted, setAudioMuted] = useState<boolean>(() => soundEngine.getSettings().muted);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const finalizedRef = useRef(session.committed);
   const wasPlayingBeforeSubsRef = useRef(false);
   const handledPeriodBreakIdRef = useRef<string>('');
+  const lastPlayedEventIdRef = useRef<string>('');
+  const playedVictoryRef = useRef<boolean>(false);
+  const speedRef = useRef<Speed>(speed);
+
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
+
+  useEffect(() => {
+    return soundEngine.subscribe((settings) => {
+      setAudioMuted(settings.muted);
+    });
+  }, []);
 
   const isFinished = visibleCount >= match.events.length;
   const visibleEvents = useMemo(
@@ -123,8 +144,60 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     setPeriodBreakPrompt(null);
     setKnockedStarterId(null);
     handledPeriodBreakIdRef.current = '';
+    lastPlayedEventIdRef.current = '';
+    playedVictoryRef.current = false;
     finalizedRef.current = session.committed;
   }, [session.match, session.mode, session.committed]);
+
+  // Manage live ambient stadium crowd bed during active match playback
+  useEffect(() => {
+    if (playing && !isFinished) {
+      soundEngine.startMatchAmbience(Boolean(match.isDerby));
+    } else {
+      soundEngine.stopMatchAmbience();
+    }
+    return () => {
+      soundEngine.stopMatchAmbience();
+    };
+  }, [playing, isFinished, match.isDerby]);
+
+  // Play sport-specific match SFX synced to each live event (goals, baskets, cards, injuries, whistles, saves)
+  useEffect(() => {
+    if (!latestEvent) return;
+    // Wait for manager to kick off before firing the opening kickoff whistle
+    if (!playing && !isReplay && visibleCount === 1 && latestEvent.type === 'kickoff') {
+      return;
+    }
+    if (lastPlayedEventIdRef.current === latestEvent.id) return;
+    lastPlayedEventIdRef.current = latestEvent.id;
+
+    const soundId = resolveMatchEventSound(latestEvent, config.id, match.userIsHome);
+    if (!soundId) return;
+
+    if (latestEvent.type === 'score' || latestEvent.type === 'defense') {
+      const impactDelayMs = speedRef.current <= 1 ? 1550 : 200;
+      const timer = window.setTimeout(() => {
+        soundEngine.play(soundId);
+      }, impactDelayMs);
+      return () => window.clearTimeout(timer);
+    }
+
+    soundEngine.play(soundId);
+  }, [latestEvent, playing, isReplay, visibleCount, config.id, match.userIsHome]);
+
+  // Full-time victory fanfare right after the final whistle/buzzer
+  useEffect(() => {
+    if (!isFinished || playedVictoryRef.current) return;
+    playedVictoryRef.current = true;
+    const finalUser = match.userIsHome ? match.homeScore : match.awayScore;
+    const finalOpp = match.userIsHome ? match.awayScore : match.homeScore;
+    if (finalUser > finalOpp) {
+      const timer = window.setTimeout(() => {
+        soundEngine.play('victory_fanfare');
+      }, 550);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isFinished, match.userIsHome, match.homeScore, match.awayScore]);
 
   useEffect(() => {
     if (!playing || isFinished) return;
@@ -180,9 +253,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       const alertText =
         latestEvent.dramaKind === 'knock'
           ? `MEDICAL KNOCK · ${latestEvent.actorName ?? 'Starter'} — Sub Recommended!`
-          : latestEvent.dramaKind === 'derby'
-            ? 'HEATED DERBY · +18% GATE RECEIPTS'
-            : `MATCH DRAMA · ${latestEvent.actorName ?? 'Foul / Booking'}`;
+          : latestEvent.dramaKind === 'red_card'
+            ? `RED CARD! ${latestEvent.actorName ?? 'Player'} — Sent Off!`
+            : latestEvent.dramaKind === 'card'
+              ? `YELLOW CARD · ${latestEvent.actorName ?? 'Booking'}`
+              : latestEvent.dramaKind === 'derby'
+                ? 'HEATED DERBY · +18% GATE RECEIPTS'
+                : `MATCH DRAMA · ${latestEvent.actorName ?? 'Foul / Booking'}`;
       setBannerAlert(alertText);
       const clearTimer = window.setTimeout(() => setBannerAlert(null), 2800);
       return () => window.clearTimeout(clearTimer);
@@ -227,7 +304,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     nextAtt: number,
     nextDef: number,
     calloutText: string,
-    nextFormation: string = liveFormation
+    nextFormation: string = liveFormation,
+    overrideSound?: SoundEffectId
   ) => {
     if (isFinished || isReplay) return;
     const playedSoFar = match.events.slice(0, visibleCount);
@@ -274,6 +352,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             : ev.text,
       };
     });
+
+    if (overrideSound) {
+      lastPlayedEventIdRef.current = tacticEvent.id;
+      soundEngine.play(overrideSound);
+    }
 
     setMatch({
       ...recalc,
@@ -342,12 +425,18 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     const nextDef = defenseDelta + 3;
     setAttackDelta(nextAtt);
     setDefenseDelta(nextDef);
+    const timeoutSound: SoundEffectId =
+      config.id === 'basketball' || config.id === 'ice_hockey' || config.id === 'handball'
+        ? 'arena_buzzer'
+        : 'referee_whistle';
     applyLiveCoachingImpact(
       liveTactic,
       liveStarterIds,
       nextAtt,
       nextDef,
-      `COACHING TIMEOUT (${timeoutsUsed + 1}/${subRules.timeoutsPerMatch}): Coach draws up a set play & restores squad composure (+3 ATT / +3 DEF)!`
+      `COACHING TIMEOUT (${timeoutsUsed + 1}/${subRules.timeoutsPerMatch}): Coach draws up a set play & restores squad composure (+3 ATT / +3 DEF)!`,
+      liveFormation,
+      timeoutSound
     );
   };
 
@@ -404,7 +493,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       nextStarters,
       nextAtt,
       nextDef,
-      `${isSuperSub ? 'SUPER-SUB IMPACT' : 'SUBSTITUTION'} (${subRules.allowReEntry ? 'Rolling Rotation' : `Sub ${subsUsed + 1}/${subRules.maxSubs}`}): ${inP.name} (${inP.overall} OVR) replaces ${outP.name}!`
+      `${isSuperSub ? 'SUPER-SUB IMPACT' : 'SUBSTITUTION'} (${subRules.allowReEntry ? 'Rolling Rotation' : `Sub ${subsUsed + 1}/${subRules.maxSubs}`}): ${inP.name} (${inP.overall} OVR) replaces ${outP.name}!`,
+      liveFormation,
+      isSuperSub ? 'crowd_cheer' : 'ui_confirm'
     );
   };
 
@@ -581,6 +672,23 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 </button>
               ))}
             <button
+              type="button"
+              data-sfx="none"
+              onClick={() => {
+                const next = soundEngine.toggleMute();
+                if (!next.muted) soundEngine.play('ui_click');
+              }}
+              className={`rounded-lg border p-1.5 transition ${
+                audioMuted
+                  ? 'border-rose-500/40 bg-rose-950/40 text-rose-300 hover:text-white'
+                  : 'border-slate-700 bg-slate-900 text-emerald-300 hover:border-emerald-400/60 hover:text-white'
+              }`}
+              title={audioMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
+              aria-label={audioMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
+            >
+              {audioMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            </button>
+            <button
               id="close-match-modal-btn"
               type="button"
               onClick={onClose}
@@ -700,7 +808,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   </div>
                   <button
                     type="button"
+                    data-sfx="none"
                     onClick={() => {
+                      soundEngine.play(
+                        config.id === 'basketball' || config.id === 'ice_hockey'
+                          ? 'arena_buzzer'
+                          : 'referee_whistle'
+                      );
                       setPeriodBreakPrompt(null);
                       setPlaying(true);
                     }}
@@ -1077,9 +1191,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       ev.type === 'score'
                         ? 'border-sky-500/40 bg-sky-950/35 text-white'
                         : ev.type === 'drama'
-                          ? ev.dramaKind === 'card'
-                            ? 'border-yellow-400/50 bg-yellow-950/30 text-yellow-200'
-                            : 'border-rose-500/50 bg-rose-950/35 text-rose-200'
+                          ? ev.dramaKind === 'red_card'
+                            ? 'border-rose-500/80 bg-rose-950/60 font-semibold text-rose-100'
+                            : ev.dramaKind === 'card'
+                              ? 'border-yellow-400/50 bg-yellow-950/30 text-yellow-200'
+                              : 'border-rose-500/50 bg-rose-950/35 text-rose-200'
                           : ev.type === 'tactic'
                             ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
                             : 'border-slate-800/80 bg-slate-900/60 text-slate-300'

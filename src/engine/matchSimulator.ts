@@ -871,14 +871,21 @@ function simulateTimedPeriodsMatch(
       const clock =
         config.periodLabel === 'Half' ? `${absMin}'` : `${config.periodLabel}${p} ${minute}'`;
 
-      // Mid-match Live Drama: rare yellow card / foul trouble or minor knock alert prompting a live sub
+      // Mid-match Live Drama: yellow card, rare straight red card, or minor knock alert prompting a live sub
       if (!cardDramaEmitted && e === Math.floor(count / 2) && rng.chance(isDerby ? 0.55 : 0.3)) {
         cardDramaEmitted = true;
         const cardSide: 'home' | 'away' = rng.chance(0.5) ? 'home' : 'away';
         const isUserSide = (cardSide === 'home' && userIsHome) || (cardSide === 'away' && !userIsHome);
         const offender = pickActorName(isUserSide, starters, 'defense', rng);
-        const infractionLabel =
-          config.id === 'basketball'
+        const supportsRedCard =
+          config.id === 'football' ||
+          config.id === 'womens_football' ||
+          config.id === 'handball' ||
+          config.id === 'water_polo';
+        const isRedCard = supportsRedCard && rng.chance(isDerby ? 0.24 : 0.16);
+        const infractionLabel = isRedCard
+          ? `RED CARD! ${offender} is sent off for a reckless last-ditch tackle!`
+          : config.id === 'basketball'
             ? `FOUL TROUBLE! ${offender} picks up a heavy personal foul — coach must manage minutes.`
             : config.id === 'ice_hockey'
               ? `PENALTY BOX! ${offender} called for a roughing minor in a fiery exchange!`
@@ -891,7 +898,7 @@ function simulateTimedPeriodsMatch(
           period: p,
           team: cardSide,
           type: 'drama',
-          dramaKind: 'card',
+          dramaKind: isRedCard ? 'red_card' : 'card',
           actorName: offender,
           homeScore,
           awayScore,

@@ -64,6 +64,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               key={item.id}
               id={`nav-tab-${item.id}`}
               type="button"
+              data-sfx="tab"
               onClick={() => onChange(item.id)}
               className={`group relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider transition-all sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 sm:text-[11px] ${
                 isActive

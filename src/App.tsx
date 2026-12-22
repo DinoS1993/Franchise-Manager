@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BottomNav, type NavTab } from './components/layout/BottomNav';
 import { TopHeader } from './components/layout/TopHeader';
 import { MatchCenterModal } from './components/match/MatchCenterModal';
@@ -11,6 +11,7 @@ import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
 import { FACILITY_ORDER, getFacilityRemainingMs } from './engine/facilities';
 import { useI18n } from './i18n';
+import { soundEngine, type SoundEffectId } from './services/soundEngine';
 import { CampusView } from './views/CampusView';
 import { DashboardView } from './views/DashboardView';
 import { LeagueView } from './views/LeagueView';
@@ -18,6 +19,14 @@ import { MarketView } from './views/MarketView';
 import { PvpView } from './views/PvpView';
 import { RosterView } from './views/RosterView';
 import { StoreView } from './views/StoreView';
+
+const DATA_SFX_MAP: Record<string, SoundEffectId> = {
+  click: 'ui_click',
+  tab: 'ui_tab',
+  confirm: 'ui_confirm',
+  cancel: 'ui_cancel',
+  reward: 'ui_reward',
+};
 
 export const App: React.FC = () => {
   const {
@@ -31,6 +40,34 @@ export const App: React.FC = () => {
   } = useGame();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
+
+  // Global tactile menu click & tab switch SFX (unlocks Web Audio on first user gesture)
+  useEffect(() => {
+    const handleGlobalClick = (event: MouseEvent) => {
+      soundEngine.unlock();
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      const interactive = target.closest(
+        'button, [role="tab"], [role="button"], a[href], select'
+      );
+      if (!interactive) return;
+      if (interactive instanceof HTMLButtonElement && interactive.disabled) return;
+      if (interactive.getAttribute('aria-disabled') === 'true') return;
+
+      const sfxAttr =
+        interactive.getAttribute('data-sfx') ??
+        target.closest('[data-sfx]')?.getAttribute('data-sfx');
+      if (sfxAttr === 'none') return;
+
+      const soundId = (sfxAttr && DATA_SFX_MAP[sfxAttr]) || 'ui_click';
+      soundEngine.play(soundId);
+    };
+
+    document.addEventListener('click', handleGlobalClick);
+    return () => {
+      document.removeEventListener('click', handleGlobalClick);
+    };
+  }, []);
 
   const upgradingCount = useMemo(() => {
     if (!franchise) return 0;

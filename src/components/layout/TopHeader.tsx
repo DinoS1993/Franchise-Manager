@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   BatteryCharging,
@@ -10,6 +10,8 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
@@ -17,9 +19,24 @@ import { useGame } from '../../context/GameContext';
 import { getDynastyRank } from '../../engine/clubOps';
 import { getNextEnergyMs } from '../../engine/retention';
 import { useI18n } from '../../i18n';
+import {
+  soundEngine,
+  type AudioSettings,
+  type SoundEffectId,
+} from '../../services/soundEngine';
 import { formatCountdown, formatCurrency } from '../../utils/format';
 import { ClubShield } from '../shared/ClubShield';
 import { LanguageSwitcher } from '../shared/LanguageSwitcher';
+
+const AUDIO_PREVIEW_CUES: { id: SoundEffectId; label: string }[] = [
+  { id: 'referee_whistle', label: 'Referee' },
+  { id: 'goal_celebration', label: 'Goal' },
+  { id: 'basket_celebration', label: 'Basket' },
+  { id: 'yellow_card', label: 'Yellow Card' },
+  { id: 'red_card', label: 'Red Card' },
+  { id: 'injury', label: 'Injury' },
+  { id: 'crowd_cheer', label: 'Crowd' },
+];
 
 interface TopHeaderProps {
   onOpenStore?: () => void;
@@ -39,6 +56,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   } = useGame();
   const { t, tt } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
+    soundEngine.getSettings()
+  );
+
+  useEffect(() => {
+    return soundEngine.subscribe(setAudioSettings);
+  }, []);
 
   if (!franchise) return null;
 
@@ -206,6 +230,30 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
             {/* Instant 26-Language Switcher */}
             <LanguageSwitcher variant="header" />
 
+            {/* Quick Sound Mute / Unmute */}
+            <button
+              id="quick-mute-btn"
+              type="button"
+              data-sfx="none"
+              onClick={() => {
+                const next = soundEngine.toggleMute();
+                if (!next.muted) soundEngine.play('ui_click');
+              }}
+              className={`rounded-lg border p-1.5 transition ${
+                audioSettings.muted
+                  ? 'border-rose-500/40 bg-rose-950/50 text-rose-300 hover:text-white'
+                  : 'border-slate-700/80 bg-slate-950/85 text-emerald-300 hover:border-emerald-400/60 hover:text-white'
+              }`}
+              title={audioSettings.muted ? tt('Unmute Sound') : tt('Mute Sound')}
+              aria-label={audioSettings.muted ? tt('Unmute Sound') : tt('Mute Sound')}
+            >
+              {audioSettings.muted ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+
             <button
               id="club-settings-btn"
               type="button"
@@ -225,7 +273,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
           data-i18n-bound="true"
         >
-          <div className="surface-card w-full max-w-md rounded-2xl p-5 shadow-2xl">
+          <div className="surface-card max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold uppercase text-white">
                 {t('header.settingsTitle')}
@@ -243,6 +291,123 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
             <div className="space-y-3 text-xs">
               {/* Language Selector Row */}
               <LanguageSwitcher variant="settings-row" />
+
+              {/* Audio & Match SFX Controls + Soundboard Preview */}
+              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                    {audioSettings.muted ? (
+                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                    <span>{tt('Audio & Match SFX')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      const next = soundEngine.toggleMute();
+                      if (!next.muted) soundEngine.play('ui_click');
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      audioSettings.muted
+                        ? 'border border-rose-500/40 bg-rose-950/40 text-rose-200'
+                        : 'bg-emerald-400 text-slate-950'
+                    }`}
+                  >
+                    {audioSettings.muted ? t('header.off') : t('header.on')}
+                  </button>
+                </div>
+
+                {/* Master Volume Slider */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>{tt('Master Volume')}</span>
+                    <span className="font-mono-num font-bold text-slate-200">
+                      {Math.round(audioSettings.masterVolume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(audioSettings.masterVolume * 100)}
+                    onChange={(e) => {
+                      const pct = Number(e.target.value);
+                      soundEngine.updateSettings({
+                        masterVolume: pct / 100,
+                        muted: pct === 0 ? true : false,
+                      });
+                    }}
+                    className="h-1.5 w-full cursor-pointer accent-emerald-400"
+                    aria-label={tt('Master Volume')}
+                  />
+                </div>
+
+                {/* SFX & Stadium Crowd Toggles */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      const next = soundEngine.updateSettings({
+                        sfxEnabled: !audioSettings.sfxEnabled,
+                      });
+                      if (next.sfxEnabled && !next.muted) soundEngine.play('ui_click');
+                    }}
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                      audioSettings.sfxEnabled
+                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    {tt('Sound Effects')}: {audioSettings.sfxEnabled ? t('header.on') : t('header.off')}
+                  </button>
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      const next = soundEngine.updateSettings({
+                        crowdEnabled: !audioSettings.crowdEnabled,
+                      });
+                      if (next.crowdEnabled && !next.muted) soundEngine.play('crowd_cheer');
+                    }}
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                      audioSettings.crowdEnabled
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    {tt('Stadium Crowd')}: {audioSettings.crowdEnabled ? t('header.on') : t('header.off')}
+                  </button>
+                </div>
+
+                {/* Soundboard Test Preview */}
+                <div className="space-y-1.5 border-t border-slate-800/80 pt-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {tt('Preview Match Sounds')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {AUDIO_PREVIEW_CUES.map((cue) => (
+                      <button
+                        key={cue.id}
+                        type="button"
+                        data-sfx="none"
+                        onClick={() => {
+                          if (audioSettings.muted) {
+                            soundEngine.updateSettings({ muted: false });
+                          }
+                          soundEngine.play(cue.id);
+                        }}
+                        className="rounded-md border border-slate-700/80 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-200 transition hover:border-sky-400/60 hover:bg-slate-800 hover:text-white"
+                      >
+                        {tt(cue.label)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
               <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
                 <div>
