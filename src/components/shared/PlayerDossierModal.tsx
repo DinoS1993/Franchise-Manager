@@ -8,6 +8,7 @@ import {
   FileSignature,
   HeartPulse,
   MessageSquareHeart,
+  Play,
   Sparkles,
   Trash2,
   X,
@@ -43,6 +44,7 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
     setAthleteFmSettings,
     sellOrRelease,
     inductHallOfFame,
+    triggerCinematic,
   } = useGame();
 
   if (!franchise) return null;
@@ -108,13 +110,32 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                triggerCinematic({
+                  kind: 'signing',
+                  athlete,
+                  sourceLabel: 'OFFICIAL CLUB UNVEILING',
+                  feeLabel: `Club Value: ${formatCurrency(athlete.value, true)}`,
+                });
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 transition hover:bg-amber-400/25 hover:text-white"
+              title="Play Star Signing Unveiling Video"
+            >
+              <Play className="h-3 w-3 fill-current" />
+              <span>Unveil Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}

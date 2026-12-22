@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BottomNav, type NavTab } from './components/layout/BottomNav';
 import { TopHeader } from './components/layout/TopHeader';
 import { MatchCenterModal } from './components/match/MatchCenterModal';
+import { StarSigningCinematic } from './components/cinematics/StarSigningCinematic';
+import { TrophyCelebrationCinematic } from './components/cinematics/TrophyCelebrationCinematic';
 import {
   NonIntrusiveBannerSlot,
   RewardedAdModal,
@@ -37,6 +39,8 @@ export const App: React.FC = () => {
     dismissToast,
     activeMatchSession,
     closeActiveMatch,
+    activeCinematic,
+    dismissCinematic,
   } = useGame();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
@@ -154,6 +158,20 @@ export const App: React.FC = () => {
 
       {activeMatchSession && (
         <MatchCenterModal session={activeMatchSession} onClose={closeActiveMatch} />
+      )}
+      {activeCinematic?.kind === 'trophy' && (
+        <TrophyCelebrationCinematic
+          payload={activeCinematic}
+          club={franchise.club}
+          onClose={dismissCinematic}
+        />
+      )}
+      {activeCinematic?.kind === 'signing' && (
+        <StarSigningCinematic
+          payload={activeCinematic}
+          club={franchise.club}
+          onClose={dismissCinematic}
+        />
       )}
       <RewardedAdModal />
     </div>

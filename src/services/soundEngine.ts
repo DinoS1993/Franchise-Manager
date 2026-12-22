@@ -25,7 +25,8 @@ export type SoundEffectId =
   | 'derby_hype'
   | 'defense_save'
   | 'coach_shout'
-  | 'victory_fanfare';
+  | 'victory_fanfare'
+  | 'walkout_reveal';
 
 export interface AudioSettings {
   muted: boolean;
@@ -954,6 +955,32 @@ class SportsSoundEngine {
           volume: vol * 0.36,
           startFreq: 380,
           peakFreq: 1600,
+          endFreq: 680,
+        });
+        break;
+      }
+
+      case 'walkout_reveal': {
+        // Dramatic cinema sub-bass boom
+        this.playTone(ctx, {
+          freq: 110,
+          endFreq: 38,
+          type: 'sine',
+          startTime: t,
+          duration: 0.55,
+          gain: vol * 0.36,
+          attack: 0.006,
+        });
+        // Shimmering stadium reveal brass chord
+        this.playBrassChord(ctx, [220.0, 277.18, 329.63, 440.0], t + 0.06, 0.52, vol * 0.16, 2200);
+        this.playBrassChord(ctx, [293.66, 369.99, 440.0, 587.33], t + 0.45, 0.92, vol * 0.19, 2800);
+        // Crowd gasp + press-room applause swell
+        this.playCrowdBurst(ctx, {
+          startTime: t + 0.1,
+          duration: 2.1,
+          volume: vol * 0.32,
+          startFreq: 420,
+          peakFreq: 1750,
           endFreq: 680,
         });
         break;

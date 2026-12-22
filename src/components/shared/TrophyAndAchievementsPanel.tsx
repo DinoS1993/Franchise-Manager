@@ -7,19 +7,23 @@ import {
   Flame,
   Globe2,
   Lock,
+  Play,
   Scale,
   Sparkles,
   Trophy,
   Users,
 } from 'lucide-react';
+import { useGame } from '../../context/GameContext';
 import {
   computeAchievementsWithRarity,
   type AchievementCategory,
 } from '../../engine/achievements';
+import { resolveDivisionLeadership } from '../../engine/league';
 import {
   buildTrophyCabinetSlots,
   type TrophyCategory,
 } from '../../engine/trophies';
+import { buildTrophyCeremonyPayload } from '../cinematics/cinematicTypes';
 import type { FranchiseState, PublicClubSnapshot } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 
@@ -52,6 +56,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
   currentUid,
   onClaimAchievement,
 }) => {
+  const { triggerCinematic } = useGame();
   const [trophyFilter, setTrophyFilter] = useState<'all' | TrophyCategory>('all');
   const [wonOnly, setWonOnly] = useState(false);
   const [selectedTrophyId, setSelectedTrophyId] = useState<string>('league_football');
@@ -210,9 +215,36 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                       {selectedSlot.spec.officialName}
                     </h4>
                   </div>
-                  <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-200">
-                    {selectedSlot.spec.dynastyPointsLabel}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const div =
+                          selectedSlot.spec.sportId !== 'pvp'
+                            ? franchise.sports[selectedSlot.spec.sportId]
+                            : undefined;
+                        const captainName = div
+                          ? resolveDivisionLeadership(div).captain?.name
+                          : undefined;
+                        triggerCinematic(
+                          buildTrophyCeremonyPayload({
+                            category: selectedSlot.spec.category,
+                            sportId: selectedSlot.spec.sportId,
+                            season: selectedSlot.latestSeason ?? div?.season ?? 1,
+                            tier: selectedSlot.highestTier ?? div?.divisionTier ?? 1,
+                            captainName,
+                          })
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-400/20 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-400/30 hover:text-white"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      <span>{selectedSlot.unlocked ? 'Play Ceremony' : 'Preview Ceremony'}</span>
+                    </button>
+                    <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono-num text-xs font-bold text-amber-200">
+                      {selectedSlot.spec.dynastyPointsLabel}
+                    </span>
+                  </div>
                 </div>
 
                 <p className="text-xs leading-relaxed text-slate-300">

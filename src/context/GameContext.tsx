@@ -54,7 +54,16 @@ import {
 } from '../engine/franchise';
 import { commitCupMatchResult, prepareCupMatch } from '../engine/cup';
 import { resolveManagerDilemma } from '../engine/dilemmas';
-import { setDivisionLeadership, startNextSeason } from '../engine/league';
+import {
+  resolveDivisionLeadership,
+  setDivisionLeadership,
+  startNextSeason,
+} from '../engine/league';
+import {
+  buildTrophyCeremonyPayload,
+  shouldTriggerStarSigningCinematic,
+  type ActiveCinematic,
+} from '../components/cinematics/cinematicTypes';
 import { simulateMatch } from '../engine/matchSimulator';
 import { claimAchievementReward } from '../engine/achievements';
 import {
@@ -168,6 +177,9 @@ export interface GameContextValue {
   onlineClubs: PublicClubSnapshot[];
   loadingOnlineClubs: boolean;
   pendingAd: PendingRewardedAd | null;
+  activeCinematic: ActiveCinematic | null;
+  triggerCinematic: (payload: ActiveCinematic) => void;
+  dismissCinematic: () => void;
   dismissToast: (id: string) => void;
   openMatchReplay: (match: MatchResult) => void;
   closeActiveMatch: () => void;
@@ -288,6 +300,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [association, setAssociation] = useState<ClubAssociation | null>(null);
   const [loadingAssociation, setLoadingAssociation] = useState(false);
   const [pendingAd, setPendingAd] = useState<PendingRewardedAd | null>(null);
+  const [activeCinematic, setActiveCinematic] = useState<ActiveCinematic | null>(null);
+  const pendingPostMatchCinematicRef = useRef<ActiveCinematic | null>(null);
+
+  const triggerCinematic = useCallback((payload: ActiveCinematic) => {
+    setActiveCinematic(payload);
+  }, []);
+
+  const dismissCinematic = useCallback(() => {
+    setActiveCinematic(null);
+  }, []);
 
   const saveTimerRef = useRef<number | null>(null);
   const franchiseRef = useRef<FranchiseState | null>(null);
@@ -624,10 +646,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (prospectId: string) => {
       const current = franchiseRef.current;
       if (!current) return;
+      const prospect = current.academy.prospects.find((p) => p.id === prospectId);
       const res = promoteYouthProspect(current, prospectId, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Cannot sign prospect.', 'error');
       commitFranchise(res.state);
       pushToast('Youth prospect promoted to the senior squad!', 'success');
+      if (prospect && shouldTriggerStarSigningCinematic(prospect.athlete)) {
+        setActiveCinematic({
+          kind: 'signing',
+          athlete: prospect.athlete,
+          sourceLabel: 'ACADEMY WONDERKID PROMOTED',
+          feeLabel: `Academy Graduate · Signing Fee ${formatCurrency(prospect.signingFee, true)}`,
+        });
+      }
     },
     [commitFranchise, pushToast]
   );
@@ -636,10 +667,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (targetId: string) => {
       const current = franchiseRef.current;
       if (!current) return;
+      const target = current.transferMarket.targets.find((t) => t.id === targetId);
       const res = buyTransferTarget(current, targetId, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Transfer failed.', 'error');
       commitFranchise(res.state);
       pushToast('Transfer completed! New signing joined the roster.', 'success');
+      if (target && shouldTriggerStarSigningCinematic(target.athlete)) {
+        setActiveCinematic({
+          kind: 'signing',
+          athlete: target.athlete,
+          sourceLabel: 'BLOCKBUSTER TRANSFER SIGNING',
+          feeLabel: `Transfer Fee: ${formatCurrency(target.price, true)}`,
+        });
+      }
     },
     [commitFranchise, pushToast]
   );
@@ -805,10 +845,26 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (auctionId: string, buyout = false) => {
       const current = franchiseRef.current;
       if (!current) return;
+      const auction = (current.transferMarket.auctions ?? []).find((a) => a.id === auctionId);
       const res = placeAuctionBid(current, auctionId, buyout, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Bid rejected.', 'error');
       commitFranchise(res.state);
       pushToast(res.summary ?? 'Bid placed!', 'success');
+      if (auction) {
+        const joinedRoster = res.state.sports[auction.athlete.sportId]?.roster.some(
+          (a) => a.id === auction.athlete.id
+        );
+        if (joinedRoster && shouldTriggerStarSigningCinematic(auction.athlete)) {
+          setActiveCinematic({
+            kind: 'signing',
+            athlete: auction.athlete,
+            sourceLabel: 'AUCTION MARQUEE SIGNING',
+            feeLabel: buyout
+              ? `Buyout Clause: ${formatCurrency(auction.buyoutPrice, true)}`
+              : `Winning Bid: ${formatCurrency(auction.currentBid, true)}`,
+          });
+        }
+      }
     },
     [commitFranchise, pushToast]
   );
@@ -828,10 +884,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const claimScoutReport = useCallback(() => {
     const current = franchiseRef.current;
     if (!current) return;
+    const foundAthlete = current.transferMarket.scoutMission?.foundAthlete;
+    const regionName = current.transferMarket.scoutMission?.regionName;
     const res = claimScoutMissionAthlete(current, Date.now());
     if (!res.ok) return pushToast(res.reason ?? 'Report not ready.', 'error');
     commitFranchise(res.state);
     pushToast(res.summary ?? 'Scouted player signed!', 'success');
+    if (foundAthlete && shouldTriggerStarSigningCinematic(foundAthlete)) {
+      setActiveCinematic({
+        kind: 'signing',
+        athlete: foundAthlete,
+        sourceLabel: 'GLOBAL SCOUT DISCOVERY',
+        feeLabel: regionName ? `Discovered in ${regionName} · Free Signing` : 'Regional Scout Discovery',
+      });
+    }
   }, [commitFranchise, pushToast]);
 
   const claimPassTier = useCallback(
@@ -1059,6 +1125,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         commitFranchise(commitLeagueMatchResult(current, sess.sportId, sess.fixtureId, finalMatch, ts));
       } else if (sess.mode === 'cup' && sess.cupMatchId) {
         commitFranchise(commitCupMatchResult(current, sess.sportId, sess.cupMatchId, finalMatch, ts));
+        const userScore = finalMatch.userIsHome ? finalMatch.homeScore : finalMatch.awayScore;
+        const oppScore = finalMatch.userIsHome ? finalMatch.awayScore : finalMatch.homeScore;
+        if (sess.cupStage === 'final' && userScore > oppScore) {
+          const div = current.sports[sess.sportId];
+          const captainName = div ? resolveDivisionLeadership(div).captain?.name : undefined;
+          pendingPostMatchCinematicRef.current = buildTrophyCeremonyPayload({
+            category: 'cup',
+            sportId: sess.sportId,
+            season: div?.season ?? finalMatch.season,
+            tier: div?.divisionTier,
+            captainName,
+            scoreline: `${finalMatch.homeScore}–${finalMatch.awayScore}`,
+          });
+        }
       } else if (sess.mode === 'pvp' && sess.pvpOpponent) {
         commitFranchise(applyPvpMatchResult(current, sess.pvpOpponent, finalMatch, ts));
       } else if (sess.mode === 'scrimmage') {
@@ -1120,6 +1200,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     sessionRef.current = null;
     setActiveMatchSession(null);
+    if (pendingPostMatchCinematicRef.current) {
+      const nextCin = pendingPostMatchCinematicRef.current;
+      pendingPostMatchCinematicRef.current = null;
+      setActiveCinematic(nextCin);
+    }
   }, [finalizeLiveMatch]);
 
   const playMatchday = useCallback(() => {
@@ -1585,6 +1670,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (sportId: SportId) => {
       const current = franchiseRef.current;
       if (!current) return;
+      const prevDiv = current.sports[sportId];
+      const wasChampion = prevDiv?.pendingSeasonSummary?.userRank === 1;
+      const prevSeason = prevDiv?.season ?? 1;
+      const prevTier = prevDiv?.divisionTier ?? 1;
+      const captainName = prevDiv ? resolveDivisionLeadership(prevDiv).captain?.name : undefined;
+
       const res = startNextSeason(current, sportId, Date.now(), undefined, onlineClubs);
       if (!res.ok) return pushToast(res.reason ?? 'Season not ready.', 'error');
       commitFranchise(res.state);
@@ -1594,6 +1685,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         `${getSportConfig(sportId).shortName} Season ${res.state.sports[sportId]?.season ?? 2} is live!${liveCount > 0 ? ` (${liveCount} Live Clubs joined)` : ''}`,
         'success'
       );
+      if (wasChampion) {
+        setActiveCinematic(
+          buildTrophyCeremonyPayload({
+            category: 'league',
+            sportId,
+            season: prevSeason,
+            tier: prevTier,
+            captainName,
+          })
+        );
+      }
     },
     [commitFranchise, pushToast, onlineClubs]
   );
@@ -1665,6 +1767,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       onlineClubs,
       loadingOnlineClubs,
       pendingAd,
+      activeCinematic,
+      triggerCinematic,
+      dismissCinematic,
       dismissToast,
       openMatchReplay,
       closeActiveMatch,
@@ -1748,7 +1853,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }),
     [
       loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
-      loadingOnlineClubs, association, loadingAssociation, pendingAd, dismissToast, openMatchReplay, closeActiveMatch,
+      loadingOnlineClubs, association, loadingAssociation, pendingAd, activeCinematic, triggerCinematic, dismissCinematic,
+      dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
       toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, markInboxRead,
       claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, claimDailyLogin,

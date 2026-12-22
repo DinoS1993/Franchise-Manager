@@ -871,34 +871,60 @@ function simulateTimedPeriodsMatch(
       const clock =
         config.periodLabel === 'Half' ? `${absMin}'` : `${config.periodLabel}${p} ${minute}'`;
 
-      // Mid-match Live Drama: yellow card, rare straight red card, or minor knock alert prompting a live sub
-      if (!cardDramaEmitted && e === Math.floor(count / 2) && rng.chance(isDerby ? 0.55 : 0.3)) {
+      // Mid-match Live Drama: sport-specific minor/severe penalties (Yellow/Red Card, Flagrant Foul, Penalty Box, 2-Min Suspension, Exclusion, Code Violation)
+      if (!cardDramaEmitted && e === Math.floor(count / 2) && rng.chance(isDerby ? 0.58 : 0.36)) {
         cardDramaEmitted = true;
         const cardSide: 'home' | 'away' = rng.chance(0.5) ? 'home' : 'away';
         const isUserSide = (cardSide === 'home' && userIsHome) || (cardSide === 'away' && !userIsHome);
         const offender = pickActorName(isUserSide, starters, 'defense', rng);
-        const supportsRedCard =
-          config.id === 'football' ||
-          config.id === 'womens_football' ||
-          config.id === 'handball' ||
-          config.id === 'water_polo';
-        const isRedCard = supportsRedCard && rng.chance(isDerby ? 0.24 : 0.16);
-        const infractionLabel = isRedCard
-          ? `RED CARD! ${offender} is sent off for a reckless last-ditch tackle!`
-          : config.id === 'basketball'
-            ? `FOUL TROUBLE! ${offender} picks up a heavy personal foul — coach must manage minutes.`
-            : config.id === 'ice_hockey'
-              ? `PENALTY BOX! ${offender} called for a roughing minor in a fiery exchange!`
-              : config.id === 'water_polo'
-                ? `EXCLUSION FOUL! ${offender} sent to the corner for 20 seconds!`
-                : `YELLOW CARD! ${offender} goes into the referee's book for a late tactical challenge!`;
+        const isSevere = rng.chance(isDerby ? 0.28 : 0.2);
+
+        let infractionLabel: string;
+        switch (config.id) {
+          case 'basketball':
+            infractionLabel = isSevere
+              ? `FLAGRANT FOUL! ${offender} commits an excessive mid-air foul — 2 free throws & possession!`
+              : `TECHNICAL FOUL! ${offender} penalized for protesting the call — bonus free throw awarded!`;
+            break;
+          case 'ice_hockey':
+            infractionLabel = isSevere
+              ? `5-MIN MAJOR PENALTY! ${offender} sent off for boarding — extended Power Play!`
+              : `2-MIN PENALTY BOX! ${offender} called for roughing in a fiery crease exchange!`;
+            break;
+          case 'handball':
+            infractionLabel = isSevere
+              ? `DIRECT RED CARD! ${offender} disqualified for a reckless fast-break foul!`
+              : `2-MIN SUSPENSION! ${offender} receives a two-minute bench exclusion — rival goes 6v5!`;
+            break;
+          case 'water_polo':
+            infractionLabel = isSevere
+              ? `BRUTALITY RED CARD! ${offender} ejected with a 5-meter penalty awarded!`
+              : `EXCLUSION FOUL (20s)! ${offender} sent to the corner — rival sets up 6-on-5 man-up!`;
+            break;
+          case 'volleyball':
+            infractionLabel = isSevere
+              ? `RED CARD · POINT PENALTY! ${offender} penalized at the net — rival awarded a free point!`
+              : `YELLOW WARNING! ${offender} cautioned by the first referee for net conduct!`;
+            break;
+          case 'tennis':
+            infractionLabel = isSevere
+              ? `CODE VIOLATION · POINT PENALTY! ${offender} docked a point by the chair umpire!`
+              : `CODE VIOLATION · WARNING! ${offender} receives an official racket-abuse warning!`;
+            break;
+          default:
+            infractionLabel = isSevere
+              ? `RED CARD! ${offender} is sent off for a reckless last-ditch tackle!`
+              : `YELLOW CARD! ${offender} goes into the referee's book for a late tactical challenge!`;
+            break;
+        }
+
         events.push({
           id: createId('ev', rng),
           clock,
           period: p,
           team: cardSide,
           type: 'drama',
-          dramaKind: isRedCard ? 'red_card' : 'card',
+          dramaKind: isSevere ? 'red_card' : 'card',
           actorName: offender,
           homeScore,
           awayScore,

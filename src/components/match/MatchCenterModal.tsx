@@ -39,6 +39,7 @@ import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../
 import { formatCurrency } from '../../utils/format';
 import { Match3DScene, type CameraMode } from './Match3DScene';
 import { MatchBroadcastView } from './MatchBroadcastView';
+import { MatchPenaltyOverlay } from './MatchPenaltyOverlay';
 
 interface MatchCenterModalProps {
   session: ActiveMatchSession;
@@ -92,6 +93,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [teamTalkDone, setTeamTalkDone] = useState(isReplay);
   const [periodBreakPrompt, setPeriodBreakPrompt] = useState<string | null>(null);
   const [bannerAlert, setBannerAlert] = useState<string | null>(null);
+  const [activePenaltyEvent, setActivePenaltyEvent] = useState<MatchEvent | null>(null);
   const [knockedStarterId, setKnockedStarterId] = useState<string | null>(null);
   const [rightPaneTab, setRightPaneTab] = useState<'commentary' | 'stats'>('commentary');
   const [audioMuted, setAudioMuted] = useState<boolean>(() => soundEngine.getSettings().muted);
@@ -250,6 +252,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       if (latestEvent.dramaKind === 'knock' && latestEvent.injuredAthleteId) {
         setKnockedStarterId(latestEvent.injuredAthleteId);
       }
+      setActivePenaltyEvent(latestEvent);
       const alertText =
         latestEvent.dramaKind === 'knock'
           ? `MEDICAL KNOCK · ${latestEvent.actorName ?? 'Starter'} — Sub Recommended!`
@@ -261,7 +264,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 ? 'HEATED DERBY · +18% GATE RECEIPTS'
                 : `MATCH DRAMA · ${latestEvent.actorName ?? 'Foul / Booking'}`;
       setBannerAlert(alertText);
-      const clearTimer = window.setTimeout(() => setBannerAlert(null), 2800);
+      const clearTimer = window.setTimeout(() => {
+        setBannerAlert(null);
+        setActivePenaltyEvent(null);
+      }, 2900);
       return () => window.clearTimeout(clearTimer);
     }
     if (latestEvent?.type === 'defense' && speed <= 1) {
@@ -764,7 +770,25 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 </span>
               </div>
 
-              {bannerAlert && visualEngine === '3d' && (
+              {/* Sport-Specific Animated Penalty / Card / Flagrant Foul / Injury Overlay */}
+              {activePenaltyEvent && (
+                <MatchPenaltyOverlay
+                  sportId={config.id}
+                  event={activePenaltyEvent}
+                  teamName={
+                    activePenaltyEvent.team === 'home'
+                      ? match.homeTeamName
+                      : match.awayTeamName
+                  }
+                  teamColor={
+                    activePenaltyEvent.team === 'home'
+                      ? effectiveHomeColor
+                      : effectiveAwayColor
+                  }
+                />
+              )}
+
+              {bannerAlert && !activePenaltyEvent && visualEngine === '3d' && (
                 <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
                   <div className="rounded-xl border border-amber-400/70 bg-slate-950/92 px-5 py-2 font-display text-2xl font-extrabold uppercase tracking-wider text-amber-300 shadow-2xl">
                     {bannerAlert}
@@ -1375,9 +1399,15 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full rounded-xl bg-sky-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                  className={`w-full rounded-xl py-2.5 text-xs font-extrabold transition ${
+                    session.mode === 'cup' && session.cupStage === 'final' && userScore > oppScore
+                      ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.45)] hover:brightness-110'
+                      : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                  }`}
                 >
-                  Return to Club HQ
+                  {session.mode === 'cup' && session.cupStage === 'final' && userScore > oppScore
+                    ? 'Lift the Trophy · Watch Ceremony'
+                    : 'Return to Club HQ'}
                 </button>
               </div>
             )}
