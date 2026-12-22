@@ -5,37 +5,54 @@ import { getLanguageInfo } from './languages';
 let activeBundle: LocaleBundle | null = null;
 let fallbackUi: Record<string, string> = {};
 
-let normalizedPhraseCache = new WeakMap<LocaleBundle, Map<string, string>>();
+interface PhraseMaps {
+  exact: Map<string, string>;
+  lower: Map<string, string>;
+}
+
+let normalizedPhraseCache = new WeakMap<LocaleBundle, PhraseMaps>();
 
 function normalizeKey(input: string): string {
   return input
     .replace(/\u2019/g, "'")
     .replace(/\u2018/g, "'")
     .replace(/\u201C|\u201D/g, '"')
+    .replace(/(\d)x\b/g, '$1×')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function getPhraseMap(bundle: LocaleBundle): Map<string, string> {
+function getPhraseMaps(bundle: LocaleBundle): PhraseMaps {
   let cached = normalizedPhraseCache.get(bundle);
   if (cached) return cached;
-  cached = new Map<string, string>();
+  const exact = new Map<string, string>();
+  const lower = new Map<string, string>();
+  const add = (rawKey: string, val: string) => {
+    const norm = normalizeKey(rawKey);
+    exact.set(norm, val);
+    lower.set(norm.toLowerCase(), val);
+  };
   for (const [key, enVal] of Object.entries(fallbackUi)) {
     const locVal = bundle.ui[key];
     if (locVal && !enVal.includes('{')) {
-      cached.set(normalizeKey(enVal), locVal);
+      add(enVal, locVal);
     }
   }
   for (const [k, v] of Object.entries(bundle.phrases)) {
-    cached.set(normalizeKey(k), v);
+    add(k, v);
   }
+  cached = { exact, lower };
   normalizedPhraseCache.set(bundle, cached);
   return cached;
 }
 
+function lookupPhrase(maps: PhraseMaps, normalized: string): string | undefined {
+  return maps.exact.get(normalized) ?? maps.lower.get(normalized.toLowerCase());
+}
+
 export function registerFallbackUi(ui: Record<string, string>): void {
   fallbackUi = ui;
-  normalizedPhraseCache = new WeakMap<LocaleBundle, Map<string, string>>();
+  normalizedPhraseCache = new WeakMap<LocaleBundle, PhraseMaps>();
 }
 
 export function setActiveLocaleBundle(bundle: LocaleBundle): void {
@@ -104,10 +121,10 @@ export function translateText(bundle: LocaleBundle, rawText: string): string {
   if (!core) return rawText;
 
   const normalized = normalizeKey(core);
-  const phraseMap = getPhraseMap(bundle);
+  const phraseMaps = getPhraseMaps(bundle);
 
-  // 1. Exact phrase match
-  const exact = phraseMap.get(normalized);
+  // 1. Exact or case-insensitive phrase match
+  const exact = lookupPhrase(phraseMaps, normalized);
   if (exact !== undefined) {
     return `${leading}${exact}${trailing}`;
   }
@@ -138,12 +155,12 @@ export function translateText(bundle: LocaleBundle, rawText: string): string {
     }
   }
 
-  // 4. Label + colon value decomposition ("Champion: FC Sol" or "Storage Mode: ...")
+  // 4. Label + colon value decomposition ("Champion: FC Sol" or "Style: Low Block")
   const colonIdx = normalized.indexOf(': ');
   if (colonIdx > 1 && colonIdx < 48) {
     const left = normalized.slice(0, colonIdx);
     const right = normalized.slice(colonIdx + 2);
-    const leftHit = phraseMap.get(left) ?? phraseMap.get(`${left}:`);
+    const leftHit = lookupPhrase(phraseMaps, left) ?? lookupPhrase(phraseMaps, `${left}:`);
     const rightRes = translateText(bundle, right);
     if (leftHit || rightRes !== right) {
       const cleanLeft = (leftHit ?? left).replace(/:$/, '');
@@ -151,10 +168,10 @@ export function translateText(bundle: LocaleBundle, rawText: string): string {
     }
   }
 
-  // 5. Trailing colon exact label ("Champion:")
+  // 5. Trailing colon exact label ("Champion:", "Style:", "Counter:", "Last:")
   if (normalized.endsWith(':')) {
     const base = normalized.slice(0, -1);
-    const hit = phraseMap.get(base);
+    const hit = lookupPhrase(phraseMaps, base);
     if (hit) {
       return `${leading}${hit}:${trailing}`;
     }

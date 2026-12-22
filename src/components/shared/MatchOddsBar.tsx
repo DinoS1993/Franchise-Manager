@@ -25,13 +25,13 @@ export const MatchOddsBar: React.FC<MatchOddsBarProps> = ({
       {/* Percentages Header */}
       <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide">
         <span className="font-mono-num text-emerald-300">
-          {userLabel} {winPct}%
+          {`${userLabel} ${winPct}%`}
         </span>
         {allowDraws && drawPct > 0 && (
-          <span className="font-mono-num text-slate-400">Draw {drawPct}%</span>
+          <span className="font-mono-num text-slate-400">{`Draw ${drawPct}%`}</span>
         )}
         <span className="font-mono-num text-rose-300">
-          {oppLabel} {lossPct}%
+          {`${oppLabel} ${lossPct}%`}
         </span>
       </div>
 

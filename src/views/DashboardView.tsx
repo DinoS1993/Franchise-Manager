@@ -185,14 +185,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               style={{ backgroundColor: activeConfig.accentColor }}
             />
             <span className="font-bold text-white" title={`${activeTierMeta.name} (Tier ${activeTierMeta.tier})`}>
-              S{activeDivision.season} · {activeTierMeta.shortName} (T{activeTierMeta.tier})
+              {`S${activeDivision.season} · ${activeTierMeta.shortName} (T${activeTierMeta.tier})`}
             </span>
             <span className="text-slate-600">|</span>
             <span className="font-mono-num font-bold text-amber-300">
-              Rank #{userRank || '-'}
+              {`Rank #${userRank || '-'}`}
             </span>
             <span className="text-slate-600">|</span>
-            <span className="font-mono-num font-bold text-sky-300">OVR {activeOvr}</span>
+            <span className="font-mono-num font-bold text-sky-300">{`OVR ${activeOvr}`}</span>
           </div>
         </div>
 
@@ -348,7 +348,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </div>
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-extrabold uppercase tracking-wide text-amber-200">
-                  Dynasty · T{dynasty.current.tier}
+                  {`Dynasty · T${dynasty.current.tier}`}
                 </p>
                 <p className="truncate text-[10px] text-slate-400">
                   Trophies · Achievements
@@ -373,7 +373,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-[11px] font-extrabold uppercase tracking-wide text-white">
-                    Sports ({franchise.unlockedSports.length}/8)
+                    {`Sports (${franchise.unlockedSports.length}/8)`}
                   </p>
                   <p className="truncate text-[10px] text-slate-400">
                     {unlockableReadyCount > 0 ? `${unlockableReadyCount} ready!` : 'Expand Club'}
@@ -413,7 +413,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       clubSecondary={franchise.club.secondaryColor}
                       size="lg"
                     />
-                    <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/95 px-2.5 py-0.5 font-mono-num text-[10px] font-extrabold text-amber-300 shadow-lg">
+                    <span
+                      data-i18n-ignore="true"
+                      className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/95 px-2.5 py-0.5 font-mono-num text-[10px] font-extrabold text-amber-300 shadow-lg"
+                    >
                       ★ {starCaptain.overall} OVR · {starCaptain.name.split(' ').slice(-1)[0]}
                     </span>
                   </button>
@@ -422,18 +425,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
               <div className="mt-5">
                 <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-sky-300">
-                  {activeConfig.name} Division · Prep +{activeDivision.prep?.attackBonus ?? 2}% ATT / +{activeDivision.prep?.defenseBonus ?? 2}% DEF
+                  {`${activeConfig.name} Division · Prep +${activeDivision.prep?.attackBonus ?? 2}% ATT / +${activeDivision.prep?.defenseBonus ?? 2}% DEF`}
                 </p>
-                <h2 className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.9)] sm:text-4xl">
+                <h2
+                  data-i18n-ignore="true"
+                  className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.9)] sm:text-4xl"
+                >
                   {franchise.club.name}
                 </h2>
               </div>
 
               {/* Compact Sponsor Quick-Claim Bar right in the Lobby */}
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/15 bg-slate-950/80 px-3.5 py-1.5 text-[11px] backdrop-blur-md">
-                <span className="font-bold text-amber-300">{franchise.sponsor.name}</span>
+                <span data-i18n-ignore="true" className="font-bold text-amber-300">
+                  {franchise.sponsor.name}
+                </span>
                 <span className="text-slate-600">•</span>
-                <span className="font-mono-num font-bold text-emerald-300">
+                <span data-i18n-ignore="true" className="font-mono-num font-bold text-emerald-300">
                   +{formatCurrency(franchise.sponsor.payoutPerClaim, true)}
                 </span>
                 <button
@@ -474,11 +482,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <div className="flex items-center gap-1.5 text-sky-300">
                       <Eye className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate font-bold">
-                        {oppReport.userIsHome ? 'HOME' : 'AWAY'} vs {oppReport.opponentName} ({oppReport.opponentRating} OVR)
+                        {`${oppReport.userIsHome ? 'HOME' : 'AWAY'} vs ${oppReport.opponentName} (${oppReport.opponentRating} OVR)`}
                       </span>
                     </div>
                     <p className="truncate text-[10px] text-slate-400">
-                      Style: <strong className="text-slate-200">{oppReport.opponentStyleLabel}</strong> · Counter:{' '}
+                      <span>Style:</span>{' '}
+                      <strong className="text-slate-200">{oppReport.opponentStyleLabel}</strong>
+                      {' · '}
+                      <span>Counter:</span>{' '}
                       <strong className="text-emerald-300">{oppReport.recommendedCounter.toUpperCase()}</strong>
                     </p>
                   </div>
@@ -519,10 +530,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <div className="skew-x-6 flex items-center justify-between">
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-950/80">
-                      Season {activeDivision.season} Complete!
+                      {`Season ${activeDivision.season} Complete!`}
                     </p>
                     <p className="font-display text-2xl font-black uppercase text-slate-950">
-                      Claim Trophy &amp; S{activeDivision.season + 1}
+                      {`Claim Trophy & S${activeDivision.season + 1}`}
                     </p>
                   </div>
                   <Sparkles className="h-7 w-7 text-slate-950" />
@@ -534,7 +545,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <div className="skew-x-6 flex items-center justify-between text-xs">
                     <span className="inline-flex items-center gap-1.5 font-bold text-slate-300">
                       <Clock className="h-4 w-4 text-sky-400" />
-                      Next Fixture R{activeDivision.currentRound}/{totalRounds}
+                      <span>{`Next Fixture R${activeDivision.currentRound}/${totalRounds}`}</span>
                     </span>
                     <span className="font-mono-num text-sm font-black text-amber-300">
                       {formatCountdown(nextWaitMs)}
@@ -549,7 +560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <div className="skew-x-6 flex items-center justify-between">
                     <div>
                       <p className="text-[10px] font-black uppercase tracking-widest text-slate-950/75">
-                        Express Kickoff · {EXPRESS_MATCH_TOKEN_COST} Tokens
+                        {`Express Kickoff · ${EXPRESS_MATCH_TOKEN_COST} Tokens`}
                       </p>
                       <p className="font-display text-2xl font-black uppercase tracking-wide text-slate-950">
                         Play Match Now
@@ -570,7 +581,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <div className="skew-x-6 flex items-center justify-between">
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-950/80">
-                      {activeConfig.shortName} · Round {activeDivision.currentRound}/{totalRounds}
+                      {`${activeConfig.shortName} · Round ${activeDivision.currentRound}/${totalRounds}`}
                     </p>
                     <p className="font-display text-3xl font-black uppercase leading-none tracking-wide text-slate-950">
                       Play Match
@@ -592,7 +603,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <div className="skew-x-6 flex items-center justify-between">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-sky-200">
-                    Ranked Ladder · ELO {franchise.pvp.elo}
+                    {`Ranked Ladder · ELO ${franchise.pvp.elo}`}
                   </p>
                   <p className="font-display text-xl font-extrabold uppercase text-white">
                     Online PvP Arena
@@ -644,11 +655,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/75 px-3.5 py-2 text-[11px] text-slate-300 backdrop-blur-md hover:border-sky-400/50 hover:text-white"
               >
                 <span className="truncate">
-                  Last: {activeDivision.lastMatchResult.homeTeamName}{' '}
-                  <strong className="font-mono-num text-white">
-                    {activeDivision.lastMatchResult.homeScore}–{activeDivision.lastMatchResult.awayScore}
-                  </strong>{' '}
-                  {activeDivision.lastMatchResult.awayTeamName}
+                  <span>Last:</span>{' '}
+                  <span data-i18n-ignore="true">
+                    {activeDivision.lastMatchResult.homeTeamName}{' '}
+                    <strong className="font-mono-num text-white">
+                      {activeDivision.lastMatchResult.homeScore}–{activeDivision.lastMatchResult.awayScore}
+                    </strong>{' '}
+                    {activeDivision.lastMatchResult.awayTeamName}
+                  </span>
                 </span>
                 <span className="ml-2 shrink-0 font-bold text-sky-400">Replay</span>
               </button>

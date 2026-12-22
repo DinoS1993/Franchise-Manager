@@ -116,6 +116,20 @@ describe('26-language pan-European + East Asian i18n system', () => {
     expect(frToast).toContain('Stade Principal');
     expect(frToast).toContain('+15');
 
+    // Lobby badges, case-insensitive ALL-CAPS labels & MatchOdds patterns
+    expect(translateText(sr, 'National Giant')).toBe('Nacionalni gigant');
+    expect(translateText(sr, 'BALANCED')).toBe('Uravnoteženo');
+    expect(translateText(sr, 'CLAIM')).toBe('Preuzmi');
+    expect(translateText(sr, 'Next Fixture R2/22')).toBe('Sledeći meč K2/22');
+    expect(translateText(sr, 'Express Kickoff · 15 Tokens')).toBe('Brzi početak · 15 Tokena');
+    expect(translateText(sr, 'HOME vs FK Jadran (61 OVR)')).toBe('DOMAĆIN protiv FK Jadran (61 OCN)');
+    expect(translateText(sr, 'Win 89%')).toBe('Pobeda 89%');
+    expect(translateText(sr, '6 Traits Active')).toBe('6 aktivnih osobina');
+    expect(translateText(sr, 'Heated Derby (+18% Gate)')).toBe('Večiti derbi (+18% Ulaznice)');
+    expect(translateText(fr, 'BALANCED')).toBe('Équilibré');
+    expect(translateText(zh, 'Next Fixture R2/22')).toBe('下轮赛程 R2/22');
+    expect(translateText(ja, 'Apply Counter')).toBe('対策を適用');
+
     // Preserves English verbatim when EN_BUNDLE is active and never mangles proper nouns
     setActiveLocaleBundle(EN_BUNDLE);
     expect(translateText(EN_BUNDLE, 'Main Stadium')).toBe('Main Stadium');
