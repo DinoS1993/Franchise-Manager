@@ -71,14 +71,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-sky-500/20 bg-gradient-to-b from-[#070C18]/95 via-[#0A1224]/90 to-[#080E1C]/85 backdrop-blur-xl">
+      <header className="relative z-30 shrink-0 border-b border-sky-500/20 bg-gradient-to-b from-[#070C18]/95 via-[#0A1224]/90 to-[#080E1C]/85 backdrop-blur-xl">
         <div
           className="h-[2px] w-full opacity-90"
           style={{
             background: `linear-gradient(90deg, ${franchise.club.primaryColor} 0%, #FBBF24 50%, ${franchise.club.secondaryColor} 100%)`,
           }}
         />
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1 sm:px-4">
           {/* LEFT: MLBB-Style Profile Emblem Plate */}
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="relative">
@@ -270,12 +270,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
 
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-sm"
           data-i18n-bound="true"
         >
-          <div className="surface-card max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold uppercase text-white">
+          <div className="surface-card w-full max-w-3xl overflow-hidden rounded-2xl p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-800/80 pb-2">
+              <h2 className="font-display text-lg font-bold uppercase text-white">
                 {t('header.settingsTitle')}
               </h2>
               <button
@@ -288,190 +288,193 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              {/* Language Selector Row */}
-              <LanguageSwitcher variant="settings-row" />
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              {/* LEFT COLUMN: Language + Audio & Match SFX */}
+              <div className="space-y-2.5">
+                <LanguageSwitcher variant="settings-row" />
 
-              {/* Audio & Match SFX Controls + Soundboard Preview */}
-              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-                    {audioSettings.muted ? (
-                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
-                    <span>{tt('Audio & Match SFX')}</span>
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                      {audioSettings.muted ? (
+                        <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                      )}
+                      <span>{tt('Audio & Match SFX')}</span>
+                    </div>
+                    <button
+                      type="button"
+                      data-sfx="none"
+                      onClick={() => {
+                        const next = soundEngine.toggleMute();
+                        if (!next.muted) soundEngine.play('ui_click');
+                      }}
+                      className={`rounded-lg px-2 py-0.5 text-[11px] font-bold transition ${
+                        audioSettings.muted
+                          ? 'border border-rose-500/40 bg-rose-950/40 text-rose-200'
+                          : 'bg-emerald-400 text-slate-950'
+                      }`}
+                    >
+                      {audioSettings.muted ? t('header.off') : t('header.on')}
+                    </button>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>{tt('Master Volume')}</span>
+                      <span className="font-mono-num font-bold text-slate-200">
+                        {Math.round(audioSettings.masterVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(audioSettings.masterVolume * 100)}
+                      onChange={(e) => {
+                        const pct = Number(e.target.value);
+                        soundEngine.updateSettings({
+                          masterVolume: pct / 100,
+                          muted: pct === 0 ? true : false,
+                        });
+                      }}
+                      className="h-1.5 w-full cursor-pointer accent-emerald-400"
+                      aria-label={tt('Master Volume')}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      data-sfx="none"
+                      onClick={() => {
+                        const next = soundEngine.updateSettings({
+                          sfxEnabled: !audioSettings.sfxEnabled,
+                        });
+                        if (next.sfxEnabled && !next.muted) soundEngine.play('ui_click');
+                      }}
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                        audioSettings.sfxEnabled
+                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400'
+                      }`}
+                    >
+                      {tt('Sound Effects')}: {audioSettings.sfxEnabled ? t('header.on') : t('header.off')}
+                    </button>
+                    <button
+                      type="button"
+                      data-sfx="none"
+                      onClick={() => {
+                        const next = soundEngine.updateSettings({
+                          crowdEnabled: !audioSettings.crowdEnabled,
+                        });
+                        if (next.crowdEnabled && !next.muted) soundEngine.play('crowd_cheer');
+                      }}
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                        audioSettings.crowdEnabled
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400'
+                      }`}
+                    >
+                      {tt('Stadium Crowd')}: {audioSettings.crowdEnabled ? t('header.on') : t('header.off')}
+                    </button>
+                  </div>
+
+                  <div className="space-y-1 border-t border-slate-800/80 pt-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {tt('Preview Match Sounds')}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {AUDIO_PREVIEW_CUES.map((cue) => (
+                        <button
+                          key={cue.id}
+                          type="button"
+                          data-sfx="none"
+                          onClick={() => {
+                            if (audioSettings.muted) {
+                              soundEngine.updateSettings({ muted: false });
+                            }
+                            soundEngine.play(cue.id);
+                          }}
+                          className="rounded-md border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 transition hover:border-sky-400/60 hover:bg-slate-800 hover:text-white"
+                        >
+                          {tt(cue.label)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT COLUMN: Dev Fast Mode + Cloud Sync + Reset Club */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-100">
+                      <Gauge className="h-3.5 w-3.5 text-cyan-400" />
+                      <span>{t('header.devFastTitle')}</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">{t('header.devFastDesc')}</p>
                   </div>
                   <button
                     type="button"
-                    data-sfx="none"
-                    onClick={() => {
-                      const next = soundEngine.toggleMute();
-                      if (!next.muted) soundEngine.play('ui_click');
-                    }}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      audioSettings.muted
-                        ? 'border border-rose-500/40 bg-rose-950/40 text-rose-200'
-                        : 'bg-emerald-400 text-slate-950'
+                    onClick={toggleDevFastMode}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      franchise.devFastMode
+                        ? 'bg-cyan-400 text-slate-950'
+                        : 'border border-slate-700 bg-slate-900 text-slate-300'
                     }`}
                   >
-                    {audioSettings.muted ? t('header.off') : t('header.on')}
+                    {franchise.devFastMode ? t('header.on') : t('header.off')}
                   </button>
                 </div>
 
-                {/* Master Volume Slider */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>{tt('Master Volume')}</span>
-                    <span className="font-mono-num font-bold text-slate-200">
-                      {Math.round(audioSettings.masterVolume * 100)}%
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                  <p className="font-semibold text-slate-200">
+                    {t('header.storageMode')}:{' '}
+                    <span className="text-sky-400">
+                      {storageMode === 'firebase'
+                        ? t('header.firebaseCloud')
+                        : t('header.localDemo')}
                     </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round(audioSettings.masterVolume * 100)}
-                    onChange={(e) => {
-                      const pct = Number(e.target.value);
-                      soundEngine.updateSettings({
-                        masterVolume: pct / 100,
-                        muted: pct === 0 ? true : false,
-                      });
-                    }}
-                    className="h-1.5 w-full cursor-pointer accent-emerald-400"
-                    aria-label={tt('Master Volume')}
-                  />
-                </div>
-
-                {/* SFX & Stadium Crowd Toggles */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    data-sfx="none"
-                    onClick={() => {
-                      const next = soundEngine.updateSettings({
-                        sfxEnabled: !audioSettings.sfxEnabled,
-                      });
-                      if (next.sfxEnabled && !next.muted) soundEngine.play('ui_click');
-                    }}
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                      audioSettings.sfxEnabled
-                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
-                    }`}
-                  >
-                    {tt('Sound Effects')}: {audioSettings.sfxEnabled ? t('header.on') : t('header.off')}
-                  </button>
-                  <button
-                    type="button"
-                    data-sfx="none"
-                    onClick={() => {
-                      const next = soundEngine.updateSettings({
-                        crowdEnabled: !audioSettings.crowdEnabled,
-                      });
-                      if (next.crowdEnabled && !next.muted) soundEngine.play('crowd_cheer');
-                    }}
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                      audioSettings.crowdEnabled
-                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
-                    }`}
-                  >
-                    {tt('Stadium Crowd')}: {audioSettings.crowdEnabled ? t('header.on') : t('header.off')}
-                  </button>
-                </div>
-
-                {/* Soundboard Test Preview */}
-                <div className="space-y-1.5 border-t border-slate-800/80 pt-2">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {tt('Preview Match Sounds')}
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {AUDIO_PREVIEW_CUES.map((cue) => (
-                      <button
-                        key={cue.id}
-                        type="button"
-                        data-sfx="none"
-                        onClick={() => {
-                          if (audioSettings.muted) {
-                            soundEngine.updateSettings({ muted: false });
-                          }
-                          soundEngine.play(cue.id);
-                        }}
-                        className="rounded-md border border-slate-700/80 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-200 transition hover:border-sky-400/60 hover:bg-slate-800 hover:text-white"
-                      >
-                        {tt(cue.label)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
-                <div>
-                  <p className="flex items-center gap-1.5 font-semibold text-slate-100">
-                    <Gauge className="h-3.5 w-3.5 text-cyan-400" />
-                    <span>{t('header.devFastTitle')}</span>
-                  </p>
-                  <p className="mt-0.5 text-slate-400">{t('header.devFastDesc')}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={toggleDevFastMode}
-                  className={`shrink-0 rounded-lg px-3 py-1.5 font-bold transition ${
-                    franchise.devFastMode
-                      ? 'bg-cyan-400 text-slate-950'
-                      : 'border border-slate-700 bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  {franchise.devFastMode ? t('header.on') : t('header.off')}
-                </button>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
-                <p className="font-semibold text-slate-200">
-                  {t('header.storageMode')}:{' '}
-                  <span className="text-sky-400">
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
                     {storageMode === 'firebase'
-                      ? t('header.firebaseCloud')
-                      : t('header.localDemo')}
-                  </span>
-                </p>
-                <p className="mt-1 leading-relaxed text-slate-400">
-                  {storageMode === 'firebase'
-                    ? t('header.syncedTo', { uid: user?.uid.slice(0, 8) ?? '' })
-                    : t('header.localHint')}
-                </p>
-                {storageMode === 'firebase' && user?.isAnonymous && (
+                      ? t('header.syncedTo', { uid: user?.uid.slice(0, 8) ?? '' })
+                      : t('header.localHint')}
+                  </p>
+                  {storageMode === 'firebase' && user?.isAnonymous && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await signInGoogle();
+                        setMenuOpen(false);
+                      }}
+                      className="mt-2 w-full rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                    >
+                      {t('header.linkGoogle')}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/20 bg-rose-950/20 p-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-rose-200">{t('header.resetTitle')}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">{t('header.resetDesc')}</p>
+                  </div>
                   <button
                     type="button"
                     onClick={async () => {
-                      await signInGoogle();
+                      await resetClub();
                       setMenuOpen(false);
                     }}
-                    className="mt-3 w-full rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-rose-500"
                   >
-                    {t('header.linkGoogle')}
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{t('header.resetBtn')}</span>
                   </button>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-rose-500/20 bg-rose-950/20 p-3.5">
-                <p className="font-semibold text-rose-200">{t('header.resetTitle')}</p>
-                <p className="mt-1 text-slate-400">{t('header.resetDesc')}</p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await resetClub();
-                    setMenuOpen(false);
-                  }}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-500"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{t('header.resetBtn')}</span>
-                </button>
+                </div>
               </div>
             </div>
           </div>

@@ -1,13 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BottomNav, type NavTab } from './components/layout/BottomNav';
+import { LandscapeGuard } from './components/layout/LandscapeGuard';
 import { TopHeader } from './components/layout/TopHeader';
 import { MatchCenterModal } from './components/match/MatchCenterModal';
 import { StarSigningCinematic } from './components/cinematics/StarSigningCinematic';
 import { TrophyCelebrationCinematic } from './components/cinematics/TrophyCelebrationCinematic';
-import {
-  NonIntrusiveBannerSlot,
-  RewardedAdModal,
-} from './components/monetization/MonetizationUi';
+import { RewardedAdModal } from './components/monetization/MonetizationUi';
 import { OnboardingScreen } from './components/onboarding/OnboardingScreen';
 import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
@@ -95,7 +93,8 @@ export const App: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#070B14] text-slate-300">
+      <div className="flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#070B14] text-slate-300">
+        <LandscapeGuard />
         <div className="text-center">
           <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-sky-400" />
           <p
@@ -111,43 +110,34 @@ export const App: React.FC = () => {
 
   if (!franchise) {
     return (
-      <>
+      <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#070B14]">
+        <LandscapeGuard />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
         <OnboardingScreen />
-      </>
+      </div>
     );
   }
 
-  const isLobby = activeTab === 'hq';
-
   return (
-    <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-[#070B14] text-slate-100">
+    <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#070B14] text-slate-100">
+      <LandscapeGuard />
       <TopHeader onOpenStore={() => setActiveTab('store')} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Full-Width Edge-to-Edge Game Viewport above the Floating MLBB Bottom Dock */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <main
-          className={`flex-1 overflow-y-auto ${
-            isLobby ? 'px-3 pb-24 pt-2 sm:px-5' : 'px-4 pb-24 pt-4'
-          }`}
-        >
-          <div className={isLobby ? 'mx-auto h-full max-w-7xl' : 'mx-auto max-w-6xl'}>
-            {activeTab === 'hq' && <DashboardView onNavigate={setActiveTab} />}
-            {activeTab === 'campus' && <CampusView />}
-            {activeTab === 'roster' && <RosterView />}
-            {activeTab === 'market' && <MarketView />}
-            {activeTab === 'league' && <LeagueView />}
-            {activeTab === 'pvp' && <PvpView />}
-            {activeTab === 'store' && <StoreView />}
-          </div>
-        </main>
+      {/* Locked Zero-Scroll Landscape Viewport Canvas */}
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-2.5 py-1.5 sm:px-4 sm:py-2">
+        <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden">
+          {activeTab === 'hq' && <DashboardView onNavigate={setActiveTab} />}
+          {activeTab === 'campus' && <CampusView />}
+          {activeTab === 'roster' && <RosterView />}
+          {activeTab === 'market' && <MarketView />}
+          {activeTab === 'league' && <LeagueView />}
+          {activeTab === 'pvp' && <PvpView />}
+          {activeTab === 'store' && <StoreView />}
+        </div>
+      </main>
 
-        {/* Non-Obstructing Partner Ticker (auto-hidden on Lobby and for VIP holders) */}
-        {!isLobby && <NonIntrusiveBannerSlot onOpenStore={() => setActiveTab('store')} />}
-      </div>
-
-      {/* Floating Mobile Legends–Style Bottom Lobby Dock */}
+      {/* Docked Landscape Bottom Navigation Bar */}
       <BottomNav
         activeTab={activeTab}
         onChange={setActiveTab}

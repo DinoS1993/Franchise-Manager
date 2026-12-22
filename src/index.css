@@ -12,11 +12,42 @@
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
+    height: 100dvh;
+    width: 100vw;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
     background-color: var(--bg-canvas);
     color: #f1f5f9;
     font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@keyframes fmRotatePhone {
+  0%, 20% {
+    transform: rotate(0deg);
+  }
+  55%, 80% {
+    transform: rotate(90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+/* Compact typography & spacing on mobile phones held in landscape (360-520px tall) */
+@media (max-height: 520px) {
+  html {
+    font-size: 13px;
+  }
+}
+@media (max-height: 410px) {
+  html {
+    font-size: 12px;
   }
 }
 

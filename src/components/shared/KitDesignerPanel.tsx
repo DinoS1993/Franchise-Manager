@@ -120,27 +120,22 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
   };
 
   return (
-    <section className="surface-card space-y-4 rounded-2xl p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="surface-card flex h-full min-h-0 flex-col justify-between overflow-hidden rounded-2xl p-3">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Shirt className="h-5 w-5 text-sky-400" />
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
-              Live 2D &amp; 3D Matchday Uniforms
-            </p>
-            <h3 className="font-display text-2xl font-extrabold uppercase text-white">
-              Home &amp; Away Kit Studio
-            </h3>
-          </div>
+          <Shirt className="h-4 w-4 text-sky-400" />
+          <h3 className="font-display text-lg font-extrabold uppercase text-white">
+            Home &amp; Away Kit Studio
+          </h3>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 text-xs">
+        <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
           {(['home', 'away'] as const).map((s) => (
             <button
               key={s}
               type="button"
               onClick={() => setSide(s)}
-              className={`rounded-lg px-3 py-1 font-bold uppercase transition ${
+              className={`rounded-lg px-2.5 py-1 font-bold uppercase transition ${
                 side === s ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -150,15 +145,15 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-[200px_1fr]">
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-950/85 p-4">
+      <div className="mt-2 grid min-h-0 flex-1 grid-cols-[175px_1fr] items-center gap-3 overflow-hidden">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-950/85 p-2.5">
           <JerseyPreviewSvg
             kit={activeKit}
             sponsorText={draft.sponsorText}
             shortCode={club.shortCode}
             idPrefix={side}
           />
-          <span className="mt-2 rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-300">
+          <span className="mt-1 rounded bg-slate-900 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-300">
             {side === 'home' ? 'Home Stadium Kit' : 'Away Road Kit'}
           </span>
         </div>

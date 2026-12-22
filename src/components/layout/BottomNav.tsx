@@ -35,8 +35,9 @@ const NAV_ITEMS: {
 ];
 
 /**
- * Mobile Legends: Bang Bang–style Floating Bottom Glass Lobby Dock.
- * Frees 100% of horizontal screen real estate for full-bleed cinematic lobby & 3D Campus views.
+ * Slim Landscape Console Bottom Dock.
+ * Docked inside the 100dvh flex column (never overlaps page content) so every view
+ * receives 100% of the exact remaining screen height with zero scrolling.
  */
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
@@ -49,11 +50,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   return (
     <nav
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-2 pb-2 pt-1 sm:pb-3"
+      className="relative z-30 shrink-0 border-t border-sky-400/20 bg-gradient-to-t from-[#050914] via-[#0A1224] to-[#0D172E]/95 px-2 py-1 backdrop-blur-xl"
       aria-label={t('nav.ariaLabel')}
       data-i18n-bound="true"
     >
-      <div className="pointer-events-auto flex w-full max-w-3xl items-center justify-around gap-0.5 rounded-2xl border border-sky-400/25 bg-gradient-to-t from-[#060B16]/96 via-[#0C1528]/92 to-[#101C36]/88 px-1.5 py-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.82)] backdrop-blur-xl sm:gap-1 sm:px-3">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-around gap-1">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -66,28 +67,27 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               type="button"
               data-sfx="tab"
               onClick={() => onChange(item.id)}
-              className={`group relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider transition-all sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 sm:text-[11px] ${
+              className={`group relative flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-extrabold uppercase tracking-wider transition-all ${
                 isActive
                   ? isShop
-                    ? 'bg-gradient-to-b from-amber-400/25 to-amber-500/10 text-amber-200 ring-1 ring-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.25)]'
-                    : 'bg-gradient-to-b from-sky-400/25 to-blue-600/15 text-white ring-1 ring-sky-400/50 shadow-[0_0_20px_rgba(56,189,248,0.25)]'
+                    ? 'bg-gradient-to-b from-amber-400/25 to-amber-500/10 text-amber-200 ring-1 ring-amber-400/50 shadow-[0_0_16px_rgba(251,191,36,0.22)]'
+                    : 'bg-gradient-to-b from-sky-400/25 to-blue-600/15 text-white ring-1 ring-sky-400/50 shadow-[0_0_16px_rgba(56,189,248,0.22)]'
                   : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
               }`}
             >
-              {/* MLBB Glowing Active Top/Bottom Beam */}
               {isActive && (
                 <span
-                  className={`absolute inset-x-3 -bottom-[6px] h-[3px] rounded-full ${
+                  className={`absolute inset-x-3 -top-[5px] h-[2.5px] rounded-full ${
                     isShop
-                      ? 'bg-amber-400 shadow-[0_0_10px_#fbbf24]'
-                      : 'bg-sky-400 shadow-[0_0_10px_#38bdf8]'
+                      ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
+                      : 'bg-sky-400 shadow-[0_0_8px_#38bdf8]'
                   }`}
                 />
               )}
 
-              <div className="relative">
+              <div className="relative shrink-0">
                 <Icon
-                  className={`h-4 w-4 transition-transform group-hover:scale-110 ${
+                  className={`h-3.5 w-3.5 transition-transform group-hover:scale-110 ${
                     isActive
                       ? isShop
                         ? 'text-amber-300'
@@ -103,7 +103,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   </span>
                 )}
                 {item.id === 'league' && hasSeasonReady && (
-                  <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                  <span className="absolute -right-1.5 -top-1 h-2 w-2 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
                 )}
                 {item.id === 'hq' && unclaimedQuests > 0 && (
                   <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white shadow">

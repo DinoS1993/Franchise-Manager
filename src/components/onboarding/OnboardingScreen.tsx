@@ -131,7 +131,7 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#070B14] px-4 py-5 text-slate-100">
+    <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[#070B14] px-3 py-2 text-slate-100 sm:px-4 sm:py-3">
       {/* Subtle Floodlit Night Stadium Photography Background */}
       <img
         src="/assets/venues/stadium.jpg"
@@ -140,28 +140,28 @@ export const OnboardingScreen: React.FC = () => {
       />
       <div className="pointer-events-none fixed inset-0 bg-gradient-to-br from-[#070B14]/92 via-[#0B1222]/86 to-[#070B14]/96" />
 
-      <div className="relative z-10 mx-auto max-w-5xl">
+      <div className="relative z-10 mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-2">
         {/* Top Masthead */}
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p
-              data-i18n-bound="true"
-              className="text-[11px] font-bold uppercase tracking-[0.22em] text-sky-400"
-            >
-              {t('onboarding.eyebrow')}
-            </p>
+        <header className="flex shrink-0 items-center justify-between gap-2">
+          <div className="flex items-baseline gap-2.5">
             <h1
               data-i18n-ignore="true"
-              className="font-display text-3xl font-extrabold uppercase tracking-tight text-white sm:text-4xl"
+              className="font-display text-xl font-extrabold uppercase tracking-tight text-white sm:text-2xl"
             >
               Franchise Manager
             </h1>
+            <p
+              data-i18n-bound="true"
+              className="hidden text-[10px] font-bold uppercase tracking-[0.2em] text-sky-400 sm:inline"
+            >
+              {t('onboarding.eyebrow')}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <LanguageSwitcher variant="pill" />
             <span
               data-i18n-bound="true"
-              className="rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 text-[11px] font-semibold text-slate-300 backdrop-blur-md"
+              className="rounded-lg border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10px] font-semibold text-slate-300 backdrop-blur-md"
             >
               {storageMode === 'firebase'
                 ? t('onboarding.cloudBadge')
@@ -170,83 +170,84 @@ export const OnboardingScreen: React.FC = () => {
           </div>
         </header>
 
-        {/* Landscape 2-Column Pro Club Studio */}
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.35fr]">
-          {/* LEFT STAGE: Live Metallic Crest Showcase + Home/Away Kits + Presets */}
-          <div className="surface-card flex flex-col justify-between space-y-4 rounded-2xl p-5 backdrop-blur-md">
-            <div>
-              <div className="mb-3 flex items-center justify-between">
-                <span
-                  data-i18n-bound="true"
-                  className="text-[11px] font-bold uppercase tracking-wider text-sky-400"
-                >
-                  {t('onboarding.liveStage')}
-                </span>
-                <button
-                  type="button"
-                  onClick={randomizeCrest}
-                  data-i18n-bound="true"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 transition hover:bg-amber-500/25"
-                >
-                  <Dices className="h-3.5 w-3.5" />
-                  <span>{t('onboarding.randomizeCrest')}</span>
-                </button>
-              </div>
-
-              {/* Hero Badge Showcase Card */}
-              <div
-                className="relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/10 p-6 text-center"
-                style={{
-                  background: `radial-gradient(circle at 50% 35%, ${primaryColor}35, rgba(7,11,20,0.94) 72%)`,
-                }}
+        {/* Landscape 2-Column Pro Club Studio (Always Horizontal) */}
+        <form
+          onSubmit={handleSubmit}
+          className="grid min-h-0 flex-1 grid-cols-[0.95fr_1.35fr] gap-2.5 overflow-hidden"
+        >
+          {/* LEFT STAGE: Live Metallic Crest Showcase + Presets */}
+          <div className="surface-card flex min-h-0 flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3 backdrop-blur-md">
+            <div className="flex shrink-0 items-center justify-between">
+              <span
+                data-i18n-bound="true"
+                className="text-[10px] font-bold uppercase tracking-wider text-sky-400"
               >
-                <ClubShield
-                  shortCode={shortCode}
-                  primaryColor={primaryColor}
-                  secondaryColor={secondaryColor}
-                  crest={crest}
-                  size="xl"
-                />
-                <h2
-                  data-i18n-ignore="true"
-                  className="mt-3 font-display text-3xl font-extrabold uppercase tracking-wide text-white drop-shadow"
-                >
-                  {name.trim() || t('onboarding.yourFranchise')}
-                </h2>
-                <p data-i18n-bound="true" className="text-xs font-medium text-slate-300">
-                  {city.trim() || t('onboarding.homeCityPlaceholder')} · {t('onboarding.estSeason')} · [{shortCode}]
-                </p>
+                {t('onboarding.liveStage')}
+              </span>
+              <button
+                type="button"
+                onClick={randomizeCrest}
+                data-i18n-bound="true"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <Dices className="h-3 w-3" />
+                <span>{t('onboarding.randomizeCrest')}</span>
+              </button>
+            </div>
 
-                {/* Live Home & Away Kit Swatch Preview */}
-                <div
-                  data-i18n-bound="true"
-                  className="mt-3.5 flex items-center gap-2 text-[10px] font-bold uppercase"
-                >
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-2.5 py-1 text-slate-200">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: primaryColor }} />
-                    {t('onboarding.homeKit')}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-2.5 py-1 text-slate-200">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: secondaryColor }} />
-                    {t('onboarding.awayKit')}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-2.5 py-1 text-slate-200">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: crest.accentColor }} />
-                    {t('onboarding.emblem')}
-                  </span>
-                </div>
+            {/* Hero Badge Showcase Card */}
+            <div
+              className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-xl border border-white/10 p-2.5 text-center"
+              style={{
+                background: `radial-gradient(circle at 50% 35%, ${primaryColor}35, rgba(7,11,20,0.94) 72%)`,
+              }}
+            >
+              <ClubShield
+                shortCode={shortCode}
+                primaryColor={primaryColor}
+                secondaryColor={secondaryColor}
+                crest={crest}
+                size="lg"
+              />
+              <h2
+                data-i18n-ignore="true"
+                className="mt-1.5 max-w-full truncate font-display text-xl font-extrabold uppercase tracking-wide text-white drop-shadow sm:text-2xl"
+              >
+                {name.trim() || t('onboarding.yourFranchise')}
+              </h2>
+              <p data-i18n-bound="true" className="truncate text-[10px] font-medium text-slate-300">
+                {city.trim() || t('onboarding.homeCityPlaceholder')} · {t('onboarding.estSeason')} · [{shortCode}]
+              </p>
+
+              {/* Live Home & Away Kit Swatch Preview */}
+              <div
+                data-i18n-bound="true"
+                className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[9px] font-bold uppercase"
+              >
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/75 px-2 py-0.5 text-slate-200">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: primaryColor }} />
+                  {t('onboarding.homeKit')}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/75 px-2 py-0.5 text-slate-200">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: secondaryColor }} />
+                  {t('onboarding.awayKit')}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/75 px-2 py-0.5 text-slate-200">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: crest.accentColor }} />
+                  {t('onboarding.emblem')}
+                </span>
               </div>
             </div>
 
             {/* 4 Quick-Start Pro Presets */}
-            <div>
+            <div className="shrink-0">
               <p
                 data-i18n-bound="true"
-                className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400"
+                className="mb-1 text-[9px] font-bold uppercase tracking-wider text-slate-400"
               >
                 {t('onboarding.presetsTitle')}
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 {CLUB_PRESETS.map((preset) => {
                   const selected = name === preset.name && city === preset.city;
                   return (
@@ -254,7 +255,7 @@ export const OnboardingScreen: React.FC = () => {
                       key={preset.id}
                       type="button"
                       onClick={() => applyPreset(preset.id)}
-                      className={`flex items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                      className={`flex items-center gap-2 rounded-lg border px-2 py-1 text-left transition ${
                         selected
                           ? 'border-sky-400 bg-sky-500/15'
                           : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
@@ -268,8 +269,8 @@ export const OnboardingScreen: React.FC = () => {
                         size="sm"
                       />
                       <div className="min-w-0" data-i18n-ignore="true">
-                        <p className="truncate text-xs font-bold text-white">{preset.name}</p>
-                        <p className="truncate text-[10px] text-slate-400">{preset.city}</p>
+                        <p className="truncate text-[10px] font-bold text-white">{preset.name}</p>
+                        <p className="truncate text-[9px] text-slate-400">{preset.city}</p>
                       </div>
                     </button>
                   );
@@ -279,46 +280,46 @@ export const OnboardingScreen: React.FC = () => {
           </div>
 
           {/* RIGHT CUSTOMIZER: Tabbed Modern Crest & Identity Designer */}
-          <div className="surface-card flex flex-col justify-between space-y-4 rounded-2xl p-5 backdrop-blur-md">
-            <div className="space-y-4">
-              {/* Customizer Tabs */}
-              <div
-                data-i18n-bound="true"
-                className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-1"
-              >
-                {([
-                  { id: 'identity', label: t('onboarding.tabIdentity'), icon: Palette },
-                  { id: 'shape', label: t('onboarding.tabShape'), icon: Shield },
-                  { id: 'emblem', label: t('onboarding.tabEmblem'), icon: Sparkles },
-                ] as const).map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setStudioTab(tab.id)}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
-                        studioTab === tab.id
-                          ? 'bg-sky-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="surface-card flex min-h-0 flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3 backdrop-blur-md">
+            {/* Customizer Tabs */}
+            <div
+              data-i18n-bound="true"
+              className="grid shrink-0 grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/80 p-1"
+            >
+              {([
+                { id: 'identity', label: t('onboarding.tabIdentity'), icon: Palette },
+                { id: 'shape', label: t('onboarding.tabShape'), icon: Shield },
+                { id: 'emblem', label: t('onboarding.tabEmblem'), icon: Sparkles },
+              ] as const).map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStudioTab(tab.id)}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      studioTab === tab.id
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
+            <div className="min-h-0 flex-1 overflow-hidden">
               {/* TAB 1: IDENTITY & COLORS */}
               {studioTab === 'identity' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex h-full flex-col justify-between gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label
                         htmlFor="club-name-input"
                         data-i18n-bound="true"
-                        className="mb-1 block text-xs font-semibold text-slate-300"
+                        className="mb-0.5 block text-[10px] font-semibold text-slate-300"
                       >
                         {t('onboarding.franchiseName')}
                       </label>
@@ -332,14 +333,14 @@ export const OnboardingScreen: React.FC = () => {
                         onChange={(e) => setName(e.target.value)}
                         placeholder="e.g. FC Cataluna"
                         data-i18n-ignore="true"
-                        className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white outline-none focus:border-sky-400"
+                        className="w-full rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="club-city-input"
                         data-i18n-bound="true"
-                        className="mb-1 block text-xs font-semibold text-slate-300"
+                        className="mb-0.5 block text-[10px] font-semibold text-slate-300"
                       >
                         {t('onboarding.homeCity')}
                       </label>
@@ -353,36 +354,36 @@ export const OnboardingScreen: React.FC = () => {
                         onChange={(e) => setCity(e.target.value)}
                         placeholder="e.g. Belgrade"
                         data-i18n-ignore="true"
-                        className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white outline-none focus:border-sky-400"
+                        className="w-full rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400"
                       />
                     </div>
                   </div>
 
                   {/* Primary Color + Custom Picker */}
                   <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <span data-i18n-bound="true" className="text-xs font-semibold text-slate-300">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span data-i18n-bound="true" className="text-[10px] font-semibold text-slate-300">
                         {t('onboarding.primaryColor')}
                       </span>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+                      <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-semibold text-sky-300">
                         <span>Custom</span>
                         <input
                           type="color"
                           value={primaryColor}
                           onChange={(e) => setPrimaryColor(e.target.value)}
-                          className="h-5 w-6 cursor-pointer rounded border border-slate-700 bg-transparent"
+                          className="h-4 w-5 cursor-pointer rounded border border-slate-700 bg-transparent"
                         />
                       </label>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {COLOR_SWATCHES.map((hex) => (
                         <button
                           key={`p-${hex}`}
                           type="button"
                           onClick={() => setPrimaryColor(hex)}
-                          className={`h-7 w-7 rounded-lg transition-transform ${
+                          className={`h-6 w-6 rounded-md transition-transform ${
                             primaryColor === hex
-                              ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-slate-900'
+                              ? 'scale-110 ring-2 ring-white ring-offset-1 ring-offset-slate-900'
                               : 'opacity-80 hover:opacity-100'
                           }`}
                           style={{ backgroundColor: hex }}
@@ -394,29 +395,29 @@ export const OnboardingScreen: React.FC = () => {
 
                   {/* Secondary Color + Custom Picker */}
                   <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <span data-i18n-bound="true" className="text-xs font-semibold text-slate-300">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span data-i18n-bound="true" className="text-[10px] font-semibold text-slate-300">
                         {t('onboarding.secondaryColor')}
                       </span>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+                      <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-semibold text-sky-300">
                         <span>Custom</span>
                         <input
                           type="color"
                           value={secondaryColor}
                           onChange={(e) => setSecondaryColor(e.target.value)}
-                          className="h-5 w-6 cursor-pointer rounded border border-slate-700 bg-transparent"
+                          className="h-4 w-5 cursor-pointer rounded border border-slate-700 bg-transparent"
                         />
                       </label>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {COLOR_SWATCHES.map((hex) => (
                         <button
                           key={`s-${hex}`}
                           type="button"
                           onClick={() => setSecondaryColor(hex)}
-                          className={`h-7 w-7 rounded-lg transition-transform ${
+                          className={`h-6 w-6 rounded-md transition-transform ${
                             secondaryColor === hex
-                              ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-slate-900'
+                              ? 'scale-110 ring-2 ring-white ring-offset-1 ring-offset-slate-900'
                               : 'opacity-80 hover:opacity-100'
                           }`}
                           style={{ backgroundColor: hex }}
@@ -430,21 +431,21 @@ export const OnboardingScreen: React.FC = () => {
 
               {/* TAB 2: SHIELD SILHOUETTE & PATTERN */}
               {studioTab === 'shape' && (
-                <div className="space-y-4">
+                <div className="flex h-full flex-col justify-between gap-2">
                   <div>
                     <span
                       data-i18n-bound="true"
-                      className="mb-2 block text-xs font-semibold text-slate-300"
+                      className="mb-1 block text-[10px] font-semibold text-slate-300"
                     >
                       {t('onboarding.shieldSilhouette')}
                     </span>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-6 gap-1.5">
                       {SHAPES.map((s) => (
                         <button
                           key={s.id}
                           type="button"
                           onClick={() => setCrest((c) => ({ ...c, shape: s.id }))}
-                          className={`flex flex-col items-center gap-1 rounded-xl border p-2.5 transition ${
+                          className={`flex flex-col items-center gap-0.5 rounded-lg border p-1.5 transition ${
                             crest.shape === s.id
                               ? 'border-sky-400 bg-sky-500/15 text-white'
                               : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
@@ -457,7 +458,7 @@ export const OnboardingScreen: React.FC = () => {
                             crest={{ ...crest, shape: s.id }}
                             size="sm"
                           />
-                          <span className="text-[11px] font-bold">{s.label}</span>
+                          <span className="truncate text-[9px] font-bold">{s.label}</span>
                         </button>
                       ))}
                     </div>
@@ -466,17 +467,17 @@ export const OnboardingScreen: React.FC = () => {
                   <div>
                     <span
                       data-i18n-bound="true"
-                      className="mb-2 block text-xs font-semibold text-slate-300"
+                      className="mb-1 block text-[10px] font-semibold text-slate-300"
                     >
                       {t('onboarding.kitPattern')}
                     </span>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       {PATTERNS.map((p) => (
                         <button
                           key={p.id}
                           type="button"
                           onClick={() => setCrest((c) => ({ ...c, pattern: p.id }))}
-                          className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
                             crest.pattern === p.id
                               ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
                               : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-white'
@@ -492,60 +493,53 @@ export const OnboardingScreen: React.FC = () => {
 
               {/* TAB 3: EMBLEM ICON, METALLIC TRIM & ACCENT */}
               {studioTab === 'emblem' && (
-                <div className="space-y-4">
+                <div className="flex h-full flex-col justify-between gap-2">
                   <div>
                     <span
                       data-i18n-bound="true"
-                      className="mb-2 block text-xs font-semibold text-slate-300"
+                      className="mb-1 block text-[10px] font-semibold text-slate-300"
                     >
                       {t('onboarding.centerEmblem')}
                     </span>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-4 gap-1.5">
                       {ICONS.map((ic) => (
                         <button
                           key={ic.id}
                           type="button"
                           onClick={() => setCrest((c) => ({ ...c, icon: ic.id }))}
-                          className={`flex flex-col items-center gap-1 rounded-xl border p-2 transition ${
+                          className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 transition ${
                             crest.icon === ic.id
                               ? 'border-amber-400 bg-amber-500/15 text-amber-200'
                               : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
                           }`}
                         >
-                          <ClubShield
-                            shortCode={shortCode}
-                            primaryColor={primaryColor}
-                            secondaryColor={secondaryColor}
-                            crest={{ ...crest, icon: ic.id }}
-                            size="sm"
-                          />
-                          <span className="text-[10px] font-bold">{ic.label}</span>
+                          <span className="truncate text-[10px] font-bold">{ic.label}</span>
                         </button>
                       ))}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <span
                         data-i18n-bound="true"
-                        className="mb-1.5 block text-xs font-semibold text-slate-300"
+                        className="mb-1 block text-[10px] font-semibold text-slate-300"
                       >
                         {t('onboarding.frameFinish')}
                       </span>
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-3 gap-1">
                         {FRAMES.map((fr) => (
                           <button
                             key={fr.id}
                             type="button"
                             onClick={() => setCrest((c) => ({ ...c, frame: fr.id }))}
-                            className={`rounded-xl border p-2 text-center text-[11px] font-bold transition ${
+                            className={`rounded-lg border p-1.5 text-center text-[9px] font-bold transition ${
                               crest.frame === fr.id
                                 ? 'border-white bg-slate-800 text-white'
                                 : 'border-slate-800 bg-slate-950/60 text-slate-400'
                             }`}
                           >
-                            <div className={`mx-auto mb-1 h-2 w-10 rounded-full bg-gradient-to-r ${fr.swatch}`} />
+                            <div className={`mx-auto mb-0.5 h-1.5 w-8 rounded-full bg-gradient-to-r ${fr.swatch}`} />
                             {fr.label}
                           </button>
                         ))}
@@ -555,19 +549,19 @@ export const OnboardingScreen: React.FC = () => {
                     <div>
                       <span
                         data-i18n-bound="true"
-                        className="mb-1.5 block text-xs font-semibold text-slate-300"
+                        className="mb-1 block text-[10px] font-semibold text-slate-300"
                       >
                         {t('onboarding.emblemAccent')}
                       </span>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-1.5">
                         {ACCENT_SWATCHES.map((hex) => (
                           <button
                             key={`a-${hex}`}
                             type="button"
                             onClick={() => setCrest((c) => ({ ...c, accentColor: hex }))}
-                            className={`h-7 w-7 rounded-lg transition-transform ${
+                            className={`h-6 w-6 rounded-md transition-transform ${
                               crest.accentColor === hex
-                                ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-slate-900'
+                                ? 'scale-110 ring-2 ring-white ring-offset-1 ring-offset-slate-900'
                                 : 'opacity-80 hover:opacity-100'
                             }`}
                             style={{ backgroundColor: hex }}
@@ -582,26 +576,26 @@ export const OnboardingScreen: React.FC = () => {
             </div>
 
             {/* Fair-Start Summary + Launch CTA */}
-            <div className="space-y-3 border-t border-slate-800 pt-3.5">
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-[11px] text-slate-400">
-                <div className="flex items-center gap-1.5" data-i18n-ignore="true">
-                  <Trophy className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  <span>
+            <div className="shrink-0 space-y-2 border-t border-slate-800 pt-2">
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-[10px] text-slate-400">
+                <div className="flex items-center gap-1" data-i18n-ignore="true">
+                  <Trophy className="h-3 w-3 shrink-0 text-emerald-400" />
+                  <span className="truncate">
                     <strong className="font-mono-num text-slate-200">{formatCurrency(STARTING_TREASURY, true)}</strong> ·{' '}
                     <strong className="font-mono-num text-slate-200">{STARTING_PRESTIGE}</strong>P
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                  <span>Football &amp; Basketball Starters</span>
+                <div className="flex items-center gap-1">
+                  <Users className="h-3 w-3 shrink-0 text-sky-400" />
+                  <span className="truncate">Football &amp; Basketball Starters</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Building2 className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                  <span>8-Building Lv.15 Shared Campus</span>
+                <div className="flex items-center gap-1">
+                  <Building2 className="h-3 w-3 shrink-0 text-cyan-400" />
+                  <span className="truncate">8-Building Lv.15 Shared Campus</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span>6 Unlockable Sports + Endgame</span>
+                <div className="flex items-center gap-1">
+                  <Sparkles className="h-3 w-3 shrink-0 text-amber-400" />
+                  <span className="truncate">6 Unlockable Sports + Endgame</span>
                 </div>
               </div>
 
@@ -609,7 +603,7 @@ export const OnboardingScreen: React.FC = () => {
                 id="found-franchise-btn"
                 type="submit"
                 data-i18n-bound="true"
-                className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold uppercase tracking-wide text-slate-950 shadow-lg transition hover:brightness-110 active:scale-[0.99]"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-slate-950 shadow-lg transition hover:brightness-110 active:scale-[0.99]"
                 style={{ backgroundColor: primaryColor === '#0F172A' ? '#38BDF8' : primaryColor }}
               >
                 <span>{t('onboarding.foundCta')}</span>
