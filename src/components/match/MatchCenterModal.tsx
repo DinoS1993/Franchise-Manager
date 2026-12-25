@@ -64,7 +64,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     updateDetailedTactics,
   } = useGame();
   const config = getSportConfig(session.sportId);
-  const division = franchise?.sports[session.sportId];
+  const division = franchise?.sports[session.sportId] ?? session.previewDivision;
   const subRules = SPORT_SUB_RULES[session.sportId];
   const formations = SPORT_FORMATIONS[session.sportId];
 
@@ -76,6 +76,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [playing, setPlaying] = useState(isReplay);
   const [speed, setSpeed] = useState<Speed>(1);
   const [visualEngine, setVisualEngineState] = useState<MatchVisualEngine>(() => {
+    if (session.force3D) return '3d';
     try {
       const saved = localStorage.getItem('fm_match_visual_engine');
       return saved === '3d' ? '3d' : 'broadcast';
@@ -158,13 +159,16 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     setVisibleCount(1);
     setPlaying(session.mode === 'replay');
     setTeamTalkDone(session.mode === 'replay');
+    if (session.force3D) {
+      setVisualEngineState('3d');
+    }
     setPeriodBreakPrompt(null);
     setKnockedStarterId(null);
     handledPeriodBreakIdRef.current = '';
     lastPlayedEventIdRef.current = '';
     playedVictoryRef.current = false;
     finalizedRef.current = session.committed;
-  }, [session.match, session.mode, session.committed]);
+  }, [session.match, session.mode, session.committed, session.force3D]);
 
   // Manage live ambient stadium crowd bed during active match playback
   useEffect(() => {
@@ -391,7 +395,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const handleTacticSwitch = (next: TacticStyle) => {
     if (next === liveTactic || isFinished || isReplay) return;
     setLiveTactic(next);
-    updateDetailedTactics(session.sportId, { mentality: next });
+    if (!session.previewDivision) {
+      updateDetailedTactics(session.sportId, { mentality: next });
+    }
     applyLiveCoachingImpact(
       next,
       liveStarterIds,
@@ -406,7 +412,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     const preset = formations.find((f) => f.id === formationId);
     if (!preset) return;
     setLiveFormation(formationId);
-    updateDetailedTactics(session.sportId, { formation: formationId });
+    if (!session.previewDivision) {
+      updateDetailedTactics(session.sportId, { formation: formationId });
+    }
     applyLiveCoachingImpact(
       liveTactic,
       liveStarterIds,
@@ -531,8 +539,14 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
   const liveOdds = useMemo(() => {
     if (!franchise || !division) return null;
+    const effectiveState = franchise.sports[session.sportId]
+      ? franchise
+      : {
+          ...franchise,
+          sports: { ...franchise.sports, [session.sportId]: division },
+        };
     const basePrediction = predictMatchProbability({
-      state: franchise,
+      state: effectiveState,
       sportId: session.sportId,
       homeTeam: session.homeTeam,
       awayTeam: session.awayTeam,

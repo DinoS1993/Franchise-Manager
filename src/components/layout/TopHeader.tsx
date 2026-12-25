@@ -570,11 +570,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                       <button
                         type="button"
                         onClick={() => {
-                          const targetSport = franchise.unlockedSports.includes(showcaseSport)
-                            ? showcaseSport
-                            : franchise.activeSportId;
                           setMenuOpen(false);
-                          playScrimmage(targetSport);
+                          playScrimmage(showcaseSport, { allowPreview: true, force3D: true });
                         }}
                         className="inline-flex items-center justify-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/20 px-2 py-1.5 text-[10px] font-extrabold text-violet-200 hover:bg-violet-500/30"
                       >

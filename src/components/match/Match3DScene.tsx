@@ -738,9 +738,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     standDisposables.push(concreteMat, seatRowMat, stairMat, vomitoryMat, railMat, midRibbonMat);
 
     // Clean 3D tiered concrete architectural fallback ONLY shown if no grandstand `.glb` exists on disk
+    const fallbackSouthGroup = new THREE.Group();
+    const fallbackWestGroup = new THREE.Group();
+    fallbackStandsGroup.add(fallbackSouthGroup, fallbackWestGroup);
+
     for (let tier = 0; tier < 5; tier++) {
       const y = 0.72 + tier * 1.15;
       const zFar = -(halfWid + 3.0 + tier * 1.45);
+      const zNear = halfWid + 3.0 + tier * 1.45;
       const mat = tier % 2 === 0 ? concreteMat : seatRowMat;
       const farGeo = new THREE.BoxGeometry(dims.length + 12, 1.1, 1.5);
       const sideGeo = new THREE.BoxGeometry(1.5, 1.1, dims.width + 10);
@@ -750,12 +755,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       stepFar.position.set(0, y, zFar);
       fallbackStandsGroup.add(stepFar);
 
+      const stepSouth = new THREE.Mesh(farGeo, mat);
+      stepSouth.position.set(0, y, zNear);
+      fallbackSouthGroup.add(stepSouth);
+
       const xSide = halfLen + 3.0 + tier * 1.45;
-      for (const side of [-1, 1]) {
-        const stepS = new THREE.Mesh(sideGeo, mat);
-        stepS.position.set(side * xSide, y, -0.5);
-        fallbackStandsGroup.add(stepS);
-      }
+      const stepWest = new THREE.Mesh(sideGeo, mat);
+      stepWest.position.set(-xSide, y, 0);
+      fallbackWestGroup.add(stepWest);
+
+      const stepEast = new THREE.Mesh(sideGeo, mat);
+      stepEast.position.set(xSide, y, 0);
+      fallbackStandsGroup.add(stepEast);
     }
 
     // Vertical concrete stair aisles & recessed vomitory entrances on fallback 3D tiers
@@ -787,13 +798,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     fallbackStandsGroup.add(frontRail, midRibbon);
     scene.add(fallbackStandsGroup);
 
-    // Mount REAL 3D Artist-Modeled Grandstands (`venue-*.glb` -> `stadium-grandstand.glb` / `indoor-grandstand.glb`)
+    // Mount REAL 3D Artist-Modeled Grandstands on ALL 4 SIDES (`north`, `south`, `west`, `east`)
+    // Visibility of `south` vs `west` switches automatically with camera mode (Broadcast vs Endzone)!
     const realStands = mountReal3DGrandstands({
       sportId,
       halfL: halfLen,
       halfW: halfWid,
       clubPrimary: homeColor,
       includeSides: true,
+      includeSouth: true,
     });
     scene.add(realStands.group);
     void realStands.loaded.then((hasReal) => {
@@ -802,14 +815,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
     });
 
-    // Mount REAL Decimated 3D Human Crowd (`crowd-fan-1/2/3.glb` — 3 InstancedMesh draw calls, ZERO pills!)
+    // Mount REAL Decimated 3D Human Crowd on ALL 4 SIDES (`crowd-fan-1/2/3.glb`)
     const realCrowd3D = createReal3DInstancedCrowd({
       halfL: halfLen,
       halfW: halfWid,
       homeColor,
       awayColor,
-      rows: 5,
+      rows: 6,
       includeSides: true,
+      includeSouth: true,
     });
     scene.add(realCrowd3D.group);
 
@@ -852,24 +866,30 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       scene.add(cone);
     }
 
-    // Hanging Center-Court Jumbotron for Indoor Arenas
+    // Hanging Center-Court Jumbotron for Indoor Arenas (kept high above camera sightlines)
     if (dims.isIndoor) {
       const jumbo = new THREE.Mesh(
-        new THREE.BoxGeometry(5.4, 2.2, 5.4),
+        new THREE.BoxGeometry(5.4, 2.0, 5.4),
         new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x0ea5e9, emissiveIntensity: 0.25 })
       );
-      jumbo.position.set(0, 12.5, 0);
+      jumbo.position.set(0, 18.0, 0);
       scene.add(jumbo);
     }
 
-    // Perimeter LED Sponsor Boards
+    // Perimeter LED Sponsor Boards (North always visible; South shown cleanly in Endzone camera)
     const ledTex = createLedBoardTexture();
-    const ledBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(dims.length + 2, 1.15, 0.28),
-      new THREE.MeshBasicMaterial({ map: ledTex })
-    );
+    const ledBoardGeo = new THREE.BoxGeometry(dims.length + 2, 1.15, 0.28);
+    const ledBoardMat = new THREE.MeshBasicMaterial({ map: ledTex });
+    standDisposables.push(ledBoardGeo, ledBoardMat);
+    const ledBoard = new THREE.Mesh(ledBoardGeo, ledBoardMat);
     ledBoard.position.set(0, 0.58, -(halfWid + 1.35));
     scene.add(ledBoard);
+
+    const ledBoardSouth = new THREE.Mesh(ledBoardGeo, ledBoardMat);
+    ledBoardSouth.position.set(0, 0.58, halfWid + 1.35);
+    ledBoardSouth.rotation.y = Math.PI;
+    ledBoardSouth.visible = false;
+    scene.add(ledBoardSouth);
 
     // Sport-Specific 3D Goals, Hoops, or Nets
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
@@ -1586,6 +1606,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const dt = Math.min(0.05, Math.max(0.001, (timeMs - prevFrameMs) / 1000));
       prevFrameMs = timeMs;
       const cur = stateRef.current;
+
+      // Toggle camera-side stands & crowd so ALL 3 visible sides (Left, Far, Right) ALWAYS have
+      // full stitched 3D grandstands & 3D crowd while NEVER blocking the camera behind the viewer!
+      const isEndzoneCam = cur.cameraMode === 'endzone';
+      realStands.sides.north.visible = true;
+      realStands.sides.east.visible = true;
+      realStands.sides.south.visible = isEndzoneCam;
+      realStands.sides.west.visible = !isEndzoneCam;
+      realCrowd3D.sides.north.visible = true;
+      realCrowd3D.sides.east.visible = true;
+      realCrowd3D.sides.south.visible = isEndzoneCam;
+      realCrowd3D.sides.west.visible = !isEndzoneCam;
+      fallbackSouthGroup.visible = isEndzoneCam;
+      fallbackWestGroup.visible = !isEndzoneCam;
+      ledBoardSouth.visible = isEndzoneCam;
 
       if (cur.latestEvent && cur.latestEvent.id !== lastEventIdSeen) {
         lastEventIdSeen = cur.latestEvent.id;

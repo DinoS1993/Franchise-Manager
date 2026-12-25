@@ -623,24 +623,29 @@ export function createFull3DVenueEnvironment(params: {
     }
   }
 
-  // 3A. Priority 1: Real Artist-Modeled 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`)
+  // 3A. Priority 1: Stitched Human-Scale 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`)
+  const ceremonyStandHalfW = Math.max(halfW, bowlRadius - 1.2);
   const grandstands = mountReal3DGrandstands({
     sportId,
-    halfL,
-    halfW: Math.max(halfW, bowlRadius - 2.0),
+    halfL: Math.max(halfL, 22),
+    halfW: ceremonyStandHalfW,
     clubPrimary: club.primaryColor,
     includeSides: true,
+    includeSouth: false,
+    standGap: 2.2,
   });
   root.add(grandstands.group);
 
-  // 3B. Priority 1: Real Decimated 3D Human Crowd (`crowd-fan-1/2/3.glb` — 3 InstancedMesh draw calls!)
+  // 3B. Priority 1: Dense Human-Scale 3D Human Crowd (`crowd-fan-1/2/3.glb` — 7 packed rows!)
   const crowd3D = createReal3DInstancedCrowd({
-    halfL,
-    halfW: Math.max(halfW, bowlRadius - 2.0),
+    halfL: Math.max(halfL, 22),
+    halfW: ceremonyStandHalfW,
     homeColor: club.primaryColor,
     awayColor: club.secondaryColor,
-    rows: 5,
+    rows: 7,
     includeSides: true,
+    includeSouth: false,
+    standGap: 2.2,
   });
   root.add(crowd3D.group);
 

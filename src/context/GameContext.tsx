@@ -55,10 +55,12 @@ import {
 import { commitCupMatchResult, prepareCupMatch } from '../engine/cup';
 import { resolveManagerDilemma } from '../engine/dilemmas';
 import {
+  createSportDivision,
   resolveDivisionLeadership,
   setDivisionLeadership,
   startNextSeason,
 } from '../engine/league';
+import { createRng } from '../engine/rng';
 import {
   buildFacilityRevealPayload,
   buildTrophyCeremonyPayload,
@@ -133,6 +135,7 @@ import type {
   PublicClubSnapshot,
   RewardedAdType,
   SponsorContractStyle,
+  SportDivisionState,
   SportId,
   StaffRoleId,
   StoreSkuId,
@@ -153,6 +156,10 @@ export interface ActiveMatchSession {
   cupMatchId?: string;
   cupStage?: 'quarterfinal' | 'semifinal' | 'final';
   pvpOpponent?: PublicClubSnapshot;
+  /** Ephemeral division used when previewing a locked sport in the 3D Showcase Tester. */
+  previewDivision?: SportDivisionState;
+  /** Opens directly in the 3D Match Engine view (used by 3D Showcase Tester). */
+  force3D?: boolean;
   homeTeam: LeagueTeam;
   awayTeam: LeagueTeam;
   match: MatchResult;
@@ -240,7 +247,7 @@ export interface GameContextValue {
   unlockSport: (sportId: SportId) => void;
   playMatch: (sportId: SportId, useExpressTokens?: boolean) => void;
   playCupMatch: (sportId: SportId) => void;
-  playScrimmage: (sportId: SportId) => void;
+  playScrimmage: (sportId: SportId, opts?: { allowPreview?: boolean; force3D?: boolean }) => void;
   playMatchday: () => void;
   challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
   challengeClubByCode: (codeOrQuery: string, sportId: SportId) => Promise<boolean>;
@@ -985,16 +992,31 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const playScrimmage = useCallback(
-    (sportId: SportId) => {
+    (sportId: SportId, opts?: { allowPreview?: boolean; force3D?: boolean }) => {
       const current = franchiseRef.current;
       if (!current || sessionRef.current) return;
-      const div = current.sports[sportId];
-      if (!div) return;
       const ts = Date.now();
+      const existingDiv = current.sports[sportId];
+      if (!existingDiv && !opts?.allowPreview) return;
+
+      const previewDivision = existingDiv
+        ? undefined
+        : createSportDivision(sportId, current.club, 1, createRng(ts), []);
+      const div = existingDiv ?? previewDivision!;
+      const simState = existingDiv
+        ? current
+        : {
+            ...current,
+            sports: {
+              ...current.sports,
+              [sportId]: div,
+            },
+          };
+
       const userTeam = div.teams.find((t) => t.isUser)!;
       const sparringOpp = div.teams.find((t) => !t.isUser) ?? div.teams[1];
       const match = simulateMatch({
-        state: current,
+        state: simState,
         sportId,
         mode: 'scrimmage',
         season: div.season,
@@ -1006,6 +1028,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextSession: ActiveMatchSession = {
         mode: 'scrimmage',
         sportId,
+        previewDivision,
+        force3D: opts?.force3D,
         homeTeam: userTeam,
         awayTeam: sparringOpp,
         match,
@@ -1107,8 +1131,18 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       const sess = sessionRef.current;
       if (!current || !sess || sess.committed || sess.mode === 'replay') return null;
+      const simState =
+        current.sports[sess.sportId] || !sess.previewDivision
+          ? current
+          : {
+              ...current,
+              sports: {
+                ...current.sports,
+                [sess.sportId]: sess.previewDivision,
+              },
+            };
       return simulateMatch({
-        state: current,
+        state: simState,
         sportId: sess.sportId,
         mode: sess.mode,
         allowDrawsOverride: sess.mode === 'cup' ? false : undefined,
@@ -1153,7 +1187,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else if (sess.mode === 'pvp' && sess.pvpOpponent) {
         commitFranchise(applyPvpMatchResult(current, sess.pvpOpponent, finalMatch, ts));
-      } else if (sess.mode === 'scrimmage') {
+      } else if (sess.mode === 'scrimmage' && !sess.previewDivision) {
         // Scrimmage gives tactical sharpness + quest progress + Pass XP with zero league risk!
         const next = recordQuestProgress(
           {
