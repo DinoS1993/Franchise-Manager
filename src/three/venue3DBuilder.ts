@@ -664,7 +664,7 @@ export function createFull3DVenueEnvironment(params: {
     includeSides: true,
     includeSouth: false,
     standGap: 2.0,
-    fanHeight: 1.92,
+    fanHeight: 2.05,
     layoutPromise: grandstands.layout,
   });
   root.add(crowd3D.group);

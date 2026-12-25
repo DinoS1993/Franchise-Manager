@@ -157,13 +157,65 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vUv;
   varying float vWaveH;
 
-  // Lightweight procedural caustic shimmer + animated wave normals (zero texture lookups!)
+  // Fast 2D hash & smooth value noise for organic non-repeating water patterns
+  vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+  }
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  // Organic cellular Voronoi ridge caustics (zero repeating grid lines!)
+  float voronoiRidge(vec2 p, float t) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float f1 = 8.0;
+    float f2 = 8.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = hash22(n + g);
+        o = 0.5 + 0.42 * sin(t * 1.35 + 6.2831 * o);
+        vec2 r = g + o - f;
+        float d = dot(r, r);
+        if (d < f1) {
+          f2 = f1;
+          f1 = d;
+        } else if (d < f2) {
+          f2 = d;
+        }
+      }
+    }
+    // Crisp bright cell-boundary ridge where refracted light converges
+    float edge = sqrt(f2) - sqrt(f1);
+    return 1.0 - smoothstep(0.0, 0.24, edge);
+  }
+
+  // Non-orthogonal multi-directional wave height for organic specular sparkle
   float waveField(vec2 p, float t) {
-    float a = sin(p.x * 1.15 + t * 1.9 + sin(p.y * 0.9 - t * 1.1) * 0.8);
-    float b = cos(p.y * 1.35 - t * 1.65 + cos(p.x * 0.85 + t * 1.3) * 0.7);
-    float c = sin((p.x + p.y) * 1.65 - t * 2.4);
-    float d = cos((p.x - p.y * 1.2) * 2.2 + t * 2.8);
-    return (a + b) * 0.32 + c * 0.22 + d * 0.14;
+    float w = 0.0;
+    w += sin(dot(p, vec2(0.92, 0.39)) * 1.45 + t * 1.85) * 0.28;
+    w += sin(dot(p, vec2(-0.54, 0.84)) * 1.95 - t * 2.15) * 0.24;
+    w += cos(dot(p, vec2(0.31, -0.95)) * 2.65 + t * 2.65) * 0.18;
+    w += sin(dot(p, vec2(-0.88, -0.47)) * 3.45 - t * 3.10) * 0.12;
+    w += (valueNoise(p * 1.35 + vec2(t * 0.42, -t * 0.31)) - 0.5) * 0.36;
+    return w;
   }
 
   void main() {
@@ -173,62 +225,94 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float hx = waveField(p + vec2(eps, 0.0), uTime);
     float hz = waveField(p + vec2(0.0, eps), uTime);
 
-    vec3 N = normalize(vec3((h0 - hx) * 1.45, 1.0, (h0 - hz) * 1.45));
+    // Organic domain-warped dual-layer Voronoi caustics (rotated at irrational angles)
+    vec2 warp = vec2(
+      valueNoise(p * 0.36 + vec2(uTime * 0.22, -uTime * 0.16)),
+      valueNoise(p * 0.36 + vec2(-uTime * 0.19, uTime * 0.25) + 17.3)
+    ) * 0.85;
+    mat2 rot1 = mat2(0.945, -0.326, 0.326, 0.945);
+    mat2 rot2 = mat2(0.682, 0.731, -0.731, 0.682);
+    float c1 = voronoiRidge(rot1 * (p * 0.40 + warp) + vec2(uTime * 0.15, uTime * 0.09), uTime);
+    float c2 = voronoiRidge(rot2 * (p * 0.62 - warp * 0.65) + vec2(-uTime * 0.12, uTime * 0.17), uTime * 1.18 + 3.1);
+    float caustic = clamp(c1 * 0.65 + c2 * 0.52, 0.0, 1.0);
+    caustic = pow(caustic, 1.35) * 0.46;
+
+    // Turbulent bubbly swimmer wakes & ball splash animation
+    float foam = 0.0;
+    vec2 splashNormalKick = vec2(0.0);
+    float nFast = valueNoise(p * 3.6 + vec2(uTime * 1.6, -uTime * 1.3));
+    float nMicro = valueNoise(p * 7.8 - vec2(uTime * 2.4, uTime * 1.9));
+    float chopNoise = nFast * 0.62 + nMicro * 0.38;
+
+    for (int i = 0; i < ${MAX_RIPPLES}; i++) {
+      if (i >= uRippleCount) break;
+      vec4 rp = uRipples[i];
+      if (rp.z <= 0.01) continue;
+      vec2 delta = p - rp.xy;
+      float dist = length(delta);
+      float rad = max(0.45, rp.w);
+      if (dist < rad * 2.35) {
+        float normD = dist / rad;
+        float ang = atan(delta.y, delta.x);
+        float angWarp = sin(ang * 5.0 + uTime * 4.2 + float(i) * 1.7) * 0.14
+                      + cos(ang * 9.0 - uTime * 5.8 + float(i) * 2.3) * 0.08;
+        float warpedD = max(0.0, normD + angWarp);
+
+        // Animated outward-expanding broken splash ripples
+        float wavePhase = warpedD * 11.5 - uTime * 8.4 + float(i) * 1.3;
+        float ringCrest = smoothstep(0.32, 0.96, sin(wavePhase) * 0.5 + 0.5);
+        float ringEnv = (1.0 - smoothstep(0.35, 2.25, warpedD)) * smoothstep(0.18, 0.58, warpedD);
+        float brokenRings = ringCrest * ringEnv * smoothstep(0.24, 0.78, chopNoise);
+
+        // Bubbly turbulent white froth core around swimmer strokes / ball impact
+        float coreMask = 1.0 - smoothstep(0.12, 0.95, warpedD);
+        float frothyCore = coreMask * smoothstep(0.22, 0.72, chopNoise + coreMask * 0.38);
+
+        // Outer spray droplets breaking off the wake
+        float spray = (1.0 - smoothstep(0.45, 1.45, warpedD)) * smoothstep(0.68, 0.88, nMicro) * 0.55;
+
+        float localSplash = (brokenRings * 0.68 + frothyCore * 0.82 + spray) * rp.z;
+        foam += localSplash;
+
+        // Perturb surface normal along radial splash rings so floodlights sparkle on splashes
+        vec2 dir2 = delta / max(0.001, dist);
+        splashNormalKick += dir2 * cos(wavePhase) * ringEnv * rp.z * 0.42;
+      }
+    }
+
+    vec3 N = normalize(vec3((h0 - hx) * 1.45 + splashNormalKick.x, 1.0, (h0 - hz) * 1.45 + splashNormalKick.y));
     vec3 V = normalize(cameraPosition - vWorldPos);
 
     // Fresnel term: clearer turquoise looking down into basin, brighter reflection at grazing angles
     float ndotv = clamp(dot(N, V), 0.0, 1.0);
-    float fresnel = pow(1.0 - ndotv, 2.6);
+    float fresnel = pow(1.0 - ndotv, 2.5);
 
     // Crisp overhead arena floodlight specular sparkle
     vec3 L1 = normalize(vec3(0.38, 0.86, 0.34));
     vec3 L2 = normalize(vec3(-0.42, 0.82, -0.38));
     vec3 H1 = normalize(L1 + V);
     vec3 H2 = normalize(L2 + V);
-    float spec1 = pow(max(dot(N, H1), 0.0), 88.0) * 1.25;
-    float spec2 = pow(max(dot(N, H2), 0.0), 64.0) * 0.65;
-
-    // Shimmering aqua caustic web across surface
-    float c1 = abs(sin(p.x * 1.7 + uTime * 1.5 + sin(p.y * 1.4 - uTime * 1.1)));
-    float c2 = abs(cos(p.y * 1.9 - uTime * 1.3 + cos(p.x * 1.3 + uTime * 1.2)));
-    float caustic = pow(1.0 - min(c1, c2), 4.0) * 0.38;
+    float spec1 = pow(max(dot(N, H1), 0.0), 84.0) * 1.3;
+    float spec2 = pow(max(dot(N, H2), 0.0), 58.0) * 0.7;
 
     // Rich Olympic turquoise -> deep sapphire water palette
-    vec3 deepAqua = vec3(0.02, 0.38, 0.62);
-    vec3 brightCyan = vec3(0.08, 0.68, 0.88);
+    vec3 deepAqua = vec3(0.02, 0.39, 0.63);
+    vec3 brightCyan = vec3(0.07, 0.67, 0.86);
     vec3 skyReflect = vec3(0.76, 0.93, 1.0);
-    vec3 waterCol = mix(deepAqua, brightCyan, 0.45 + vWaveH * 7.0 + caustic * 0.5);
-    waterCol += vec3(0.55, 0.92, 1.0) * caustic;
-    waterCol = mix(waterCol, skyReflect, fresnel * 0.52);
+    vec3 waterCol = mix(deepAqua, brightCyan, clamp(0.42 + vWaveH * 6.5 + caustic * 0.55, 0.0, 1.0));
+    waterCol += vec3(0.56, 0.93, 1.0) * caustic;
+    waterCol = mix(waterCol, skyReflect, fresnel * 0.48);
 
-    // Dynamic swimmer wakes & ball splash foam rings
-    float foam = 0.0;
-    for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-      if (i >= uRippleCount) break;
-      vec4 rp = uRipples[i];
-      if (rp.z <= 0.01) continue;
-      float dist = length(p - rp.xy);
-      float rad = max(0.45, rp.w);
-      if (dist < rad * 1.9) {
-        float normD = dist / rad;
-        // Expanding concentric wake rings + bubbly core foam around swimmer shoulders/arms
-        float rings = sin(normD * 10.5 - uTime * 7.2) * 0.5 + 0.5;
-        float ringMask = smoothstep(1.85, 0.35, normD) * smoothstep(0.15, 0.55, normD);
-        float coreSplash = smoothstep(0.72, 0.08, normD) * 0.52;
-        foam += (pow(rings, 2.4) * ringMask * 0.65 + coreSplash) * rp.z;
-      }
-    }
-
-    // Subtle white meniscus shimmer along all 4 inner pool walls
+    // Subtle organic meniscus foam along all 4 inner pool walls
     float edgeDist = min(uHalfSize.x - abs(p.x), uHalfSize.y - abs(p.y));
-    float wallFoam = smoothstep(0.42, 0.0, edgeDist) * (0.28 + 0.14 * sin(uTime * 3.0 + (p.x + p.y) * 2.5));
-    foam = clamp(foam + wallFoam, 0.0, 0.92);
+    float wallFoam = (1.0 - smoothstep(0.0, 0.38, edgeDist)) * (0.22 + 0.24 * nFast);
+    foam = clamp(foam + wallFoam, 0.0, 0.95);
 
-    vec3 finalCol = mix(waterCol, vec3(0.92, 0.98, 1.0), foam * 0.82);
+    vec3 finalCol = mix(waterCol, vec3(0.94, 0.99, 1.0), foam * 0.86);
     finalCol += vec3(1.0, 0.99, 0.95) * (spec1 + spec2);
 
     // Semi-transparent center so submerged mosaic tiles & lower bodies tint underwater naturally!
-    float alpha = clamp(0.50 + fresnel * 0.32 + foam * 0.36 + (spec1 + spec2) * 0.25, 0.48, 0.92);
+    float alpha = clamp(0.48 + fresnel * 0.30 + foam * 0.40 + (spec1 + spec2) * 0.24, 0.46, 0.94);
     gl_FragColor = vec4(finalCol, alpha);
   }
 `;

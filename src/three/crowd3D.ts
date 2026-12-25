@@ -548,150 +548,108 @@ export function mountReal3DGrandstands(params: {
   };
 }
 
+interface ExtractedFanPart {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+}
+
 /**
- * Extracts and merges ALL usable meshes from a decimated 3D fan `.glb`
- * (`public/models/baked/crowd-fan-1/2/3.glb`) and normalizes cleanly to `targetHeight`
- * using 2nd–98th percentile vertex height so stray/outlier vertices or multi-material
- * splits can NEVER shrink spectators down to tiny dots.
+ * Extracts all sub-meshes of a decimated 3D fan `.glb` (`public/models/baked/crowd-fan-1/2/3.glb`)
+ * while preserving each primitive's exact original material/UVs, and applies a single clean uniform
+ * full-body Box3 normalization to `targetHeight` with a hard seat-width guard so spectators ALWAYS
+ * stay crisp human silhouettes (never tiny ants and never inflated giant heads!).
  */
-function extractFirstMesh(
+function extractFanParts(
   root: THREE.Object3D,
   targetHeight: number
-): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
+): ExtractedFanPart[] | null {
   root.updateMatrixWorld(true);
 
-  const collected: THREE.Mesh[] = [];
+  const rawParts: { geo: THREE.BufferGeometry; mat: THREE.Material }[] = [];
   root.traverse((obj) => {
     const m = obj as THREE.Mesh;
-    if (m.isMesh && m.geometry && m.geometry.getAttribute('position')) {
-      collected.push(m);
+    if (!m.isMesh || !m.geometry || !m.geometry.getAttribute('position')) return;
+    const geo = m.geometry.clone();
+    geo.applyMatrix4(m.matrixWorld);
+    const rawMat = Array.isArray(m.material) ? m.material[0] : m.material;
+    const mat =
+      rawMat instanceof THREE.MeshStandardMaterial
+        ? rawMat.clone()
+        : new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.72, metalness: 0.04 });
+    if (mat instanceof THREE.MeshStandardMaterial) {
+      mat.roughness = Math.max(0.62, mat.roughness);
+      mat.metalness = Math.min(0.08, mat.metalness);
     }
+    rawParts.push({ geo, mat });
   });
-  if (collected.length === 0) return null;
 
-  let primaryMesh = collected[0];
-  let primaryVerts = 0;
-  let totalVerts = 0;
-  let allHaveUv = true;
+  if (rawParts.length === 0) return null;
 
-  const bakedGeos: THREE.BufferGeometry[] = [];
-  for (const m of collected) {
-    const baseGeo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    baseGeo.applyMatrix4(m.matrixWorld);
-    if (!baseGeo.getAttribute('normal')) {
-      baseGeo.computeVertexNormals();
+  // Measure the FULL human bounding box across all primitives (never vertex-count percentile
+  // which locks onto high-poly heads after Blender decimation!).
+  const fullBox = new THREE.Box3();
+  const partBox = new THREE.Box3();
+  for (const p of rawParts) {
+    p.geo.computeBoundingBox();
+    if (p.geo.boundingBox) {
+      partBox.copy(p.geo.boundingBox);
+      fullBox.union(partBox);
     }
-    const posAttr = baseGeo.getAttribute('position');
-    const count = posAttr?.count ?? 0;
-    if (count === 0) {
-      baseGeo.dispose();
-      continue;
+  }
+  if (fullBox.isEmpty()) {
+    for (const p of rawParts) {
+      p.geo.dispose();
+      p.mat.dispose();
     }
-    if (!baseGeo.getAttribute('uv')) {
-      allHaveUv = false;
+    return null;
+  }
+
+  let minY = fullBox.min.y;
+  let maxY = fullBox.max.y;
+  const cx = (fullBox.min.x + fullBox.max.x) * 0.5;
+  const cz = (fullBox.min.z + fullBox.max.z) * 0.5;
+  const rawW = Math.max(0.05, fullBox.max.x - fullBox.min.x);
+  let rawH = Math.max(0.05, maxY - minY);
+
+  // Only if a stray glitch vertex stretches vertical aspect ratio > 5.5:1, trim extreme 0.5% tails
+  if (rawH / rawW > 5.5) {
+    const allY: number[] = [];
+    for (const p of rawParts) {
+      const pos = p.geo.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) allY.push(pos.getY(i));
     }
-    if (count > primaryVerts) {
-      primaryVerts = count;
-      primaryMesh = m;
+    if (allY.length > 20) {
+      allY.sort((a, b) => a - b);
+      minY = allY[Math.floor(allY.length * 0.005)];
+      maxY = allY[Math.min(allY.length - 1, Math.floor(allY.length * 0.995))];
+      rawH = Math.max(0.05, maxY - minY);
     }
-    totalVerts += count;
-    bakedGeos.push(baseGeo);
   }
 
-  if (totalVerts === 0) return null;
-
-  const mergedPos = new Float32Array(totalVerts * 3);
-  const mergedNorm = new Float32Array(totalVerts * 3);
-  const mergedUv = allHaveUv ? new Float32Array(totalVerts * 2) : null;
-
-  let vOffset = 0;
-  for (const g of bakedGeos) {
-    const pos = g.getAttribute('position');
-    const norm = g.getAttribute('normal');
-    const uv = g.getAttribute('uv');
-    const count = pos.count;
-    for (let i = 0; i < count; i++) {
-      const dst3 = (vOffset + i) * 3;
-      mergedPos[dst3] = pos.getX(i);
-      mergedPos[dst3 + 1] = pos.getY(i);
-      mergedPos[dst3 + 2] = pos.getZ(i);
-      if (norm) {
-        mergedNorm[dst3] = norm.getX(i);
-        mergedNorm[dst3 + 1] = norm.getY(i);
-        mergedNorm[dst3 + 2] = norm.getZ(i);
-      } else {
-        mergedNorm[dst3 + 1] = 1;
-      }
-      if (mergedUv && uv) {
-        const dst2 = (vOffset + i) * 2;
-        mergedUv[dst2] = uv.getX(i);
-        mergedUv[dst2 + 1] = uv.getY(i);
-      }
-    }
-    vOffset += count;
-    g.dispose();
+  // Uniform true human scale + hard seat-width guard (never wider than 0.80m per seat!)
+  let s = targetHeight / rawH;
+  const maxSeatWidth = 0.80;
+  if (rawW * s > maxSeatWidth) {
+    s = maxSeatWidth / rawW;
   }
 
-  // Compute robust percentile bounds (2nd–98th percentile Y, 10th–90th X/Z) so stray decimated
-  // or armature-offset vertices NEVER inflate bounding height and shrink the human silhouette!
-  const xs = new Float32Array(totalVerts);
-  const ys = new Float32Array(totalVerts);
-  const zs = new Float32Array(totalVerts);
-  for (let i = 0; i < totalVerts; i++) {
-    xs[i] = mergedPos[i * 3];
-    ys[i] = mergedPos[i * 3 + 1];
-    zs[i] = mergedPos[i * 3 + 2];
-  }
-  xs.sort();
-  ys.sort();
-  zs.sort();
+  const parts: ExtractedFanPart[] = rawParts.map(({ geo, mat }) => {
+    geo.translate(-cx, -minY, -cz);
+    // Clean, undistorted uniform height with a subtle 1.1x athletic shoulder presence
+    geo.scale(s * 1.1, s, s * 1.1);
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    return { geometry: geo, material: mat };
+  });
 
-  const p02Y = ys[Math.floor(totalVerts * 0.02)];
-  const p98Y = ys[Math.min(totalVerts - 1, Math.floor(totalVerts * 0.98))];
-  const bodyH = Math.max(0.05, p98Y - p02Y);
-  const cx = (xs[Math.floor(totalVerts * 0.1)] + xs[Math.floor(totalVerts * 0.9)]) * 0.5;
-  const cz = (zs[Math.floor(totalVerts * 0.1)] + zs[Math.floor(totalVerts * 0.9)]) * 0.5;
-
-  const minClampY = p02Y - bodyH * 0.12;
-  const maxClampY = p98Y + bodyH * 0.12;
-  const sY = targetHeight / bodyH;
-  // Subtle 1.14x horizontal fullness gives crisp athletic shoulder presence matching stadium seat width
-  const sXZ = sY * 1.14;
-
-  for (let i = 0; i < totalVerts; i++) {
-    const i3 = i * 3;
-    const clampedY = Math.max(minClampY, Math.min(maxClampY, mergedPos[i3 + 1]));
-    mergedPos[i3] = (mergedPos[i3] - cx) * sXZ;
-    mergedPos[i3 + 1] = (clampedY - p02Y) * sY;
-    mergedPos[i3 + 2] = (mergedPos[i3 + 2] - cz) * sXZ;
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
-  if (mergedUv) {
-    geo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
-  }
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-
-  const rawMat = Array.isArray(primaryMesh.material) ? primaryMesh.material[0] : primaryMesh.material;
-  const mat =
-    rawMat instanceof THREE.MeshStandardMaterial
-      ? rawMat.clone()
-      : new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.72, metalness: 0.04 });
-  if (mat instanceof THREE.MeshStandardMaterial) {
-    mat.roughness = Math.max(0.62, mat.roughness);
-    mat.metalness = Math.min(0.08, mat.metalness);
-  }
-  return { geometry: geo, material: mat };
+  return parts;
 }
 
 /**
  * Seats dense 3D human spectator models (`crowd-fan-1/2/3.glb`) snapped 1:1 onto the
  * actual sampled seats of the stitched grandstands (`layoutPromise`), with automatic
- * stairwell avoidance, zero roof-gap floating, and configurable `fanHeight` (1.88m for
- * eye-level ceremonies, 2.38m for Live 3D Broadcast match visibility!).
+ * stairwell avoidance, zero roof-gap floating, and configurable `fanHeight` (2.05m for
+ * eye-level ceremonies, 2.55m for Live 3D Broadcast match visibility!).
  */
 export function createReal3DInstancedCrowd(params: {
   halfL: number;
@@ -714,7 +672,7 @@ export function createReal3DInstancedCrowd(params: {
     includeSides = true,
     includeSouth = false,
     standGap = 2.4,
-    fanHeight = 1.9,
+    fanHeight = 2.0,
     layoutPromise,
   } = params;
   const group = new THREE.Group();
@@ -746,7 +704,7 @@ export function createReal3DInstancedCrowd(params: {
 
   interface PoseBucket {
     sideKey: keyof typeof sides;
-    mesh: THREE.InstancedMesh;
+    meshes: THREE.InstancedMesh[];
     spots: SeatSpot[];
   }
   const buckets: PoseBucket[] = [];
@@ -764,11 +722,11 @@ export function createReal3DInstancedCrowd(params: {
     if (disposed) return;
 
     const extracted = glbs
-      .map((g) => (g ? extractFirstMesh(g.scene, fanHeight) : null))
-      .filter((x): x is { geometry: THREE.BufferGeometry; material: THREE.Material } => x !== null);
+      .map((g) => (g ? extractFanParts(g.scene, fanHeight) : null))
+      .filter((x): x is ExtractedFanPart[] => x !== null && x.length > 0);
 
     if (extracted.length === 0) return;
-    extracted.forEach((e) => disposables.push(e.geometry, e.material));
+    extracted.forEach((parts) => parts.forEach((p) => disposables.push(p.geometry, p.material)));
 
     // Bright crisp jerseys so spectators POP cleanly against the darker club-colored stadium seats!
     const homeCol = new THREE.Color(homeColor).lerp(new THREE.Color('#FFFFFF'), 0.24);
@@ -868,24 +826,27 @@ export function createReal3DInstancedCrowd(params: {
     }
 
     (Object.keys(sides) as (keyof typeof sides)[]).forEach((sideKey) => {
-      extracted.forEach((asset, bi) => {
+      extracted.forEach((parts, bi) => {
         const spots = perSidePose[sideKey][bi];
         if (spots.length === 0) return;
-        const im = new THREE.InstancedMesh(asset.geometry, asset.material, spots.length);
-        im.frustumCulled = false;
-        for (let i = 0; i < spots.length; i++) {
-          const sp = spots[i];
-          dummy.position.set(sp.x, sp.y, sp.z);
-          dummy.rotation.set(0, sp.yaw, 0);
-          dummy.scale.setScalar(sp.scale);
-          dummy.updateMatrix();
-          im.setMatrixAt(i, dummy.matrix);
-          im.setColorAt(i, sp.color);
-        }
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        sides[sideKey].add(im);
-        buckets.push({ sideKey, mesh: im, spots });
+        const poseMeshes: THREE.InstancedMesh[] = parts.map((part) => {
+          const im = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
+          im.frustumCulled = false;
+          for (let i = 0; i < spots.length; i++) {
+            const sp = spots[i];
+            dummy.position.set(sp.x, sp.y, sp.z);
+            dummy.rotation.set(0, sp.yaw, 0);
+            dummy.scale.setScalar(sp.scale);
+            dummy.updateMatrix();
+            im.setMatrixAt(i, dummy.matrix);
+            im.setColorAt(i, sp.color);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          sides[sideKey].add(im);
+          return im;
+        });
+        buckets.push({ sideKey, meshes: poseMeshes, spots });
       });
     });
   })();
@@ -925,9 +886,13 @@ export function createReal3DInstancedCrowd(params: {
           );
           dummy.scale.setScalar(sp.scale);
           dummy.updateMatrix();
-          bucket.mesh.setMatrixAt(i, dummy.matrix);
+          for (let m = 0; m < bucket.meshes.length; m++) {
+            bucket.meshes[m].setMatrixAt(i, dummy.matrix);
+          }
         }
-        bucket.mesh.instanceMatrix.needsUpdate = true;
+        for (let m = 0; m < bucket.meshes.length; m++) {
+          bucket.meshes[m].instanceMatrix.needsUpdate = true;
+        }
       }
     },
     dispose: () => {

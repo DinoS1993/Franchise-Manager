@@ -561,16 +561,18 @@ function buildArticulatedAthlete(
   }
 
   const kitRing = new THREE.Mesh(
-    new THREE.RingGeometry(isPool ? 0.52 : 0.46, isPool ? 0.62 : 0.56, 28),
+    new THREE.RingGeometry(isPool ? 0.56 : 0.46, isPool ? 0.64 : 0.56, 28),
     new THREE.MeshBasicMaterial({
       color: new THREE.Color(kitHex),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: isPool ? 0.42 : 0.72,
+      opacity: isPool ? 0.44 : 0.72,
+      depthWrite: false,
     })
   );
   kitRing.rotation.x = -Math.PI / 2;
-  kitRing.position.y = isPool ? 0.025 : 0.04;
+  kitRing.position.y = isPool ? 0.04 : 0.04;
+  kitRing.renderOrder = 3;
   root.add(kitRing);
 
   // Smooth tapered athletic torso & shoulders (half-submerged cleanly for Water Polo!)
@@ -890,7 +892,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     });
 
     // Mount REAL Decimated 3D Human Crowd snapped 1:1 onto sampled grandstand seats
-    // Scaled to 2.38m so fans visually match the broadcast pitch athletes clearly!
+    // Scaled to 2.55m (clamped to seat width) so fans visually match pitch athletes clearly!
     const realCrowd3D = createReal3DInstancedCrowd({
       halfL: halfLen,
       halfW: halfWid,
@@ -900,7 +902,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       includeSides: true,
       includeSouth: true,
       standGap: 2.3,
-      fanHeight: 2.38,
+      fanHeight: 2.55,
       layoutPromise: realStands.layout,
     });
     scene.add(realCrowd3D.group);
@@ -1553,10 +1555,17 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     const carrierRing = new THREE.Mesh(
       new THREE.RingGeometry(0.65, 0.9, 28),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.82 })
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false,
+      })
     );
     carrierRing.rotation.x = -Math.PI / 2;
     carrierRing.position.y = 0.06;
+    carrierRing.renderOrder = 3;
     scene.add(carrierRing);
 
     // Expanding 3D Impact Shockwave Ring (Gold on Goal/Bucket, Cyan on Save/Tackle!)
@@ -1565,10 +1574,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
+      depthWrite: false,
     });
     const impactRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.15, 32), impactRingMat);
     impactRing.rotation.x = -Math.PI / 2;
     impactRing.position.y = 0.09;
+    impactRing.renderOrder = 3;
     scene.add(impactRing);
 
     // 3D Glowing Ball Trajectory Trail so shots & lofted passes pop clearly!
@@ -1580,9 +1591,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       color: 0x38bdf8,
       transparent: true,
       opacity: 0.78,
+      depthWrite: false,
     });
     const ballTrailLine = new THREE.Line(trailGeo, trailMat);
     ballTrailLine.frustumCulled = false;
+    ballTrailLine.renderOrder = 3;
     scene.add(ballTrailLine);
 
     const goalFlash = new THREE.PointLight(0x38bdf8, 0, 75);

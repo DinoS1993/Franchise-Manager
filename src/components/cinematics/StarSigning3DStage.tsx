@@ -291,12 +291,12 @@ function buildUnveilingDais(sportId: SportId, clubPrimary: string): THREE.Group 
   const chrome = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.2, metalness: 0.9 });
 
   if (sportId === 'water_polo') {
-    // Architectural floating tiled poolside presentation pier over the 3D pool
+    // Architectural floating tiled poolside presentation pier cleanly supporting the dais (top at y = 0.08, zero z-fighting with base top at y = 0.18!)
     const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.24, 3.2),
-      new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.24, metalness: 0.12 })
+      new THREE.BoxGeometry(3.3, 0.24, 3.3),
+      new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.28, metalness: 0.12 })
     );
-    deck.position.y = 0.06;
+    deck.position.y = -0.04;
     dais.add(deck);
   }
 
