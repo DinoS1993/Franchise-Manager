@@ -36,7 +36,6 @@ import {
 import { predictMatchProbability } from '../engine/matchSimulator';
 import type { CupMatch, LeagueTeam, TacticStyle } from '../types/game';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
-import { PagerBar, useCompactLandscape, usePagination } from '../components/shared/PagerBar';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCountdown, formatCurrency } from '../utils/format';
 
@@ -63,7 +62,6 @@ export const LeagueView: React.FC = () => {
     openMatchReplay,
   } = useGame();
 
-  const compact = useCompactLandscape();
   const [subTab, setSubTab] = useState<LeagueSubTab>('standings');
   const [scoutedTeamId, setScoutedTeamId] = useState<string | null>(null);
 
@@ -72,9 +70,6 @@ export const LeagueView: React.FC = () => {
   const rawCurrentFixtures = activeDiv
     ? activeDiv.fixtures.filter((f) => f.round === activeDiv.currentRound)
     : [];
-  const standingsPageSize = compact ? 5 : 8;
-  const standingsPager = usePagination(rawStandings, standingsPageSize);
-  const fixturesPager = usePagination(rawCurrentFixtures, compact ? 4 : 6);
 
   if (!franchise) return null;
 
@@ -85,7 +80,6 @@ export const LeagueView: React.FC = () => {
   const nextTierMeta = getDivisionTierMeta(division.divisionTier + 1);
   const prevTierMeta = getDivisionTierMeta(Math.max(1, division.divisionTier - 1));
   const derbyRival = resolveDivisionRival(division);
-  const standings = rawStandings;
   const teamMap = new Map(division.teams.map((t) => [t.id, t]));
   const userTeam = division.teams.find((t) => t.isUser)!;
   const userOvr = getLineupAverageRating(division.roster, division.starterIds);
@@ -230,11 +224,7 @@ export const LeagueView: React.FC = () => {
           <SportPills
             unlockedSports={franchise.unlockedSports}
             activeSportId={sportId}
-            onSelect={(id) => {
-              setActiveSport(id);
-              standingsPager.reset();
-              fixturesPager.reset();
-            }}
+            onSelect={setActiveSport}
           />
         </div>
 
@@ -330,24 +320,24 @@ export const LeagueView: React.FC = () => {
 
           <div className="fm-scroll-pane min-h-0 flex-1">
             <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-800/90 bg-slate-950/60 font-mono-num text-[10px] uppercase text-slate-400">
-                  <th className="py-1.5 pl-3 pr-1.5">#</th>
-                  <th className="py-1.5 font-sans">Club</th>
-                  <th className="px-1.5 py-1.5 text-center">OVR</th>
-                  <th className="px-1.5 py-1.5 font-sans">Style</th>
-                  <th className="px-1.5 py-1.5 text-center font-sans">Form</th>
-                  <th className="px-1 py-1.5 text-center">P</th>
-                  <th className="px-1 py-1.5 text-center">W</th>
-                  <th className="px-1 py-1.5 text-center">D</th>
-                  <th className="px-1 py-1.5 text-center">L</th>
-                  <th className="px-1 py-1.5 text-center">Diff</th>
-                  <th className="py-1.5 pl-1.5 pr-3 text-right text-white">Pts</th>
+              <thead className="sticky top-0 z-10 bg-[#0b152a]">
+                <tr className="border-b border-slate-800/90 font-mono-num text-[10px] uppercase text-slate-300">
+                  <th className="py-2 pl-3 pr-1.5">#</th>
+                  <th className="py-2 font-sans">Club</th>
+                  <th className="px-1.5 py-2 text-center">OVR</th>
+                  <th className="px-1.5 py-2 font-sans">Style</th>
+                  <th className="px-1.5 py-2 text-center font-sans">Form</th>
+                  <th className="px-1 py-2 text-center">P</th>
+                  <th className="px-1 py-2 text-center">W</th>
+                  <th className="px-1 py-2 text-center">D</th>
+                  <th className="px-1 py-2 text-center">L</th>
+                  <th className="px-1 py-2 text-center">Diff</th>
+                  <th className="py-2 pl-1.5 pr-3 text-right text-white">Pts</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {standingsPager.pageItems.map((row, idx) => {
-                  const rank = standingsPager.page * standingsPageSize + idx + 1;
+                {rawStandings.map((row, idx) => {
+                  const rank = idx + 1;
                   const isPromo = rank <= 2;
                   const isRelegation = division.divisionTier > 1 && rank >= teamCount - 1;
                   const ovrGap = row.rating - userOvr;
@@ -368,7 +358,7 @@ export const LeagueView: React.FC = () => {
                       className={`transition ${
                         row.isUser
                           ? 'bg-sky-500/15 font-semibold text-white'
-                          : 'cursor-pointer text-slate-300 hover:bg-slate-900/60'
+                          : 'cursor-pointer text-slate-200 hover:bg-slate-900/60'
                       } ${isRelegation ? 'border-l-2 border-l-rose-500/70' : isPromo ? 'border-l-2 border-l-emerald-400/70' : ''}`}
                     >
                       <td className="py-1.5 pl-3 pr-1.5 font-mono-num">
@@ -449,10 +439,6 @@ export const LeagueView: React.FC = () => {
                 })}
               </tbody>
             </table>
-          </div>
-
-          <div className="border-t border-slate-800/80 bg-slate-950/60 px-3 py-1">
-            <PagerBar page={standingsPager.page} totalPages={standingsPager.totalPages} onChange={standingsPager.setPage} compact />
           </div>
         </section>
       )}
@@ -644,18 +630,18 @@ export const LeagueView: React.FC = () => {
               )}
             </div>
 
-            <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-1.5 pr-1">
-              {fixturesPager.pageItems.map((fix) => {
+            <div className="fm-scroll-pane mt-2 min-h-0 flex-1 space-y-1.5 pr-1">
+              {rawCurrentFixtures.map((fix) => {
                 const h = teamMap.get(fix.homeTeamId);
                 const a = teamMap.get(fix.awayTeamId);
                 const involvesUser = h?.isUser || a?.isUser;
                 return (
                   <div
                     key={fix.id}
-                    className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs ${
+                    className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border px-2.5 py-2 text-xs ${
                       involvesUser
                         ? 'border-sky-500/40 bg-sky-950/30 font-semibold text-white'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-300'
+                        : 'border-slate-800/80 bg-slate-950/50 text-slate-200'
                     }`}
                   >
                     <span className="truncate text-right">{h?.name}</span>
@@ -667,8 +653,6 @@ export const LeagueView: React.FC = () => {
                 );
               })}
             </div>
-
-            <PagerBar page={fixturesPager.page} totalPages={fixturesPager.totalPages} onChange={fixturesPager.setPage} compact />
           </section>
 
           <div className="flex min-h-0 flex-col gap-2.5 overflow-hidden">

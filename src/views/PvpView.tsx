@@ -28,7 +28,6 @@ import type { SportId } from '../types/game';
 import { AssociationPanel } from '../components/pvp/AssociationPanel';
 import { OmniShowdownPanel } from '../components/pvp/OmniShowdownPanel';
 import { ClubShield } from '../components/shared/ClubShield';
-import { PagerBar, useCompactLandscape, usePagination } from '../components/shared/PagerBar';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCurrency } from '../utils/format';
 
@@ -60,7 +59,6 @@ export const PvpView: React.FC = () => {
     claimAssociationChest,
   } = useGame();
 
-  const compact = useCompactLandscape();
   const [pvpTab, setPvpTab] = useState<PvpHubTab>('opponents');
   const [sportId, setSportId] = useState<SportId>(franchise?.activeSportId ?? 'football');
   const [friendQuery, setFriendQuery] = useState('');
@@ -82,8 +80,6 @@ export const PvpView: React.FC = () => {
     () => onlineClubs.filter((c) => Boolean(c.sportRatings[sportId])),
     [onlineClubs, sportId]
   );
-
-  const ladderPager = usePagination(leaderboard, compact ? 5 : 8);
 
   if (!franchise) return null;
 
@@ -422,14 +418,14 @@ export const PvpView: React.FC = () => {
           </div>
 
           <div className="fm-scroll-pane min-h-0 flex-1 divide-y divide-slate-800/70">
-            {ladderPager.pageItems.map((club, idx) => {
-              const rank = ladderPager.page * (compact ? 5 : 8) + idx + 1;
+            {leaderboard.map((club, idx) => {
+              const rank = idx + 1;
               const isMe = club.uid === (user?.uid ?? 'me');
               return (
                 <div
                   key={club.uid}
                   className={`flex items-center justify-between gap-2 px-4 py-2 text-xs ${
-                    isMe ? 'bg-sky-500/15 font-bold text-white' : 'text-slate-300'
+                    isMe ? 'bg-sky-500/15 font-bold text-white' : 'text-slate-200'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -456,10 +452,6 @@ export const PvpView: React.FC = () => {
                 </div>
               );
             })}
-          </div>
-
-          <div className="border-t border-slate-800/80 bg-slate-950/60 px-3 py-1">
-            <PagerBar page={ladderPager.page} totalPages={ladderPager.totalPages} onChange={ladderPager.setPage} compact />
           </div>
         </section>
       )}

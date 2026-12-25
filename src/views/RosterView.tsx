@@ -47,7 +47,6 @@ import {
 import type { Athlete, FocusZone, PassingStyle, PressingStyle, TacticStyle } from '../types/game';
 import { SportPills } from '../components/shared/SportPills';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
-import { PagerBar, useCompactLandscape, usePagination } from '../components/shared/PagerBar';
 import { PlayerDossierModal } from '../components/shared/PlayerDossierModal';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
@@ -72,7 +71,6 @@ export const RosterView: React.FC = () => {
     recallAthlete,
   } = useGame();
 
-  const compact = useCompactLandscape();
   const [subTab, setSubTab] = useState<SquadSubTab>('tactics');
   const [tacticsPaneTab, setTacticsPaneTab] = useState<'formation' | 'instructions'>('formation');
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
@@ -91,9 +89,6 @@ export const RosterView: React.FC = () => {
         .filter((a) => !activeDivision.starterIds.includes(a.id))
         .sort((a, b) => b.overall - a.overall)
     : [];
-
-  const startersPager = usePagination(startersList, compact ? 4 : 6);
-  const benchPager = usePagination(benchList, compact ? 4 : 6);
 
   if (!franchise) return null;
 
@@ -293,8 +288,6 @@ export const RosterView: React.FC = () => {
               setActiveSport(id);
               setSwapSourceId(null);
               setDossierAthleteId(null);
-              startersPager.reset();
-              benchPager.reset();
             }}
           />
         </div>
@@ -928,12 +921,12 @@ export const RosterView: React.FC = () => {
         );
       })()}
 
-      {/* SUB-TAB 4 & 5: PAGINATED STARTERS & BENCH ROSTER (Zero-Scroll!) */}
+      {/* SUB-TAB 4 & 5: STARTERS & BENCH ROSTER (Smooth Scroll Window) */}
       {(subTab === 'starters' || subTab === 'bench') && (() => {
         const isStarters = subTab === 'starters';
-        const pager = isStarters ? startersPager : benchPager;
+        const list = isStarters ? startersList : benchList;
         return (
-          <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
             <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-slate-200">
               <span>
                 {config.shortName} Squad: <strong className="text-white">{division.roster.length}/{config.maxSquadSize}</strong> · Wages{' '}
@@ -945,11 +938,9 @@ export const RosterView: React.FC = () => {
               <span className="truncate text-sky-200">Tap player for Dossier/Unveil Video or Swap</span>
             </div>
 
-            <div className="fm-scroll-pane my-1.5 grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
-              {pager.pageItems.map((a) => renderAthleteRow(a, isStarters))}
+            <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
+              {list.map((a) => renderAthleteRow(a, isStarters))}
             </div>
-
-            <PagerBar page={pager.page} totalPages={pager.totalPages} onChange={pager.setPage} compact />
           </div>
         );
       })()}

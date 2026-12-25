@@ -49,7 +49,6 @@ import {
 } from '../engine/facilityVisuals';
 import type { FacilityId } from '../types/game';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
-import { PagerBar, useCompactLandscape, usePagination } from '../components/shared/PagerBar';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getFacilityBackdrop } from '../utils/venueArt';
 
@@ -77,7 +76,6 @@ export const CampusView: React.FC = () => {
     promoteProspect,
     triggerRewardedAd,
   } = useGame();
-  const compact = useCompactLandscape();
   const [selectedId, setSelectedId] = useState<FacilityId>('youth_academy');
   const [rightTab, setRightTab] = useState<CampusRightTab>('overview');
   const [previewTier, setPreviewTier] = useState<FacilityVisualTier | null>(null);
@@ -85,8 +83,6 @@ export const CampusView: React.FC = () => {
 
   const spec = FACILITY_SPECS[selectedId];
   const prospects = franchise?.academy?.prospects ?? [];
-  const wingsPager = usePagination(spec.subUpgrades, compact ? 2 : 4);
-  const academyPager = usePagination(prospects, compact ? 2 : 3);
 
   if (!franchise) return null;
 
@@ -132,7 +128,6 @@ export const CampusView: React.FC = () => {
   const handleSelectFacility = (fid: FacilityId) => {
     setSelectedId(fid);
     setPreviewTier(null);
-    wingsPager.reset();
   };
 
   return (
@@ -490,19 +485,19 @@ export const CampusView: React.FC = () => {
           );
         })()}
 
-        {/* TAB 2: SPECIALIZED SUB-WINGS (Paginated Zero-Scroll) */}
+        {/* TAB 2: SPECIALIZED SUB-WINGS */}
         {rightTab === 'wings' && (
-          <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden p-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
             <div className="flex shrink-0 items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase text-emerald-400">
                 <Layers className="h-3.5 w-3.5" />
                 <span>{`${spec.shortName} Specialized Wings`}</span>
               </span>
-              <span className="text-[10px] text-slate-400">Instant · +8 Prestige</span>
+              <span className="text-[10px] text-slate-300">Instant · +8 Prestige</span>
             </div>
 
-            <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-2 pr-1">
-              {wingsPager.pageItems.map((sub) => {
+            <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 pr-1">
+              {spec.subUpgrades.map((sub) => {
                 const subLvl = fac.subLevels?.[sub.id] ?? 0;
                 const lockedParent = fac.level < sub.requiredParentLevel;
                 const subMax = subLvl >= sub.maxLevel;
@@ -521,7 +516,7 @@ export const CampusView: React.FC = () => {
                           {`Lv.${subLvl}/${sub.maxLevel}`}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-sky-300">{sub.effectShort}</p>
+                      <p className="mt-0.5 text-[11px] text-sky-300">{sub.effectShort}</p>
                     </div>
 
                     <button
@@ -545,14 +540,12 @@ export const CampusView: React.FC = () => {
                 );
               })}
             </div>
-
-            <PagerBar page={wingsPager.page} totalPages={wingsPager.totalPages} onChange={wingsPager.setPage} compact />
           </div>
         )}
 
-        {/* TAB 3: YOUTH ACADEMY PROSPECTS (Paginated Zero-Scroll) */}
+        {/* TAB 3: YOUTH ACADEMY PROSPECTS */}
         {rightTab === 'academy' && (
-          <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden p-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
             <div className="flex shrink-0 items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="h-4 w-4 text-emerald-400" />
@@ -583,19 +576,19 @@ export const CampusView: React.FC = () => {
             </div>
 
             {prospects.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-center text-xs text-slate-400">
+              <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-center text-xs text-slate-300">
                 All prospects promoted. Run a new scout intake when ready.
               </div>
             ) : (
-              <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-2 pr-1">
-                {academyPager.pageItems.map((prospect) => {
+              <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 pr-1">
+                {prospects.map((prospect) => {
                   const ath = prospect.athlete;
                   const cfg = getSportConfig(ath.sportId);
                   const affordable = franchise.treasury >= prospect.signingFee;
                   return (
                     <div
                       key={prospect.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/65 p-2"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/65 p-2.5"
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <AthletePortrait
@@ -612,7 +605,7 @@ export const CampusView: React.FC = () => {
                               {ath.position}
                             </span>
                           </div>
-                          <p className="text-[10px] text-slate-400">
+                          <p className="text-[10px] text-slate-300">
                             <span>{`${cfg.shortName} · ${ath.overall}/${ath.potential} POT`}</span>{' '}
                             <span className="text-amber-400">{formatStars(computeStarRating(ath.overall))}</span>
                           </p>
@@ -622,7 +615,7 @@ export const CampusView: React.FC = () => {
                         type="button"
                         disabled={!affordable}
                         onClick={() => promoteProspect(prospect.id)}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold ${
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold ${
                           affordable ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400' : 'bg-slate-900 text-slate-500'
                         }`}
                       >
@@ -634,8 +627,6 @@ export const CampusView: React.FC = () => {
                 })}
               </div>
             )}
-
-            <PagerBar page={academyPager.page} totalPages={academyPager.totalPages} onChange={academyPager.setPage} compact />
           </div>
         )}
       </section>

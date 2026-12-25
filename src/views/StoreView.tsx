@@ -16,18 +16,13 @@ import {
 import { useGame } from '../context/GameContext';
 import { createInitialSeasonPass, SEASON_PASS_TIERS } from '../engine/clubOps';
 import { STORE_PRODUCTS } from '../engine/retention';
-import { PagerBar, useCompactLandscape, usePagination } from '../components/shared/PagerBar';
 import { formatCurrency } from '../utils/format';
 
 type StoreSubTab = 'pass' | 'store' | 'broadcasts';
 
 export const StoreView: React.FC = () => {
   const { franchise, purchaseStoreSku, claimPassTier, triggerRewardedAd } = useGame();
-  const compact = useCompactLandscape();
   const [subTab, setSubTab] = useState<StoreSubTab>('pass');
-
-  const passPager = usePagination(SEASON_PASS_TIERS, compact ? 3 : 6);
-  const storePager = usePagination(STORE_PRODUCTS, compact ? 3 : 6);
 
   if (!franchise) return null;
 
@@ -112,15 +107,15 @@ export const StoreView: React.FC = () => {
             </div>
           </div>
 
-          <div className={`fm-scroll-pane my-2 grid min-h-0 flex-1 auto-rows-max gap-2 pr-1 ${compact ? 'grid-cols-3' : 'grid-cols-6'}`}>
-            {passPager.pageItems.map((t) => {
+          <div className="fm-scroll-pane mt-2.5 grid min-h-0 flex-1 auto-rows-max grid-cols-3 gap-2.5 pr-1 lg:grid-cols-6">
+            {SEASON_PASS_TIERS.map((t) => {
               const unlocked = pass.xp >= t.xpRequired;
               const freeClaimed = pass.claimedFreeTiers.includes(t.tier);
               const premClaimed = pass.claimedPremiumTiers.includes(t.tier);
               return (
                 <div
                   key={t.tier}
-                  className={`flex flex-col justify-between rounded-xl border p-2 text-xs ${
+                  className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-xs ${
                     unlocked ? 'border-sky-500/45 bg-slate-900/90' : 'border-slate-800 bg-slate-950/60 opacity-75'
                   }`}
                 >
@@ -128,33 +123,33 @@ export const StoreView: React.FC = () => {
                     <span className="font-display text-sm font-bold uppercase text-white">
                       {`Tier ${t.tier}`}
                     </span>
-                    <span className="font-mono-num text-[9px] text-slate-300">{t.xpRequired} XP</span>
+                    <span className="font-mono-num text-[10px] text-slate-300">{t.xpRequired} XP</span>
                   </div>
 
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-1.5">
-                    <p className="text-[8px] font-bold uppercase text-slate-300">Free</p>
-                    <p className="truncate text-[10px] font-semibold text-slate-100">{t.freeLabel}</p>
+                  <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-2">
+                    <p className="text-[9px] font-bold uppercase text-slate-300">Free</p>
+                    <p className="truncate text-[11px] font-semibold text-slate-100">{t.freeLabel}</p>
                     <button
                       type="button"
                       disabled={!unlocked || freeClaimed}
                       onClick={() => claimPassTier(t.tier, 'free')}
-                      className="mt-1 w-full rounded bg-emerald-500/25 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/35 disabled:opacity-35"
+                      className="mt-1.5 w-full rounded bg-emerald-500/25 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/35 disabled:opacity-35"
                     >
                       {freeClaimed ? 'Claimed' : unlocked ? 'Claim' : 'Locked'}
                     </button>
                   </div>
 
-                  <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-1.5">
-                    <p className="flex items-center gap-1 text-[8px] font-bold uppercase text-amber-300">
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-2">
+                    <p className="flex items-center gap-1 text-[9px] font-bold uppercase text-amber-300">
                       {!pass.premiumUnlocked && <Lock className="h-2.5 w-2.5" />}
                       Premium
                     </p>
-                    <p className="truncate text-[10px] font-semibold text-amber-100">{t.premiumLabel}</p>
+                    <p className="truncate text-[11px] font-semibold text-amber-100">{t.premiumLabel}</p>
                     <button
                       type="button"
                       disabled={!unlocked || !pass.premiumUnlocked || premClaimed}
                       onClick={() => claimPassTier(t.tier, 'premium')}
-                      className="mt-1 w-full rounded bg-amber-400 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
+                      className="mt-1.5 w-full rounded bg-amber-400 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       {premClaimed ? 'Claimed' : !pass.premiumUnlocked ? 'VIP Pass' : unlocked ? 'Claim' : 'Locked'}
                     </button>
@@ -163,16 +158,13 @@ export const StoreView: React.FC = () => {
               );
             })}
           </div>
-
-          <PagerBar page={passPager.page} totalPages={passPager.totalPages} onChange={passPager.setPage} compact />
         </section>
       )}
 
-      {/* SUB-PAGE 2: CLUB STORE CATALOG (Paginated Grid) */}
+      {/* SUB-PAGE 2: CLUB STORE CATALOG */}
       {subTab === 'store' && (
-        <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-3 gap-2.5 pr-1">
-            {storePager.pageItems.map((item) => {
+        <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1 lg:grid-cols-3">
+          {STORE_PRODUCTS.map((item) => {
               const isOwned =
                 (item.sku === 'vip_chairman_monthly' && franchise.vip.active) ||
                 (item.sku === 'season_pass_premium' && pass.premiumUnlocked) ||
@@ -219,20 +211,20 @@ export const StoreView: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-300">
+                    <p className="mt-1.5 text-xs leading-snug text-slate-200">
                       {item.subtitle}
                     </p>
                   </div>
 
-                  <div className="mt-2 flex items-center justify-between border-t border-slate-800/80 pt-2">
-                    <span className="text-[9px] text-slate-500">
+                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-800/80 pt-2">
+                    <span className="text-[10px] text-slate-400">
                       {item.priceLabel.includes('€') ? 'Play Billing' : 'Tokens'}
                     </span>
                     <button
                       type="button"
                       disabled={isOwned}
                       onClick={() => purchaseStoreSku(item.sku)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-bold transition ${
+                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
                         isOwned
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : item.category === 'vip'
@@ -253,8 +245,6 @@ export const StoreView: React.FC = () => {
                 </div>
               );
             })}
-          </div>
-          <PagerBar page={storePager.page} totalPages={storePager.totalPages} onChange={storePager.setPage} compact />
         </div>
       )}
 
