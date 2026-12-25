@@ -30,7 +30,7 @@ interface StarSigningCinematicProps {
   onClose: () => void;
 }
 
-const DURATION_MS = 10000;
+const DURATION_MS = 10800;
 
 export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   payload,
@@ -83,21 +83,21 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     return () => ctrl.abort();
   }, [athlete.sportId]);
 
-  // Synchronized broadcast audio across both presentation phases
+  // Synchronized broadcast audio across all 3 signing acts
   useEffect(() => {
     soundEngine.play('derby_hype');
     const presentTimer = window.setTimeout(() => {
       soundEngine.play('walkout_reveal');
-    }, 4600);
-    const cheerTimer = window.setTimeout(() => {
+    }, 3600);
+    const arenaTimer = window.setTimeout(() => {
       soundEngine.play('crowd_cheer');
-    }, 6400);
+    }, 6800);
     const finishTimer = window.setTimeout(() => {
       soundEngine.play('ui_reward');
-    }, 8900);
+    }, 9600);
     return () => {
       window.clearTimeout(presentTimer);
-      window.clearTimeout(cheerTimer);
+      window.clearTimeout(arenaTimer);
       window.clearTimeout(finishTimer);
     };
   }, [runKey]);
@@ -118,7 +118,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [runKey]);
 
-  const act: 1 | 2 = elapsedMs < 4600 ? 1 : 2;
+  const act: 1 | 2 | 3 = elapsedMs < 3600 ? 1 : elapsedMs < 6800 ? 2 : 3;
   const progressPct = Math.min(100, (elapsedMs / DURATION_MS) * 100);
   const currentSec = Math.floor(elapsedMs / 1000);
   const totalSec = Math.floor(DURATION_MS / 1000);
@@ -136,9 +136,10 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   ];
   const peakStatValue = Math.max(...statRows.map((s) => s.value));
 
-  const actItems: { id: 1 | 2; label: string; startMs: number }[] = [
-    { id: 1, label: '1. Press Conference', startMs: 0 },
-    { id: 2, label: '2. Official Presentation', startMs: 4650 },
+  const actItems: { id: 1 | 2 | 3; label: string; startMs: number }[] = [
+    { id: 1, label: '1. Press Desk', startMs: 0 },
+    { id: 2, label: '2. Photo-Op', startMs: 3650 },
+    { id: 3, label: '3. Arena Debut', startMs: 6850 },
   ];
 
   const handleJumpToAct = (startMs: number) => {
@@ -148,7 +149,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     if (vid && Number.isFinite(vid.duration) && vid.duration > 0) {
       vid.currentTime = Math.min(vid.duration - 0.1, (startMs / DURATION_MS) * vid.duration);
     }
-    if (startMs >= 4600) soundEngine.play('walkout_reveal');
+    if (startMs >= 6800) soundEngine.play('crowd_cheer');
+    else if (startMs >= 3600) soundEngine.play('walkout_reveal');
     else soundEngine.play('ui_tab');
   };
 
@@ -385,7 +387,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             </span>
           </div>
 
-          {act === 2 && (
+          {act === 3 && (
             <button
               type="button"
               onClick={onClose}
@@ -427,7 +429,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                   background: `linear-gradient(90deg, ${tier.accentFrom}, ${tier.accentTo})`,
                 }}
               />
-              <span className="absolute top-0 left-[46%] h-full w-0.5 bg-black/70" />
+              <span className="absolute top-0 left-[33.3%] h-full w-0.5 bg-black/70" />
+              <span className="absolute top-0 left-[63%] h-full w-0.5 bg-black/70" />
             </div>
             <span className="w-16 text-right font-mono text-[11px] text-slate-300">
               00:{String(currentSec).padStart(2, '0')} / 00:{String(totalSec).padStart(2, '0')}
@@ -437,7 +440,9 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           <span className="hidden text-[11px] font-semibold text-cyan-300 sm:inline">
             {act === 1
               ? 'Press Conference · Official Contract'
-              : 'Official Club Presentation'}
+              : act === 2
+                ? 'Official Club Photo-Op'
+                : `${sportConfig.shortName} Arena Gear Debut`}
           </span>
         </div>
       </div>

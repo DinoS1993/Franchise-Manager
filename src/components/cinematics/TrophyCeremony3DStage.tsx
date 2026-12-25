@@ -7,8 +7,8 @@ import {
   createVolumetricLightCone,
   disposeSceneResources,
   getGraphicsQuality,
-  loadOptionalPanoramaEnvironment,
   makeContactShadow,
+  resolveAssetUrl,
   subscribeGraphicsQuality,
   type GraphicsQuality,
   type PostProcessingHandle,
@@ -24,6 +24,7 @@ import {
   pickSquadModelEntries,
 } from '../../three/playerAssetManager';
 import type { ClubIdentity, SportId } from '../../types/game';
+import { getCeremonyVenueBackdrop } from '../../utils/venueArt';
 import { create3DTrophyMesh, resolveHomeKit } from './cinematic3DUtils';
 import type { TrophyCeremonyPayload } from './cinematicTypes';
 
@@ -44,6 +45,31 @@ function clamp01(v: number): number {
 function easeInOutQuad(t: number): number {
   const u = clamp01(t);
   return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+}
+
+/**
+ * Returns sport-matched ground floor aesthetics beneath the championship podium so
+ * every sport's trophy lift feels grounded inside its real venue (grass, hardwood, ice, pool deck, court).
+ */
+function getCeremonyFloorMaterial(sportId: SportId | 'pvp'): THREE.MeshStandardMaterial {
+  switch (sportId) {
+    case 'football':
+    case 'womens_football':
+      return new THREE.MeshStandardMaterial({ color: '#14532D', roughness: 0.82, metalness: 0.05 });
+    case 'basketball':
+      return new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.24, metalness: 0.16 });
+    case 'ice_hockey':
+      return new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.14, metalness: 0.26 });
+    case 'water_polo':
+      return new THREE.MeshStandardMaterial({ color: '#0E7490', roughness: 0.2, metalness: 0.28 });
+    case 'handball':
+    case 'volleyball':
+      return new THREE.MeshStandardMaterial({ color: '#1D4ED8', roughness: 0.44, metalness: 0.12 });
+    case 'tennis':
+      return new THREE.MeshStandardMaterial({ color: '#1E3A8A', roughness: 0.58, metalness: 0.08 });
+    case 'pvp':
+      return new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.22, metalness: 0.45 });
+  }
 }
 
 /**
@@ -186,31 +212,55 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#040814');
-    scene.fog = new THREE.FogExp2('#040814', 0.018);
 
-    // Shallow 34° broadcast lens keeps panorama/horizon seamless
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.2, 160);
-    camera.position.set(0, 1.95, 8.8);
+    // Tighter 28° broadcast telephoto lens pulls packed arena stands dramatically close behind the podium
+    const camera = new THREE.PerspectiveCamera(28, width / height, 0.2, 160);
+    camera.position.set(0, 1.85, 9.2);
 
     const renderer = createMobileRenderer(container, { exposure: 1.08 });
-    const envRT = createStudioEnvironment(renderer, scene, 1.15);
-    // Ground plane (automatically hidden once the 360° stadium panorama loads so podium sits cleanly on grass)
+    const envRT = createStudioEnvironment(renderer, scene, 1.32);
+
+    // Sport-matched 3D ground surface beneath the podium
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(28, 48),
-      new THREE.MeshStandardMaterial({ color: '#07131E', roughness: 0.78, metalness: 0.15 })
+      new THREE.CircleGeometry(12.6, 48),
+      getCeremonyFloorMaterial(payload.sportId)
     );
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
-    const panoramaHandle = loadOptionalPanoramaEnvironment(
-      renderer,
-      scene,
-      ['textures/panoramas/stadium_360.webp', 'textures/panoramas/stadium_360.jpg'],
-      1.35,
-      () => {
-        ground.visible = false;
+    // Close curved 16:9 panoramic sport-specific arena backdrop (works identically in Bloom High & Performance)
+    const backdropMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      side: THREE.BackSide,
+      toneMapped: false,
+      fog: false,
+    });
+    const backdropMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(12.2, 12.2, 12.8, 56, 1, true, Math.PI - 0.9325, 1.865),
+      backdropMat
+    );
+    backdropMesh.position.set(0, 4.65, 0);
+    scene.add(backdropMesh);
+
+    let ceremonyBackdropTex: THREE.Texture | null = null;
+    const backdropLoader = new THREE.TextureLoader();
+    backdropLoader.load(
+      resolveAssetUrl(getCeremonyVenueBackdrop(payload.sportId)),
+      (tex) => {
+        if (disposed) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.repeat.x = -1;
+        tex.offset.x = 1;
+        ceremonyBackdropTex = tex;
+        backdropMat.map = tex;
+        backdropMat.needsUpdate = true;
       }
     );
+
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
 
@@ -219,12 +269,12 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     });
 
     // Night championship floodlights & warm gold rim lighting
-    scene.add(new THREE.HemisphereLight('#FEF3C7', '#091124', 0.72));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.85);
+    scene.add(new THREE.HemisphereLight('#FEF3C7', '#091124', 0.78));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.88);
     keyLight.position.set(4.5, 9.5, 7.5);
     scene.add(keyLight);
 
-    const goldRim = new THREE.DirectionalLight('#FBBF24', 1.45);
+    const goldRim = new THREE.DirectionalLight('#FBBF24', 1.48);
     goldRim.position.set(-5.5, 7.5, -5.5);
     scene.add(goldRim);
 
@@ -488,18 +538,18 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         b.rotation.z += Math.sin(sec * 0.9 + i * 1.5) * 0.0005;
       });
 
-      // Shallow broadcast crane sweep (height 1.6m–2.25m keeps horizon & panorama seamless)
+      // Shallow broadcast crane sweep tuned to 28° telephoto lens so packed arena stands stay close & seamless
       const sweep = easeInOutQuad(clamp01(ms / 9000));
-      const orbitAngle = -0.34 + sweep * 0.68;
-      const dist = 8.4 - Math.sin(sweep * Math.PI) * 1.35;
-      const breathX = Math.sin(sec * 0.9) * 0.05;
-      const breathY = Math.cos(sec * 0.7) * 0.035;
+      const orbitAngle = -0.24 + sweep * 0.48;
+      const dist = 9.15 - Math.sin(sweep * Math.PI) * 1.15;
+      const breathX = Math.sin(sec * 0.9) * 0.04;
+      const breathY = Math.cos(sec * 0.7) * 0.03;
       camera.position.set(
         Math.sin(orbitAngle) * dist + breathX,
-        1.72 + Math.sin(sweep * Math.PI) * 0.48 + breathY,
+        1.72 + Math.sin(sweep * Math.PI) * 0.42 + breathY,
         Math.cos(orbitAngle) * dist
       );
-      lookTarget.set(0, 1.35, -0.35);
+      lookTarget.set(0, 1.38, -0.35);
       camera.lookAt(lookTarget);
 
       post.render();
@@ -511,7 +561,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       unsubQuality();
       window.removeEventListener('resize', onResize);
       postRef.current = null;
-      panoramaHandle.dispose();
+      ceremonyBackdropTex?.dispose();
+      backdropMat.dispose();
       disposeSceneResources({ renderer, scene, post, envRT, mixers, rafId });
     };
   }, [payload.category, payload.sportId, payload.season, payload.accentColor, club, runKey]);

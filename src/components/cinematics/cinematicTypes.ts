@@ -1,8 +1,9 @@
 import { getSportConfig } from '../../data/sports';
 import { FACILITY_SPECS } from '../../engine/facilities';
-import { getFacilityStageMeta } from '../../engine/facilityVisuals';
+import { getFacilityStageMeta, type FacilityVisualTier } from '../../engine/facilityVisuals';
 import { LEGEND_TROPHY_SPEC, TROPHY_MUSEUM_CATALOG, type TrophyCategory } from '../../engine/trophies';
 import type { Athlete, FacilityId, SportId } from '../../types/game';
+import { getFacilityProgressionImage } from '../../utils/venueArt';
 
 export interface TrophyCeremonyPayload {
   kind: 'trophy';
@@ -31,7 +32,11 @@ export interface FacilityRevealPayload {
   facilityName: string;
   newLevel: number;
   maxLevel: number;
+  tier: FacilityVisualTier;
+  tierLabel: string;
   stageTitle: string;
+  capacityLabel: string;
+  architecturalFeatures: [string, string, string];
   effectSummary: string;
   prestigeGained: number;
   imageUrl: string;
@@ -50,17 +55,7 @@ export function buildFacilityRevealPayload(params: {
 }): FacilityRevealPayload {
   const spec = FACILITY_SPECS[params.facilityId];
   const stage = getFacilityStageMeta(params.facilityId, params.newLevel);
-
-  const venueFallbackMap: Record<FacilityId, string> = {
-    stadium: '/assets/venues/stadium.jpg',
-    arena: '/assets/venues/arena.jpg',
-    aquatic_center: '/assets/venues/pool.jpg',
-    tennis_center: '/assets/venues/tennis.jpg',
-    youth_academy: '/assets/campus_stage2.jpg',
-    medical_lab: '/assets/campus_stage2.jpg',
-    commercial_plaza: '/assets/campus_stage4.jpg',
-    analytics_hub: '/assets/campus_aerial.jpg',
-  };
+  const stageSlug = stage.tier >= 3 ? 'elite' : 'early';
 
   return {
     kind: 'facility',
@@ -68,11 +63,15 @@ export function buildFacilityRevealPayload(params: {
     facilityName: spec.name,
     newLevel: params.newLevel,
     maxLevel: spec.maxLevel,
-    stageTitle: stage.title,
+    tier: stage.tier,
+    tierLabel: stage.tierLabel,
+    stageTitle: stage.stageName,
+    capacityLabel: stage.capacityLabel,
+    architecturalFeatures: stage.architecturalFeatures,
     effectSummary: spec.effectSummary,
     prestigeGained: params.prestigeGained ?? 25,
-    imageUrl: `/media/facilities/${params.facilityId}.jpg`,
-    fallbackImageUrl: venueFallbackMap[params.facilityId] ?? '/assets/campus_aerial.jpg',
+    imageUrl: `/media/facilities/${params.facilityId}_${stageSlug}.jpg`,
+    fallbackImageUrl: getFacilityProgressionImage(params.facilityId, stage.tier),
   };
 }
 

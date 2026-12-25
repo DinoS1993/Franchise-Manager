@@ -23,6 +23,7 @@ import {
 import { getSportConfig, SPORT_ORDER } from '../../data/sports';
 import { useGame } from '../../context/GameContext';
 import { getDynastyRank } from '../../engine/clubOps';
+import { FACILITY_ORDER, FACILITY_SPECS } from '../../engine/facilities';
 import { getNextEnergyMs } from '../../engine/retention';
 import { useI18n } from '../../i18n';
 import {
@@ -36,7 +37,7 @@ import {
   subscribeGraphicsQuality,
   type GraphicsQuality,
 } from '../../three/renderCore';
-import type { SportId } from '../../types/game';
+import type { FacilityId, SportId } from '../../types/game';
 import { formatCountdown, formatCurrency } from '../../utils/format';
 import {
   buildFacilityRevealPayload,
@@ -82,6 +83,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
     getGraphicsQuality()
   );
   const [showcaseSport, setShowcaseSport] = useState<SportId>('football');
+  const [showcaseFacility, setShowcaseFacility] = useState<FacilityId>('stadium');
+  const [showcaseFacilityLevel, setShowcaseFacilityLevel] = useState<number>(2);
 
   useEffect(() => {
     const unsubAudio = soundEngine.subscribe(setAudioSettings);
@@ -552,16 +555,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                           setMenuOpen(false);
                           triggerCinematic(
                             buildFacilityRevealPayload({
-                              facilityId: 'stadium',
-                              newLevel: Math.max(2, (franchise.facilities.stadium?.level ?? 1) + 1),
-                              prestigeGained: 35,
+                              facilityId: showcaseFacility,
+                              newLevel: showcaseFacilityLevel,
+                              prestigeGained: showcaseFacilityLevel >= 12 ? 75 : 25,
                             })
                           );
                         }}
                         className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-1.5 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/30"
                       >
                         <Building2 className="h-3 w-3" />
-                        <span>2.5D Facility</span>
+                        <span>2.5D Facility (Lv.{showcaseFacilityLevel})</span>
                       </button>
 
                       <button
@@ -578,6 +581,55 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                         <Play className="h-3 w-3 fill-current" />
                         <span>Live 3D Match</span>
                       </button>
+                    </div>
+
+                    {/* Facility & Tier Progression Selector for 2.5D Reveal Preview */}
+                    <div className="space-y-1.5 border-t border-amber-400/20 pt-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                          Facility Preview
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[
+                            { lvl: 2, label: 'Early (T1)' },
+                            { lvl: 5, label: 'Pro (T2)' },
+                            { lvl: 9, label: 'Elite (T3)' },
+                            { lvl: 12, label: 'Iconic (T4)' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.lvl}
+                              type="button"
+                              onClick={() => setShowcaseFacilityLevel(opt.lvl)}
+                              className={`rounded px-1.5 py-0.5 text-[9px] font-bold transition ${
+                                showcaseFacilityLevel === opt.lvl
+                                  ? 'bg-emerald-400 text-slate-950'
+                                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {FACILITY_ORDER.map((fid) => {
+                          const active = showcaseFacility === fid;
+                          return (
+                            <button
+                              key={fid}
+                              type="button"
+                              onClick={() => setShowcaseFacility(fid)}
+                              className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold transition ${
+                                active
+                                  ? 'bg-emerald-400 text-slate-950'
+                                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400'
+                              }`}
+                            >
+                              {FACILITY_SPECS[fid].shortName}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 )}

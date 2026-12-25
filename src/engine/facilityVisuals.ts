@@ -204,7 +204,7 @@ export function getNextVisualTierMilestone(
   };
 }
 
-export type CampusStageNumber = 1 | 2 | 3 | 4;
+export type CampusStageNumber = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface CampusEvolutionStageSpec {
   stage: CampusStageNumber;
@@ -227,24 +227,40 @@ export const CAMPUS_EVOLUTION_STAGES: CampusEvolutionStageSpec[] = [
   {
     stage: 2,
     roman: 'II',
-    title: 'Pro Multi-Sport Park',
-    minTotalLevels: 14,
-    imageUrl: '/assets/campus_stage2.jpg',
-    tagline: 'Covered twin grandstands, glass natatorium & clay courts',
+    title: 'Early Expansion',
+    minTotalLevels: 10,
+    imageUrl: '/assets/campus_stage1b.jpg',
+    tagline: 'First covered grandstand, open-air lap pool & red clay courts',
   },
   {
     stage: 3,
     roman: 'III',
-    title: 'Continental Athletics HQ',
-    minTotalLevels: 36,
-    imageUrl: '/assets/campus_aerial.jpg',
-    tagline: 'Full elliptical stadium bowl & flagship glass performance HQ',
+    title: 'Developing Multi-Sport Club',
+    minTotalLevels: 22,
+    imageUrl: '/assets/campus_stage2a.jpg',
+    tagline: 'Twin covered stands, mid-size indoor arena & skylight pool',
   },
   {
     stage: 4,
     roman: 'IV',
+    title: 'Pro Multi-Sport Park',
+    minTotalLevels: 36,
+    imageUrl: '/assets/campus_stage2.jpg',
+    tagline: 'Regional multi-tier stadium, glass natatorium & pro campus wings',
+  },
+  {
+    stage: 5,
+    roman: 'V',
+    title: 'Continental Athletics HQ',
+    minTotalLevels: 56,
+    imageUrl: '/assets/campus_aerial.jpg',
+    tagline: 'Full elliptical stadium bowl & flagship glass performance HQ',
+  },
+  {
+    stage: 6,
+    roman: 'VI',
     title: 'World-Class Sports City',
-    minTotalLevels: 70,
+    minTotalLevels: 80,
     imageUrl: '/assets/campus_stage4.jpg',
     tagline: 'Golden LED mega-stadium, iconic megadome & indoor academy bubble',
   },

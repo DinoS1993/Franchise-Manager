@@ -132,7 +132,7 @@ export const CampusView: React.FC = () => {
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[1.28fr_1fr] gap-2.5 overflow-hidden">
-      {/* LEFT: 4-Stage Evolving Photorealistic Aerial Club Campus (Full Height, Zero Scroll) */}
+      {/* LEFT: 6-Stage Evolving Photorealistic Aerial Club Campus (Full Height, Zero Scroll) */}
       <section className="surface-card relative flex min-h-0 flex-col overflow-hidden rounded-2xl">
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 px-3 py-1.5">
           <div className="min-w-0">
