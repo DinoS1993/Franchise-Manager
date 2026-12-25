@@ -75,7 +75,22 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   // Wait for pre-match team talk before kicking off live matches!
   const [playing, setPlaying] = useState(isReplay);
   const [speed, setSpeed] = useState<Speed>(1);
-  const [visualEngine, setVisualEngine] = useState<MatchVisualEngine>('broadcast');
+  const [visualEngine, setVisualEngineState] = useState<MatchVisualEngine>(() => {
+    try {
+      const saved = localStorage.getItem('fm_match_visual_engine');
+      return saved === '3d' ? '3d' : 'broadcast';
+    } catch {
+      return 'broadcast';
+    }
+  });
+  const setVisualEngine = (next: MatchVisualEngine) => {
+    setVisualEngineState(next);
+    try {
+      localStorage.setItem('fm_match_visual_engine', next);
+    } catch {
+      // ignore storage quota
+    }
+  };
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
   const [liveTactic, setLiveTactic] = useState<TacticStyle>(division?.tactic ?? 'balanced');
   const [liveFormation, setLiveFormation] = useState<string>(
@@ -706,11 +721,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           </div>
         </div>
 
-        {/* Landscape 2-Pane Body */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.7fr_1fr]">
+        {/* Landscape 2-Pane Body (Always Horizontal — Never Collapses on Mobile Landscape) */}
+        <div className="grid min-h-0 flex-1 grid-cols-[1.55fr_1fr] overflow-hidden">
           {/* LEFT: Photorealistic Broadcast Tactical Cam OR 3D Stadium (GLB Rigged) + Touchline Controls */}
-          <div className="relative flex min-h-[260px] flex-col border-b border-slate-800 lg:border-b-0 lg:border-r">
-            <div className="relative flex-1 bg-[#080F1D] p-2">
+          <div className="relative flex min-h-0 flex-col overflow-hidden border-r border-slate-800">
+            <div className="relative min-h-0 flex-1 overflow-hidden bg-[#080F1D] p-1.5">
               {visualEngine === 'broadcast' ? (
                 <MatchBroadcastView
                   sportId={match.sportId}
@@ -742,30 +757,30 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 />
               )}
 
-              {/* TV Broadcast Scorebug */}
-              <div className="pointer-events-none absolute left-4 top-4 z-20 flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/90 px-3 py-1.5 shadow-xl backdrop-blur-md">
-                <div className="flex items-center gap-1.5">
+              {/* Compact TV Broadcast Scorebug */}
+              <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-slate-950/92 px-2.5 py-1 shadow-xl backdrop-blur-md">
+                <div className="flex items-center gap-1">
                   <span
-                    className="h-3.5 w-1.5 rounded-full"
+                    className="h-3 w-1.5 rounded-sm"
                     style={{ backgroundColor: effectiveHomeColor }}
                   />
-                  <span className="max-w-[95px] truncate font-display text-sm font-bold uppercase text-white">
+                  <span className="max-w-[80px] truncate font-display text-xs font-bold uppercase text-white">
                     {match.homeTeamName}
                   </span>
                 </div>
-                <div className="rounded-lg bg-slate-900 px-2.5 py-0.5 font-mono-num text-lg font-extrabold text-white">
+                <div className="rounded bg-slate-900 px-2 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
                   {liveHomeScore} – {liveAwayScore}
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="max-w-[95px] truncate font-display text-sm font-bold uppercase text-white">
+                <div className="flex items-center gap-1">
+                  <span className="max-w-[80px] truncate font-display text-xs font-bold uppercase text-white">
                     {match.awayTeamName}
                   </span>
                   <span
-                    className="h-3.5 w-1.5 rounded-full"
+                    className="h-3 w-1.5 rounded-sm"
                     style={{ backgroundColor: effectiveAwayColor }}
                   />
                 </div>
-                <span className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-sky-300">
+                <span className="ml-0.5 rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
                   {isFinished ? 'FT' : latestEvent?.clock ?? 'LIVE'}
                 </span>
               </div>
@@ -789,22 +804,22 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               )}
 
               {bannerAlert && !activePenaltyEvent && visualEngine === '3d' && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
-                  <div className="rounded-xl border border-amber-400/70 bg-slate-950/92 px-5 py-2 font-display text-2xl font-extrabold uppercase tracking-wider text-amber-300 shadow-2xl">
+                <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+                  <div className="rounded-lg border border-amber-400/80 bg-slate-950/92 px-4 py-1.5 font-display text-xl font-extrabold uppercase tracking-wider text-amber-300 shadow-2xl">
                     {bannerAlert}
                   </div>
                 </div>
               )}
 
-              {/* Pre-Match Kickoff Prompt (waits for Team Talk or Kick Off click!) */}
+              {/* Pre-Match Kickoff Prompt (Always Visible in BOTH TV Broadcast & 3D Engine) */}
               {!teamTalkDone && !isReplay && !isFinished && !playing && (
-                <div className="absolute inset-x-3 bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-slate-950/92 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
-                  <div className="text-xs">
-                    <p className="font-display text-sm font-extrabold uppercase tracking-wider text-amber-300">
-                      Pre-Match Dressing Room
+                <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-lg border border-amber-400/70 bg-slate-950/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                      Ready for Kickoff
                     </p>
-                    <p className="text-[11px] text-slate-300">
-                      Deliver your Team Talk on the right, set tactics, or kick off when ready.
+                    <p className="truncate text-[10px] text-slate-200">
+                      Pick a Team Talk on the right or press Kick Off now.
                     </p>
                   </div>
                   <button
@@ -813,7 +828,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       setTeamTalkDone(true);
                       setPlaying(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-950 hover:bg-emerald-400"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-400 to-green-500 px-3.5 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/25 hover:brightness-110"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
                     <span>Kick Off</span>
@@ -823,12 +838,12 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
               {/* Half-Time / Period-Break Auto-Pause Coaching Banner */}
               {periodBreakPrompt && !isFinished && !playing && (
-                <div className="absolute inset-x-3 bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/60 bg-slate-950/94 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
-                  <div className="text-xs">
-                    <p className="font-display text-sm font-extrabold uppercase tracking-wider text-sky-300">
-                      Tactical Break · Match Paused
+                <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-lg border border-sky-400/70 bg-slate-950/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
+                      Tactical Break · Paused
                     </p>
-                    <p className="text-[11px] text-slate-300">{periodBreakPrompt}</p>
+                    <p className="truncate text-[10px] text-slate-200">{periodBreakPrompt}</p>
                   </div>
                   <button
                     type="button"
@@ -842,17 +857,17 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       setPeriodBreakPrompt(null);
                       setPlaying(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-950 hover:bg-sky-400"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-400 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-sky-300"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>Resume Match</span>
+                    <span>Resume</span>
                   </button>
                 </div>
               )}
             </div>
 
             {/* Live Match Progress Timeline */}
-            <div className="relative h-1.5 w-full bg-slate-900">
+            <div className="relative h-1.5 w-full shrink-0 bg-slate-900">
               <div
                 className="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-500"
                 style={{ width: `${progressPct}%` }}
@@ -864,7 +879,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             </div>
 
             {/* Authentic Sport-Specific Touchline Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-[#101829] px-3 py-2">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-slate-800 bg-[#101829] px-2.5 py-1.5">
               <div className="flex items-center gap-1">
                 {([
                   { id: 'attacking', label: 'ATT', icon: Swords },

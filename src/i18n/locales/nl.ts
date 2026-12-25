@@ -112,6 +112,12 @@ const nl: LocaleBundle = {
     'common.dismissNotification': 'Melding sluiten',
   },
   phrases: {
+    "Formation": "Formatie",
+    "Instructions": "Instructies",
+    "Passing Style": "Pass-stijl",
+    "Pressing Intensity": "Drukintensiteit",
+    "Draw Vault": "Lotingkluis",
+    "Staff & Kits": "Staf & tenues",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Liggende weergave vereist",
     "Rotate Your Device": "Draai je apparaat",

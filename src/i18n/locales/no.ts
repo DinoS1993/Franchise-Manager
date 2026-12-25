@@ -112,6 +112,12 @@ const no: LocaleBundle = {
     'common.dismissNotification': 'Lukk varsel',
   },
   phrases: {
+    "Formation": "Formasjon",
+    "Instructions": "Instruksjoner",
+    "Passing Style": "Pasningsstil",
+    "Pressing Intensity": "Pressintensitet",
+    "Draw Vault": "Premiehvelv",
+    "Staff & Kits": "Stab og drakter",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Landskapsmodus kreves",
     "Rotate Your Device": "Roter enheten",

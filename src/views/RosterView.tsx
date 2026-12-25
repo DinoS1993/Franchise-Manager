@@ -74,6 +74,7 @@ export const RosterView: React.FC = () => {
 
   const compact = useCompactLandscape();
   const [subTab, setSubTab] = useState<SquadSubTab>('tactics');
+  const [tacticsPaneTab, setTacticsPaneTab] = useState<'formation' | 'instructions'>('formation');
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
   const [dossierAthleteId, setDossierAthleteId] = useState<string | null>(null);
   const [mentorId, setMentorId] = useState<string>('');
@@ -487,127 +488,174 @@ export const RosterView: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Panel: Compact Tactical Instructions & Free Scrimmage */}
-          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl p-3">
-            <div className="space-y-2">
-              <div>
-                <h3 className="font-display text-base font-bold uppercase text-white">
-                  Tactical Playbook
-                </h3>
-                <p className="truncate text-[10px] text-slate-400">{activeFormation.description}</p>
-              </div>
+          {/* Right Panel: Top Eleven-Style Split Tactical Playbook (Formation | Instructions — Never Cut Off!) */}
+          <section className="surface-card flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl p-2.5">
+            {/* Clean 2-Tab Switcher so Football Passing/Pressing & Basketball Attacking Focus are spacious & readable */}
+            <div className="grid shrink-0 grid-cols-2 gap-1 rounded-lg border border-sky-400/25 bg-[#0a1428] p-1">
+              <button
+                type="button"
+                onClick={() => setTacticsPaneTab('formation')}
+                className={`rounded-md py-1 text-[11px] font-black uppercase tracking-wide transition ${
+                  tacticsPaneTab === 'formation'
+                    ? 'bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 shadow'
+                    : 'text-slate-200 hover:text-white'
+                }`}
+              >
+                Formation
+              </button>
+              <button
+                type="button"
+                onClick={() => setTacticsPaneTab('instructions')}
+                className={`rounded-md py-1 text-[11px] font-black uppercase tracking-wide transition ${
+                  tacticsPaneTab === 'instructions'
+                    ? 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 shadow'
+                    : 'text-slate-200 hover:text-white'
+                }`}
+              >
+                Instructions
+              </button>
+            </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
-                {formations.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => updateDetailedTactics(sportId, { formation: f.id })}
-                    className={`rounded-lg border px-2 py-1 text-left text-[10px] transition ${
-                      detailed.formation === f.id
-                        ? 'border-sky-400 bg-sky-500/15 font-bold text-white'
-                        : 'border-slate-800 bg-slate-950/60 text-slate-300'
-                    }`}
-                  >
-                    <p className="truncate">{f.name}</p>
-                    <p className="font-mono-num text-[9px] text-slate-400">
-                      {`ATT ${f.attackMod >= 0 ? `+${f.attackMod}` : f.attackMod} · DEF ${f.defenseMod >= 0 ? `+${f.defenseMod}` : f.defenseMod}`}
-                    </p>
-                  </button>
-                ))}
-              </div>
+            <div className="fm-scroll-pane min-h-0 flex-1 space-y-2.5 pr-1">
+              {tacticsPaneTab === 'formation' ? (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-black uppercase text-white">
+                        {activeFormation.name}
+                      </h3>
+                      <span className="font-mono-num text-[10px] font-bold text-sky-300">
+                        {`ATT ${activeFormation.attackMod >= 0 ? `+${activeFormation.attackMod}` : activeFormation.attackMod} · DEF ${activeFormation.defenseMod >= 0 ? `+${activeFormation.defenseMod}` : activeFormation.defenseMod}`}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-slate-200">{activeFormation.description}</p>
+                  </div>
 
-              <div>
-                <span className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                  Team Mentality
-                </span>
-                <div className="grid grid-cols-3 gap-1">
-                  {([
-                    { id: 'attacking', label: 'Attacking', icon: Swords },
-                    { id: 'balanced', label: 'Balanced', icon: Scale },
-                    { id: 'defensive', label: 'Defensive', icon: Shield },
-                  ] as const).map((m) => {
-                    const Icon = m.icon;
-                    return (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {formations.map((f) => (
                       <button
-                        key={m.id}
+                        key={f.id}
                         type="button"
-                        onClick={() => updateDetailedTactics(sportId, { mentality: m.id as TacticStyle })}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold ${
-                          detailed.mentality === m.id
-                            ? 'border-sky-400 bg-sky-500/20 text-white'
-                            : 'border-slate-800 bg-slate-950/60 text-slate-400'
+                        onClick={() => updateDetailedTactics(sportId, { formation: f.id })}
+                        className={`mlbb-tile px-2.5 py-1.5 text-left text-[11px] ${
+                          detailed.formation === f.id
+                            ? 'border-sky-300 bg-gradient-to-b from-sky-500/35 to-blue-700/35 font-black text-white'
+                            : 'border-sky-400/20 bg-[#0d1930] font-bold text-slate-200 hover:border-sky-400/50'
                         }`}
                       >
-                        <Icon className="h-3 w-3" />
-                        <span>{m.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <div>
-                  <span className="mb-1 block text-[9px] font-bold uppercase text-slate-400">Passing</span>
-                  <div className="grid grid-cols-3 gap-0.5">
-                    {(['short', 'mixed', 'direct'] as PassingStyle[]).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => updateDetailedTactics(sportId, { passing: p })}
-                        className={`rounded py-1 text-[10px] font-bold capitalize ${
-                          detailed.passing === p ? 'bg-sky-500 text-slate-950' : 'bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        {p}
+                        <p className="truncate">{f.name}</p>
+                        <p className="font-mono-num text-[9px] text-sky-200">
+                          {`ATT ${f.attackMod >= 0 ? `+${f.attackMod}` : f.attackMod} · DEF ${f.defenseMod >= 0 ? `+${f.defenseMod}` : f.defenseMod}`}
+                        </p>
                       </button>
                     ))}
                   </div>
-                </div>
 
-                <div>
-                  <span className="mb-1 block text-[9px] font-bold uppercase text-slate-400">Pressing</span>
-                  <div className="grid grid-cols-3 gap-0.5">
-                    {(['low', 'medium', 'high'] as PressingStyle[]).map((pr) => (
-                      <button
-                        key={pr}
-                        type="button"
-                        onClick={() => updateDetailedTactics(sportId, { pressing: pr })}
-                        className={`rounded py-1 text-[10px] font-bold capitalize ${
-                          detailed.pressing === pr ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        {pr}
-                      </button>
-                    ))}
+                  <div>
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-sky-200">
+                      Team Mentality
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { id: 'attacking', label: 'Attacking', icon: Swords },
+                        { id: 'balanced', label: 'Balanced', icon: Scale },
+                        { id: 'defensive', label: 'Defensive', icon: Shield },
+                      ] as const).map((m) => {
+                        const Icon = m.icon;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => updateDetailedTactics(sportId, { mentality: m.id as TacticStyle })}
+                            className={`mlbb-tile inline-flex items-center justify-center gap-1 py-2 text-[11px] font-black ${
+                              detailed.mentality === m.id
+                                ? 'border-amber-300 bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950'
+                                : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            <span>{m.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-sky-200">
+                      Passing Style
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['short', 'mixed', 'direct'] as PassingStyle[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => updateDetailedTactics(sportId, { passing: p })}
+                          className={`mlbb-tile py-2 text-[11px] font-black capitalize ${
+                            detailed.passing === p
+                              ? 'border-sky-200 bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950'
+                              : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              <div>
-                <span className="mb-1 block text-[9px] font-bold uppercase text-slate-400">Attacking Focus</span>
-                <div className="grid grid-cols-3 gap-1">
-                  {(['wings', 'balanced', 'center'] as FocusZone[]).map((z) => (
-                    <button
-                      key={z}
-                      type="button"
-                      onClick={() => updateDetailedTactics(sportId, { focusZone: z })}
-                      className={`rounded-lg py-1 text-[10px] font-bold capitalize ${
-                        detailed.focusZone === z ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-slate-400'
-                      }`}
-                    >
-                      {z}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  <div>
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-amber-200">
+                      Pressing Intensity
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['low', 'medium', 'high'] as PressingStyle[]).map((pr) => (
+                        <button
+                          key={pr}
+                          type="button"
+                          onClick={() => updateDetailedTactics(sportId, { pressing: pr })}
+                          className={`mlbb-tile py-2 text-[11px] font-black capitalize ${
+                            detailed.pressing === pr
+                              ? 'border-amber-200 bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950'
+                              : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
+                          }`}
+                        >
+                          {pr}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-emerald-200">
+                      Attacking Focus
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['wings', 'balanced', 'center'] as FocusZone[]).map((z) => (
+                        <button
+                          key={z}
+                          type="button"
+                          onClick={() => updateDetailedTactics(sportId, { focusZone: z })}
+                          className={`mlbb-tile py-2 text-[11px] font-black capitalize ${
+                            detailed.focusZone === z
+                              ? 'border-emerald-200 bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950'
+                              : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
+                          }`}
+                        >
+                          {z}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <button
               type="button"
               onClick={() => playScrimmage(sportId)}
-              className="mt-2 flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              className="mlbb-tile flex w-full shrink-0 items-center justify-center gap-1.5 border-emerald-200 bg-gradient-to-r from-emerald-400 to-green-500 py-2 text-xs font-black uppercase text-slate-950 shadow-lg"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>Test Tactics in Free 3D Scrimmage</span>
@@ -886,18 +934,18 @@ export const RosterView: React.FC = () => {
         const pager = isStarters ? startersPager : benchPager;
         return (
           <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-            <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-slate-200">
               <span>
                 {config.shortName} Squad: <strong className="text-white">{division.roster.length}/{config.maxSquadSize}</strong> · Wages{' '}
-                <strong className="font-mono-num text-slate-200">{formatCurrency(totalWage, true)}</strong> · Loans{' '}
-                <strong className="font-mono-num text-indigo-300">
+                <strong className="font-mono-num text-amber-300">{formatCurrency(totalWage, true)}</strong> · Loans{' '}
+                <strong className="font-mono-num text-sky-300">
                   {division.roster.filter((a) => a.onLoan).length}/{MAX_ACTIVE_LOANS_PER_DIVISION}
                 </strong>
               </span>
-              <span className="truncate">Tap player for Dossier/Unveil Video or Swap</span>
+              <span className="truncate text-sky-200">Tap player for Dossier/Unveil Video or Swap</span>
             </div>
 
-            <div className="my-1.5 grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-hidden">
+            <div className="fm-scroll-pane my-1.5 grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
               {pager.pageItems.map((a) => renderAthleteRow(a, isStarters))}
             </div>
 

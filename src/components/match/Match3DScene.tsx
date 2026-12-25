@@ -1,12 +1,92 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
 
 export type CameraMode = 'broadcast' | 'tactical' | 'endzone';
+
+// Session-wide parsed GLTF cache so /models/*.glb files load ONCE and clone instantaneously every match
+const sharedGltfLoader = new GLTFLoader();
+const gltfCache = new Map<string, Promise<GLTF>>();
+
+function loadCachedGltf(url: string): Promise<GLTF> {
+  const existing = gltfCache.get(url);
+  if (existing) return existing;
+  const promise = new Promise<GLTF>((resolve, reject) => {
+    sharedGltfLoader.load(url, resolve, undefined, (err) => {
+      gltfCache.delete(url);
+      reject(err);
+    });
+  });
+  gltfCache.set(url, promise);
+  return promise;
+}
+
+// Persistent IndexedDB store for user-selected custom .glb files (survives match close & browser reload)
+const CUSTOM_GLB_DB = 'fm-custom-glb-cache-v1';
+const CUSTOM_GLB_STORE = 'models';
+const CUSTOM_GLB_KEY = 'athlete_custom';
+let cachedCustomBlobUrl: string | null = null;
+let customGlbLookupPromise: Promise<string | null> | null = null;
+
+function openGlbDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(CUSTOM_GLB_DB, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(CUSTOM_GLB_STORE)) {
+          req.result.createObjectStore(CUSTOM_GLB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function persistCustomGlb(buffer: ArrayBuffer): Promise<void> {
+  const db = await openGlbDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(CUSTOM_GLB_STORE, 'readwrite');
+      tx.objectStore(CUSTOM_GLB_STORE).put(buffer, CUSTOM_GLB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function getPersistedCustomGlbUrl(): Promise<string | null> {
+  if (cachedCustomBlobUrl) return Promise.resolve(cachedCustomBlobUrl);
+  if (customGlbLookupPromise) return customGlbLookupPromise;
+  customGlbLookupPromise = (async () => {
+    const db = await openGlbDb();
+    if (!db) return null;
+    const buffer = await new Promise<ArrayBuffer | null>((resolve) => {
+      try {
+        const tx = db.transaction(CUSTOM_GLB_STORE, 'readonly');
+        const req = tx.objectStore(CUSTOM_GLB_STORE).get(CUSTOM_GLB_KEY);
+        req.onsuccess = () => resolve((req.result as ArrayBuffer | undefined) ?? null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    if (!buffer) return null;
+    cachedCustomBlobUrl = URL.createObjectURL(new Blob([buffer], { type: 'model/gltf-binary' }));
+    return cachedCustomBlobUrl;
+  })();
+  return customGlbLookupPromise;
+}
 
 interface Match3DSceneProps {
   sportId: SportId;
@@ -954,7 +1034,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       return clip;
     };
 
-    const gltfLoader = new GLTFLoader();
     const isFemaleSport = sportId === 'womens_football' || sportId === 'volleyball';
     const preferredUrl =
       modelUrl === '/models/athlete.glb' && isFemaleSport
@@ -1112,43 +1191,45 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
       setGlbStatus('loaded');
 
-      // Pull ONLY clean Tackle animations from /models/all_soccer_animations.glb
+      // Pull ONLY clean Tackle animations from /models/all_soccer_animations.glb (cached per session)
       // (with .position tracks stripped so feet stay 100% grounded on the grass!)
       const extraPackUrl = '/models/all_soccer_animations.glb';
       if (extraPackUrl !== preferredUrl && extraPackUrl !== modelUrl) {
-        gltfLoader.load(
-          extraPackUrl,
-          (packGltf) => {
+        void loadCachedGltf(extraPackUrl)
+          .then((packGltf) => {
             if (disposed || !packGltf.animations || packGltf.animations.length === 0) return;
             bindClipsToAllPlayers(packGltf.animations, targetBoneNames, targetPrefix, true);
-          },
-          undefined,
-          () => {
+          })
+          .catch(() => {
             /* Optional animation pack not present — safely skip */
-          }
-        );
+          });
       }
     };
 
-    gltfLoader.load(
-      preferredUrl,
-      hydrateFromGltf,
-      undefined,
-      () => {
-        // Fallback chain: athlete_women.glb -> athlete.glb -> all_soccer_animations.glb
-        const nextFallbacks = [modelUrl, '/models/all_soccer_animations.glb'].filter(
-          (u) => u !== preferredUrl
-        );
-        const tryNext = (idx: number) => {
-          if (idx >= nextFallbacks.length) {
-            if (!disposed) setGlbStatus('fallback');
-            return;
-          }
-          gltfLoader.load(nextFallbacks[idx], hydrateFromGltf, undefined, () => tryNext(idx + 1));
-        };
-        tryNext(0);
+    void (async () => {
+      // Auto-load chain: persisted custom GLB (if user picked one) -> preferred sport GLB -> athlete.glb -> animation pack
+      const persistedCustom = await getPersistedCustomGlbUrl();
+      if (disposed) return;
+      const candidates = [
+        ...(modelUrl !== '/models/athlete.glb' ? [modelUrl] : []),
+        ...(persistedCustom ? [persistedCustom] : []),
+        preferredUrl,
+        '/models/athlete.glb',
+        '/models/all_soccer_animations.glb',
+      ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
+
+      for (const candidateUrl of candidates) {
+        try {
+          const gltf = await loadCachedGltf(candidateUrl);
+          if (disposed) return;
+          hydrateFromGltf(gltf);
+          return;
+        } catch {
+          // Try next cached/bundled candidate
+        }
       }
-    );
+      if (!disposed) setGlbStatus('fallback');
+    })();
 
     // Patterned 3D Sport Ball / Puck Texture
     const ballCanvas = document.createElement('canvas');
@@ -1721,35 +1802,48 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const handlePickGlb = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const blobUrl = URL.createObjectURL(file);
-    setGlbStatus('checking');
-    setModelUrl(blobUrl);
+    void (async () => {
+      const buffer = await file.arrayBuffer();
+      await persistCustomGlb(buffer);
+      const blobUrl = URL.createObjectURL(new Blob([buffer], { type: 'model/gltf-binary' }));
+      cachedCustomBlobUrl = blobUrl;
+      customGlbLookupPromise = Promise.resolve(blobUrl);
+      setGlbStatus('checking');
+      setModelUrl(blobUrl);
+    })();
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl">
+    <div className="relative h-full w-full overflow-hidden rounded-lg">
       <div ref={containerRef} className="h-full w-full" />
-      <div className="absolute bottom-2 left-2 z-20 flex max-w-[92%] flex-wrap items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/85 px-2.5 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
-        <span className="truncate">
-          {glbStatus === 'loaded'
-            ? `3D Rigged GLB · ${totalClipCount} Clip${totalClipCount === 1 ? '' : 's'} (${loadedAnims.slice(0, 6).join(' · ') || 'Active'})`
-            : 'PBR 3D Engine · No athlete.glb loaded yet'}
-        </span>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".glb,.gltf"
-          onChange={handlePickGlb}
-          className="hidden"
-        />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".glb,.gltf"
+        onChange={handlePickGlb}
+        className="hidden"
+      />
+      {glbStatus === 'fallback' ? (
+        <div className="absolute bottom-2 left-2 z-10 flex items-center gap-2 rounded-lg border border-sky-400/40 bg-slate-950/88 px-2.5 py-1 text-[10px] font-semibold text-slate-200 backdrop-blur-md">
+          <span>PBR 3D Engine</span>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="rounded bg-sky-400 px-2 py-0.5 font-extrabold text-slate-950 hover:bg-sky-300"
+          >
+            Load .glb
+          </button>
+        </div>
+      ) : glbStatus === 'loaded' ? (
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="rounded bg-sky-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-sky-400"
+          title={`3D Rigged GLB · ${totalClipCount} Clip${totalClipCount === 1 ? '' : 's'} (${loadedAnims.slice(0, 6).join(' · ') || 'Active'}) — Click to swap model`}
+          className="absolute right-2 top-2 z-10 rounded-md border border-emerald-400/40 bg-slate-950/75 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-300 backdrop-blur-md hover:border-sky-400 hover:text-white"
         >
-          Load .glb
+          3D GLB Ready
         </button>
-      </div>
+      ) : null}
     </div>
   );
 };

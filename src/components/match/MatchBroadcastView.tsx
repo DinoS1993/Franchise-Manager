@@ -887,51 +887,79 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   }, [sportId, homeColor, awayColor, userKit, homeTeamName, awayTeamName, userIsHome, userFormation]);
 
   const showHighlightCard = latestEvent?.type === 'score' && !isFinished;
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const [fitSize, setFitSize] = React.useState<{ w: number; h: number }>({ w: 520, h: 284 });
+
+  useEffect(() => {
+    const box = stageBoxRef.current;
+    if (!box) return;
+    const recompute = () => {
+      const availW = Math.max(180, box.clientWidth - 12);
+      const availH = Math.max(110, box.clientHeight - 12);
+      const aspect = 11 / 6;
+      let w = availW;
+      let h = w / aspect;
+      if (h > availH) {
+        h = availH;
+        w = h * aspect;
+      }
+      setFitSize({ w: Math.floor(w), h: Math.floor(h) });
+    };
+    recompute();
+    const ro = new ResizeObserver(recompute);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl bg-slate-950">
+    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-lg bg-slate-950">
       {/* Photorealistic Stadium / Arena / Pool Photography Backdrop */}
       <img
         src={backdrop.imageUrl}
         alt={backdrop.venueLabel}
         style={{ filter: backdrop.filterCss }}
-        className="absolute inset-0 h-full w-full scale-105 object-cover opacity-55"
+        className="absolute inset-0 h-full w-full scale-105 object-cover opacity-50"
       />
       <div className="absolute inset-0" style={{ background: backdrop.overlayGradient }} />
 
       {/* Broadcast Live Pill */}
-      <div className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-200 backdrop-blur-md">
+      <div className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-1.5 rounded-md border border-white/20 bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-100 backdrop-blur-md">
         <Radio className="h-3 w-3 animate-pulse text-rose-400" />
-        <span>TV Tactical Cam · {backdrop.venueLabel}</span>
+        <span className="truncate max-w-[170px]">{backdrop.venueLabel}</span>
       </div>
 
-      {/* 2.5D Angled Broadcast Tactical Surface */}
-      <div className="relative z-10 flex h-full w-full items-center justify-center p-3 pt-11">
+      {/* Auto-Fit 2.5D Broadcast Tactical Surface (Never Oversized / Never Zoomed Out of Bounds) */}
+      <div
+        ref={stageBoxRef}
+        className="relative z-10 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden px-2 pb-9 pt-9"
+      >
         <div
-          className="relative aspect-[11/6] w-full max-w-[780px] overflow-hidden rounded-2xl border border-white/20 shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+          className="relative overflow-hidden rounded-xl border border-white/25 shadow-[0_14px_36px_rgba(0,0,0,0.75)]"
           style={{
-            transform: 'perspective(1100px) rotateX(12deg)',
+            width: `${fitSize.w}px`,
+            height: `${fitSize.h}px`,
+            transform: 'perspective(1200px) rotateX(6deg)',
           }}
         >
-          <canvas ref={canvasRef} className="h-full w-full block" />
+          <canvas ref={canvasRef} className="block h-full w-full" />
         </div>
       </div>
 
       {/* Photorealistic Scorer TV Cut-In Highlight Overlay */}
       {showHighlightCard && latestEvent && (
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-center">
-          <div className="flex max-w-md items-center gap-3 rounded-2xl border border-amber-400/70 bg-slate-950/92 px-3.5 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center">
+          <div className="flex max-w-md items-center gap-2.5 rounded-xl border border-amber-400/80 bg-slate-950/94 px-3 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.85)] backdrop-blur-md">
             {highlightScorer && (
               <AthletePortrait
                 athlete={highlightScorer}
                 clubPrimary={latestEvent.team === 'home' ? homeColor : awayColor}
-                size="md"
+                size="sm"
               />
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                <span className="font-display text-sm font-extrabold uppercase tracking-wider text-amber-300">
+                <span className="font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
                   {sportId === 'basketball'
                     ? 'CLUTCH BUCKET!'
                     : sportId === 'tennis'
@@ -944,7 +972,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
                   {latestEvent.clock}
                 </span>
               </div>
-              <p className="mt-0.5 line-clamp-2 text-xs text-slate-200">{latestEvent.text}</p>
+              <p className="line-clamp-1 text-[11px] text-slate-100">{latestEvent.text}</p>
             </div>
           </div>
         </div>

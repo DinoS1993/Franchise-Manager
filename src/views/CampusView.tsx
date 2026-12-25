@@ -501,7 +501,7 @@ export const CampusView: React.FC = () => {
               <span className="text-[10px] text-slate-400">Instant · +8 Prestige</span>
             </div>
 
-            <div className="my-2 flex-1 space-y-2 overflow-hidden">
+            <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-2 pr-1">
               {wingsPager.pageItems.map((sub) => {
                 const subLvl = fac.subLevels?.[sub.id] ?? 0;
                 const lockedParent = fac.level < sub.requiredParentLevel;
@@ -587,7 +587,7 @@ export const CampusView: React.FC = () => {
                 All prospects promoted. Run a new scout intake when ready.
               </div>
             ) : (
-              <div className="my-2 flex-1 space-y-2 overflow-hidden">
+              <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-2 pr-1">
                 {academyPager.pageItems.map((prospect) => {
                   const ath = prospect.athlete;
                   const cfg = getSportConfig(ath.sportId);

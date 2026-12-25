@@ -112,6 +112,12 @@ const de: LocaleBundle = {
     'common.dismissNotification': 'Benachrichtigung schließen',
   },
   phrases: {
+    "Formation": "Formation",
+    "Instructions": "Anweisungen",
+    "Passing Style": "Passspiel",
+    "Pressing Intensity": "Pressing-Intensität",
+    "Draw Vault": "Ziehungstresor",
+    "Staff & Kits": "Stab & Trikots",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Querformat erforderlich",
     "Rotate Your Device": "Gerät drehen",

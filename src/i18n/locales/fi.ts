@@ -112,6 +112,12 @@ const fi: LocaleBundle = {
     'common.dismissNotification': 'Sulje ilmoitus',
   },
   phrases: {
+    "Formation": "Muodostelma",
+    "Instructions": "Ohjeet",
+    "Passing Style": "Syöttötyyli",
+    "Pressing Intensity": "Prässin teho",
+    "Draw Vault": "Arvontaholvi",
+    "Staff & Kits": "Henkilöstö & asut",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Vaakatila vaaditaan",
     "Rotate Your Device": "Käännä laite vaakaan",

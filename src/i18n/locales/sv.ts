@@ -112,6 +112,12 @@ const sv: LocaleBundle = {
     'common.dismissNotification': 'Stäng avisering',
   },
   phrases: {
+    "Formation": "Formation",
+    "Instructions": "Instruktioner",
+    "Passing Style": "Passningsspel",
+    "Pressing Intensity": "Pressintensitet",
+    "Draw Vault": "Prisvalv",
+    "Staff & Kits": "Stab & matchställ",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Landskapsläge krävs",
     "Rotate Your Device": "Rotera din enhet",

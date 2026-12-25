@@ -111,6 +111,12 @@ const ja: LocaleBundle = {
     'common.dismissNotification': '通知を閉じる',
   },
   phrases: {
+    "Formation": "フォーメーション",
+    "Instructions": "戦術指示",
+    "Passing Style": "パススタイル",
+    "Pressing Intensity": "プレス強度",
+    "Draw Vault": "抽選ボックス",
+    "Staff & Kits": "スタッフ＆ユニ",
     // Landscape UI & Pagination
     "Landscape Mode Required": "横画面モードが必要です",
     "Rotate Your Device": "端末を横向きにしてください",

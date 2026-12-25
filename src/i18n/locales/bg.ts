@@ -112,6 +112,12 @@ const bg: LocaleBundle = {
     'common.dismissNotification': 'Затвори известието',
   },
   phrases: {
+    "Formation": "Схема",
+    "Instructions": "Инструкции",
+    "Passing Style": "Стил на подаване",
+    "Pressing Intensity": "Интензивност на пресата",
+    "Draw Vault": "Трезор с награди",
+    "Staff & Kits": "Щаб и екипи",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Изисква се хоризонтален режим",
     "Rotate Your Device": "Завъртете устройството",

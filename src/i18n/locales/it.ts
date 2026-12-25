@@ -112,6 +112,12 @@ const it: LocaleBundle = {
     'common.dismissNotification': 'Chiudi notifica',
   },
   phrases: {
+    "Formation": "Modulo",
+    "Instructions": "Istruzioni",
+    "Passing Style": "Stile di passaggio",
+    "Pressing Intensity": "Intensità pressing",
+    "Draw Vault": "Caveau estrazioni",
+    "Staff & Kits": "Staff e divise",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Modalità orizzontale richiesta",
     "Rotate Your Device": "Ruota il dispositivo",

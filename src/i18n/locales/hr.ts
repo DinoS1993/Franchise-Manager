@@ -112,6 +112,12 @@ const hr: LocaleBundle = {
     'common.dismissNotification': 'Zatvori obavijest',
   },
   phrases: {
+    "Formation": "Formacija",
+    "Instructions": "Upute",
+    "Passing Style": "Stil dodavanja",
+    "Pressing Intensity": "Intenzitet presinga",
+    "Draw Vault": "Trezor izvlačenja",
+    "Staff & Kits": "Stožer i dresovi",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Potreban je vodoravni način",
     "Rotate Your Device": "Okrenite uređaj",

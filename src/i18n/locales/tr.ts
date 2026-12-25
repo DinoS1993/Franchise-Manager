@@ -112,6 +112,12 @@ const tr: LocaleBundle = {
     'common.dismissNotification': 'Bildirimi kapat',
   },
   phrases: {
+    "Formation": "Diziliş",
+    "Instructions": "Talimatlar",
+    "Passing Style": "Pas Stili",
+    "Pressing Intensity": "Pres Yoğunluğu",
+    "Draw Vault": "Çekiliş Kasası",
+    "Staff & Kits": "Ekip ve Formalar",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Yatay Mod Gerekli",
     "Rotate Your Device": "Cihazınızı Çevirin",

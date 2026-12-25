@@ -115,7 +115,7 @@ export const MarketView: React.FC = () => {
       {/* TAB 1: LIVE TIMED TRANSFER AUCTIONS (Paginated Zero-Scroll) */}
       {tab === 'auctions' && (
         <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden">
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1">
             {auctionsPager.pageItems.map((auc) => {
               const ath = auc.athlete;
               const cfg = getSportConfig(ath.sportId);
@@ -244,7 +244,7 @@ export const MarketView: React.FC = () => {
             )}
           </div>
 
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden">
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1">
             {scoutPager.pageItems.map((reg) => (
               <div key={reg.id} className="surface-card flex flex-col justify-between rounded-2xl p-3">
                 <div>
@@ -299,7 +299,7 @@ export const MarketView: React.FC = () => {
             />
           </div>
 
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden">
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1">
             {directPager.pageItems.map((target) => {
               const ath = target.athlete;
               const cfg = getSportConfig(ath.sportId);

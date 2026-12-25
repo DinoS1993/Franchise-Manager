@@ -112,6 +112,12 @@ const ro: LocaleBundle = {
     'common.dismissNotification': 'Închide notificarea',
   },
   phrases: {
+    "Formation": "Formație",
+    "Instructions": "Instrucțiuni",
+    "Passing Style": "Stil de pase",
+    "Pressing Intensity": "Intensitate presing",
+    "Draw Vault": "Seif tombole",
+    "Staff & Kits": "Staff și echipamente",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Mod peisaj obligatoriu",
     "Rotate Your Device": "Rotește dispozitivul",

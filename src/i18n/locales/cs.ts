@@ -112,6 +112,12 @@ const cs: LocaleBundle = {
     'common.dismissNotification': 'Zavřít oznámení',
   },
   phrases: {
+    "Formation": "Formace",
+    "Instructions": "Pokyny",
+    "Passing Style": "Styl přihrávek",
+    "Pressing Intensity": "Intenzita presinku",
+    "Draw Vault": "Trezor losování",
+    "Staff & Kits": "Štáb a dresy",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Vyžadován režim na šířku",
     "Rotate Your Device": "Otočte zařízení",

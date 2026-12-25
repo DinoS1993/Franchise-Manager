@@ -112,7 +112,7 @@ export const StoreView: React.FC = () => {
             </div>
           </div>
 
-          <div className={`my-2 grid min-h-0 flex-1 gap-2 overflow-hidden ${compact ? 'grid-cols-3' : 'grid-cols-6'}`}>
+          <div className={`fm-scroll-pane my-2 grid min-h-0 flex-1 gap-2 pr-1 ${compact ? 'grid-cols-3' : 'grid-cols-6'}`}>
             {passPager.pageItems.map((t) => {
               const unlocked = pass.xp >= t.xpRequired;
               const freeClaimed = pass.claimedFreeTiers.includes(t.tier);
@@ -128,12 +128,12 @@ export const StoreView: React.FC = () => {
                     <span className="font-display text-sm font-bold uppercase text-white">
                       {`Tier ${t.tier}`}
                     </span>
-                    <span className="font-mono-num text-[9px] text-slate-400">{t.xpRequired} XP</span>
+                    <span className="font-mono-num text-[9px] text-slate-300">{t.xpRequired} XP</span>
                   </div>
 
                   <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-1.5">
-                    <p className="text-[8px] font-bold uppercase text-slate-400">Free</p>
-                    <p className="truncate text-[10px] font-semibold text-slate-200">{t.freeLabel}</p>
+                    <p className="text-[8px] font-bold uppercase text-slate-300">Free</p>
+                    <p className="truncate text-[10px] font-semibold text-slate-100">{t.freeLabel}</p>
                     <button
                       type="button"
                       disabled={!unlocked || freeClaimed}
@@ -154,7 +154,7 @@ export const StoreView: React.FC = () => {
                       type="button"
                       disabled={!unlocked || !pass.premiumUnlocked || premClaimed}
                       onClick={() => claimPassTier(t.tier, 'premium')}
-                      className="mt-1 w-full rounded bg-amber-400 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
+                      className="mt-1 w-full rounded bg-amber-400 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       {premClaimed ? 'Claimed' : !pass.premiumUnlocked ? 'VIP Pass' : unlocked ? 'Claim' : 'Locked'}
                     </button>
@@ -171,7 +171,7 @@ export const StoreView: React.FC = () => {
       {/* SUB-PAGE 2: CLUB STORE CATALOG (Paginated Grid) */}
       {subTab === 'store' && (
         <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-          <div className="grid min-h-0 flex-1 grid-cols-3 gap-2.5 overflow-hidden">
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-3 gap-2.5 pr-1">
             {storePager.pageItems.map((item) => {
               const isOwned =
                 (item.sku === 'vip_chairman_monthly' && franchise.vip.active) ||

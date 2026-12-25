@@ -112,6 +112,12 @@ const el: LocaleBundle = {
     'common.dismissNotification': 'Κλείσιμο ειδοποίησης',
   },
   phrases: {
+    "Formation": "Σχηματισμός",
+    "Instructions": "Οδηγίες",
+    "Passing Style": "Στυλ πασών",
+    "Pressing Intensity": "Ένταση πίεσης",
+    "Draw Vault": "Θησαυροφυλάκιο",
+    "Staff & Kits": "Επιτελείο & Εμφανίσεις",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Απαιτείται οριζόντια λειτουργία",
     "Rotate Your Device": "Περιστρέψτε τη συσκευή",

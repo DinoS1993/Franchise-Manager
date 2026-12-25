@@ -112,6 +112,12 @@ const hu: LocaleBundle = {
     'common.dismissNotification': 'Értesítés bezárása',
   },
   phrases: {
+    "Formation": "Felállás",
+    "Instructions": "Utasítások",
+    "Passing Style": "Passzstílus",
+    "Pressing Intensity": "Letámadás intenzitása",
+    "Draw Vault": "Sorsolási trezor",
+    "Staff & Kits": "Stáb és mezek",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Fekvő mód szükséges",
     "Rotate Your Device": "Fordítsd el az eszközt",

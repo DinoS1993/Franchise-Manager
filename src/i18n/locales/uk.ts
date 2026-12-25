@@ -112,6 +112,12 @@ const uk: LocaleBundle = {
     'common.dismissNotification': 'Закрити сповіщення',
   },
   phrases: {
+    "Formation": "Схема",
+    "Instructions": "Вказівки",
+    "Passing Style": "Стиль пасу",
+    "Pressing Intensity": "Інтенсивність пресингу",
+    "Draw Vault": "Сховище розіграшу",
+    "Staff & Kits": "Штаб і форма",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Потрібен альбомний режим",
     "Rotate Your Device": "Поверніть пристрій",

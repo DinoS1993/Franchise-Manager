@@ -111,6 +111,12 @@ const zhCN: LocaleBundle = {
     'common.dismissNotification': '关闭通知',
   },
   phrases: {
+    "Formation": "阵型",
+    "Instructions": "战术指令",
+    "Passing Style": "传球风格",
+    "Pressing Intensity": "逼抢强度",
+    "Draw Vault": "抽奖宝库",
+    "Staff & Kits": "职员与球衣",
     // Landscape UI & Pagination
     "Landscape Mode Required": "需要横屏模式",
     "Rotate Your Device": "请旋转您的设备",

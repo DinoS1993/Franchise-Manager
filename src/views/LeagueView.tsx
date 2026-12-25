@@ -328,7 +328,7 @@ export const LeagueView: React.FC = () => {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div className="fm-scroll-pane min-h-0 flex-1">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-800/90 bg-slate-950/60 font-mono-num text-[10px] uppercase text-slate-400">

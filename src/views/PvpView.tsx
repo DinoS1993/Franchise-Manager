@@ -28,7 +28,6 @@ import type { SportId } from '../types/game';
 import { AssociationPanel } from '../components/pvp/AssociationPanel';
 import { OmniShowdownPanel } from '../components/pvp/OmniShowdownPanel';
 import { ClubShield } from '../components/shared/ClubShield';
-import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { PagerBar, useCompactLandscape, usePagination } from '../components/shared/PagerBar';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCurrency } from '../utils/format';
@@ -84,7 +83,6 @@ export const PvpView: React.FC = () => {
     [onlineClubs, sportId]
   );
 
-  const oppPager = usePagination(opponentsForSport, compact ? 2 : 4);
   const ladderPager = usePagination(leaderboard, compact ? 5 : 8);
 
   if (!franchise) return null;
@@ -187,9 +185,9 @@ export const PvpView: React.FC = () => {
         </div>
       </div>
 
-      {/* TAB 1: CHALLENGEABLE ONLINE OPPONENTS (Paginated Zero-Scroll) */}
+      {/* TAB 1: CHALLENGEABLE ONLINE OPPONENTS (Scrollable Arena Window — Outer App Locked) */}
       {pvpTab === 'opponents' && (
-        <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
           <div className="flex shrink-0 items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <SportPills
@@ -197,15 +195,16 @@ export const PvpView: React.FC = () => {
                 activeSportId={sportId}
                 onSelect={(id) => {
                   setSportId(id);
-                  oppPager.reset();
                 }}
               />
             </div>
-            <span className="shrink-0 text-[10px] text-slate-400">1 Energy · Live 3D Broadcast</span>
+            <span className="shrink-0 rounded-md border border-sky-400/35 bg-[#122242] px-2 py-1 text-[10px] font-bold text-sky-200">
+              {opponentsForSport.length} Rivals · 1 Energy
+            </span>
           </div>
 
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden">
-            {oppPager.pageItems.map((opp) => {
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
+            {opponentsForSport.map((opp) => {
               const meta = opp.sportRatings[sportId]!;
               const prediction = userTeam
                 ? predictMatchProbability({
@@ -217,9 +216,12 @@ export const PvpView: React.FC = () => {
                 : null;
 
               return (
-                <div key={opp.uid} className="surface-card flex flex-col justify-between rounded-2xl p-3">
+                <div
+                  key={opp.uid}
+                  className="surface-card mlbb-tile flex flex-col justify-between gap-2 p-2.5"
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
                       <ClubShield
                         shortCode={opp.shortCode}
                         primaryColor={opp.primaryColor}
@@ -228,21 +230,22 @@ export const PvpView: React.FC = () => {
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h4 className="truncate text-xs font-bold text-white">{opp.clubName}</h4>
+                          <h4 className="truncate text-xs font-extrabold text-white">{opp.clubName}</h4>
                           {!opp.isBot ? (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-bold uppercase text-emerald-300">
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-emerald-500/25 px-1 py-0.5 text-[8px] font-black uppercase text-emerald-300">
                               <UserCheck className="h-2.5 w-2.5" />
                               Live
                             </span>
                           ) : (
-                            <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[8px] font-semibold uppercase text-slate-400">
+                            <span className="shrink-0 rounded-sm bg-slate-800 px-1 py-0.5 text-[8px] font-bold uppercase text-slate-300">
                               Rival
                             </span>
                           )}
                         </div>
-                        <p className="truncate text-[10px] text-slate-400">
+                        <p className="truncate text-[10px] text-slate-200">
                           <strong className="font-mono-num text-amber-300">{opp.pvpElo} ELO</strong> ·{' '}
-                          <strong className="font-mono-num text-sky-300">{meta.rating} OVR</strong> · {meta.starPlayer}
+                          <strong className="font-mono-num text-sky-300">{meta.rating} OVR</strong> ·{' '}
+                          <span className="text-slate-300">{meta.starPlayer}</span>
                         </p>
                       </div>
                     </div>
@@ -250,30 +253,34 @@ export const PvpView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => challengeOnlineClub(opp, sportId)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-sky-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-sky-400"
+                      className="mlbb-tile inline-flex shrink-0 items-center gap-1 border-amber-200 bg-gradient-to-b from-amber-400 to-orange-500 px-2.5 py-1.5 text-[10px] font-black uppercase text-slate-950"
                     >
                       <Swords className="h-3.5 w-3.5" />
-                      <span>3D Match</span>
+                      <span>Play</span>
                     </button>
                   </div>
 
                   {prediction && (
-                    <div className="mt-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
-                      <MatchOddsBar
-                        prediction={prediction}
-                        compact
-                        showEdges={false}
-                        userLabel="Your Win"
-                        oppLabel={`${opp.shortCode} Win`}
-                      />
+                    <div className="flex items-center gap-2 rounded-md border border-sky-400/20 bg-[#0b162d]/90 px-2 py-1 text-[10px]">
+                      <span className="shrink-0 font-mono-num font-black text-emerald-300">
+                        {prediction.winPct}% WIN
+                      </span>
+                      <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                        <div className="bg-emerald-400" style={{ width: `${prediction.winPct}%` }} />
+                        {prediction.drawPct > 0 && (
+                          <div className="bg-slate-400" style={{ width: `${prediction.drawPct}%` }} />
+                        )}
+                        <div className="bg-rose-400" style={{ width: `${prediction.lossPct}%` }} />
+                      </div>
+                      <span className="shrink-0 font-mono-num font-bold text-rose-300">
+                        {prediction.lossPct}%
+                      </span>
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
-
-          <PagerBar page={oppPager.page} totalPages={oppPager.totalPages} onChange={oppPager.setPage} compact />
         </div>
       )}
 

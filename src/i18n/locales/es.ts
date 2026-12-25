@@ -112,6 +112,12 @@ const es: LocaleBundle = {
     'common.dismissNotification': 'Descartar notificación',
   },
   phrases: {
+    "Formation": "Formación",
+    "Instructions": "Instrucciones",
+    "Passing Style": "Estilo de pase",
+    "Pressing Intensity": "Intensidad de presión",
+    "Draw Vault": "Bóveda de sorteos",
+    "Staff & Kits": "Personal y kits",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Modo horizontal requerido",
     "Rotate Your Device": "Gira tu dispositivo",

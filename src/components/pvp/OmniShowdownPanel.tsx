@@ -15,7 +15,6 @@ import { getSportConfig } from '../../data/sports';
 import { getOmniShowdownCooldownMs } from '../../engine/omniShowdown';
 import type { FranchiseState, PublicClubSnapshot } from '../../types/game';
 import { formatCountdown, formatCurrency } from '../../utils/format';
-import { PagerBar, useCompactLandscape, usePagination } from '../shared/PagerBar';
 
 interface OmniShowdownPanelProps {
   franchise: FranchiseState;
@@ -36,11 +35,9 @@ export const OmniShowdownPanel: React.FC<OmniShowdownPanelProps> = ({
   onSimFull,
   onDismiss,
 }) => {
-  const compact = useCompactLandscape();
   const active = franchise.activeOmniShowdown;
   const cooldownMs = getOmniShowdownCooldownMs(franchise, now);
   const bestOfPreview: 3 | 5 = franchise.unlockedSports.length >= 4 ? 5 : 3;
-  const rivalsPager = usePagination(onlineClubs.slice(0, 12), compact ? 4 : 6);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
@@ -248,92 +245,80 @@ export const OmniShowdownPanel: React.FC<OmniShowdownPanelProps> = ({
           )}
         </section>
       ) : (
-        /* RIVAL SELECTION PAGINATED 2-COL GRID */
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-hidden">
-            {rivalsPager.pageItems.map((club) => {
-              const sharedSports = franchise.unlockedSports.filter((sid) =>
-                Boolean(club.sportRatings[sid])
-              );
-              return (
-                <div
-                  key={club.uid}
-                  className="surface-card flex flex-col justify-between gap-1.5 rounded-xl p-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-display text-[11px] font-black text-white"
-                        style={{ backgroundColor: club.primaryColor }}
-                      >
-                        {club.shortCode}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <p className="truncate text-xs font-bold text-white">{club.clubName}</p>
-                          {!club.isBot && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-bold text-emerald-300">
-                              <Globe2 className="h-2.5 w-2.5" />
-                              LIVE
-                            </span>
-                          )}
-                        </div>
-                        <p className="truncate text-[10px] text-slate-400">
-                          {club.city} · ELO {club.pvpElo} · {club.unlockedSports.length} Sports
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded-md border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-amber-200">
-                      Bo{bestOfPreview}
+        /* RIVAL SELECTION SCROLLABLE 2-COL WINDOW (Zero Bottom Cutoff!) */
+        <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
+          {onlineClubs.slice(0, 12).map((club) => {
+            const sharedSports = franchise.unlockedSports.filter((sid) =>
+              Boolean(club.sportRatings[sid])
+            );
+            return (
+              <div
+                key={club.uid}
+                className="surface-card mlbb-tile flex flex-col justify-between gap-2 p-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md font-display text-[11px] font-black text-white shadow"
+                      style={{ backgroundColor: club.primaryColor }}
+                    >
+                      {club.shortCode}
                     </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1">
-                    {(sharedSports.length > 0 ? sharedSports : franchise.unlockedSports)
-                      .slice(0, 5)
-                      .map((sid) => {
-                        const cfg = getSportConfig(sid);
-                        return (
-                          <span
-                            key={sid}
-                            className="rounded border border-slate-800 bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-bold"
-                            style={{ color: cfg.accentColor }}
-                          >
-                            {cfg.shortName}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <p className="truncate text-xs font-extrabold text-white">{club.clubName}</p>
+                        {!club.isBot && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-emerald-500/25 px-1 py-0.5 text-[8px] font-black text-emerald-300">
+                            <Globe2 className="h-2.5 w-2.5" />
+                            LIVE
                           </span>
-                        );
-                      })}
+                        )}
+                      </div>
+                      <p className="truncate text-[10px] text-slate-200">
+                        {club.city} · <strong className="text-amber-300">ELO {club.pvpElo}</strong> · {club.unlockedSports.length} Sports
+                      </p>
+                    </div>
                   </div>
-
                   <button
                     type="button"
                     disabled={cooldownMs > 0}
                     onClick={() => onLaunch(club)}
-                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 py-1.5 text-[11px] font-extrabold text-slate-950 transition hover:brightness-110 disabled:bg-slate-800 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500"
+                    className="mlbb-tile inline-flex shrink-0 items-center gap-1 border-amber-200 bg-gradient-to-b from-amber-400 to-orange-500 px-2.5 py-1.5 text-[10px] font-black uppercase text-slate-950 disabled:border-slate-700 disabled:bg-slate-800 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-400"
                   >
                     {cooldownMs > 0 ? (
                       <>
                         <Clock className="h-3 w-3" />
-                        <span>Cooldown ({formatCountdown(cooldownMs)})</span>
+                        <span>{formatCountdown(cooldownMs)}</span>
                       </>
                     ) : (
                       <>
                         <Flame className="h-3 w-3" />
                         <Swords className="h-3 w-3" />
-                        <span>Challenge Bo{bestOfPreview}</span>
+                        <span>Bo{bestOfPreview}</span>
                       </>
                     )}
                   </button>
                 </div>
-              );
-            })}
-          </div>
-          <PagerBar
-            page={rivalsPager.page}
-            totalPages={rivalsPager.totalPages}
-            onChange={rivalsPager.setPage}
-            label="Rivals"
-          />
+
+                <div className="flex flex-wrap gap-1">
+                  {(sharedSports.length > 0 ? sharedSports : franchise.unlockedSports)
+                    .slice(0, 6)
+                    .map((sid) => {
+                      const cfg = getSportConfig(sid);
+                      return (
+                        <span
+                          key={sid}
+                          className="rounded-sm border border-sky-400/20 bg-[#0b162d]/90 px-1.5 py-0.5 text-[9px] font-extrabold"
+                          style={{ color: cfg.accentColor }}
+                        >
+                          {cfg.shortName}
+                        </span>
+                      );
+                    })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

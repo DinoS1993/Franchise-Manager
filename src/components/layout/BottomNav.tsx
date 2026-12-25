@@ -50,11 +50,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   return (
     <nav
-      className="relative z-30 shrink-0 border-t border-sky-400/20 bg-gradient-to-t from-[#050914] via-[#0A1224] to-[#0D172E]/95 px-2 py-1 backdrop-blur-xl"
+      className="relative z-30 shrink-0 border-t-2 border-sky-400/35 bg-gradient-to-t from-[#060E1F] via-[#0D1A35] to-[#122244] px-2 py-1 shadow-[0_-6px_20px_rgba(2,6,23,0.6)]"
       aria-label={t('nav.ariaLabel')}
       data-i18n-bound="true"
     >
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-around gap-1">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-around gap-1.5">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -67,38 +67,28 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               type="button"
               data-sfx="tab"
               onClick={() => onChange(item.id)}
-              className={`group relative flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+              className={`mlbb-tile group relative flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-black uppercase tracking-wider transition-all ${
                 isActive
                   ? isShop
-                    ? 'bg-gradient-to-b from-amber-400/25 to-amber-500/10 text-amber-200 ring-1 ring-amber-400/50 shadow-[0_0_16px_rgba(251,191,36,0.22)]'
-                    : 'bg-gradient-to-b from-sky-400/25 to-blue-600/15 text-white ring-1 ring-sky-400/50 shadow-[0_0_16px_rgba(56,189,248,0.22)]'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
+                    ? 'border-amber-300 bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.4)]'
+                    : 'border-sky-300 bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.4)]'
+                  : isShop
+                    ? 'border-amber-400/35 bg-[#162647]/90 text-amber-200 hover:border-amber-300 hover:text-white'
+                    : 'border-sky-400/20 bg-[#142342]/90 text-slate-200 hover:border-sky-400/60 hover:text-white'
               }`}
             >
-              {isActive && (
-                <span
-                  className={`absolute inset-x-3 -top-[5px] h-[2.5px] rounded-full ${
-                    isShop
-                      ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
-                      : 'bg-sky-400 shadow-[0_0_8px_#38bdf8]'
-                  }`}
-                />
-              )}
-
               <div className="relative shrink-0">
                 <Icon
                   className={`h-3.5 w-3.5 transition-transform group-hover:scale-110 ${
                     isActive
-                      ? isShop
-                        ? 'text-amber-300'
-                        : 'text-sky-300'
+                      ? 'text-slate-950'
                       : isShop
-                        ? 'text-amber-400/80'
-                        : 'text-slate-400 group-hover:text-white'
+                        ? 'text-amber-300'
+                        : 'text-sky-300 group-hover:text-white'
                   }`}
                 />
                 {item.id === 'campus' && upgradingCount > 0 && (
-                  <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-1 font-mono-num text-[8px] font-black text-slate-950 shadow">
+                  <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-sm bg-amber-400 px-1 font-mono-num text-[8px] font-black text-slate-950 shadow">
                     {upgradingCount}
                   </span>
                 )}
@@ -106,7 +96,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   <span className="absolute -right-1.5 -top-1 h-2 w-2 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
                 )}
                 {item.id === 'hq' && unclaimedQuests > 0 && (
-                  <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white shadow">
+                  <span className="absolute -right-2 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-sm bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white shadow">
                     {unclaimedQuests}
                   </span>
                 )}

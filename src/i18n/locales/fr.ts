@@ -112,6 +112,12 @@ const fr: LocaleBundle = {
     'common.dismissNotification': 'Fermer la notification',
   },
   phrases: {
+    "Formation": "Formation",
+    "Instructions": "Consignes",
+    "Passing Style": "Style de passes",
+    "Pressing Intensity": "Intensité du pressing",
+    "Draw Vault": "Coffre tirage",
+    "Staff & Kits": "Staff & Maillots",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Mode paysage requis",
     "Rotate Your Device": "Tournez votre appareil",

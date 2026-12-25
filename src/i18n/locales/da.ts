@@ -112,6 +112,12 @@ const da: LocaleBundle = {
     'common.dismissNotification': 'Luk notifikation',
   },
   phrases: {
+    "Formation": "Formation",
+    "Instructions": "Instruktioner",
+    "Passing Style": "Afleveringsstil",
+    "Pressing Intensity": "Presintensitet",
+    "Draw Vault": "Præmieboks",
+    "Staff & Kits": "Stab & trøjer",
     // Landscape UI & Pagination
     "Landscape Mode Required": "Landskabstilstand påkrævet",
     "Rotate Your Device": "Roter din enhed",
