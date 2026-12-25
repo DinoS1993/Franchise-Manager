@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ClubIdentity, SportId } from '../types/game';
 import { getVenueStandsTexture } from '../utils/venueArt';
+import { createReal3DInstancedCrowd, mountReal3DGrandstands } from './crowd3D';
 import { createVolumetricLightCone, resolveAssetUrl } from './renderCore';
 
 export interface Full3DVenueHandle {
@@ -556,27 +557,20 @@ export function createFull3DVenueEnvironment(params: {
   apron.position.y = isPool ? -0.18 : -0.025;
   root.add(apron);
 
-  // 2. Dynamic Club LED Perimeter Boards (clean physical divider between 3D floor & rising photorealistic stands)
+  // 2. Dynamic Club LED Perimeter Boards (UV-flipped for BackSide cylinder so text ALWAYS reads forward!)
   const ledTex = createPerimeterLedTexture(club, headline);
+  ledTex.repeat.set(-3, 1);
+  ledTex.offset.x = 1;
   disposables.push(ledTex);
-  const ledMat = new THREE.MeshStandardMaterial({
-    map: ledTex,
-    emissive: new THREE.Color('#FFFFFF'),
-    emissiveMap: ledTex,
-    emissiveIntensity: 0.78,
-    roughness: 0.28,
-  });
-  disposables.push(ledMat);
 
-  // Curved glowing LED fascia hugging the foot of the flared stadium bowl (radius = bowlRadius - 0.18)
+  // Curved glowing LED fascia hugging the foot of the stadium stands
   const bowlRadius = Math.max(halfW + 1.5, 11.4);
   const bowlHeight = 13.6;
   const rAvg = bowlRadius + 3.2;
-  const arcLen = bowlHeight * 2.5; // Exact 2.5:1 match to 1280x512 stands_*.jpg -> zero stretching!
+  const arcLen = bowlHeight * 2.5;
   const thetaLength = Math.min(Math.PI * 1.18, arcLen / rAvg);
   const thetaStart = Math.PI - thetaLength / 2;
 
-  // Curved 3D LED perimeter ribbon along the foot of the stands (y = 0..0.96m)
   const curvedLedGeo = new THREE.CylinderGeometry(
     bowlRadius - 0.18,
     bowlRadius - 0.18,
@@ -611,7 +605,6 @@ export function createFull3DVenueEnvironment(params: {
   root.add(frontRail);
 
   if (isPool) {
-    // Pool wet deck coping & 6 Olympic starting blocks right in front of the curved LED fascia
     const deckMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.28, metalness: 0.1 });
     const blkMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.38, metalness: 0.55 });
     disposables.push(deckMat, blkMat);
@@ -630,7 +623,28 @@ export function createFull3DVenueEnvironment(params: {
     }
   }
 
-  // 3. Flared Curved 3D Photorealistic Stadium Bowl rising seamlessly behind the LED boards!
+  // 3A. Priority 1: Real Artist-Modeled 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`)
+  const grandstands = mountReal3DGrandstands({
+    sportId,
+    halfL,
+    halfW: Math.max(halfW, bowlRadius - 2.0),
+    clubPrimary: club.primaryColor,
+    includeSides: true,
+  });
+  root.add(grandstands.group);
+
+  // 3B. Priority 1: Real Decimated 3D Human Crowd (`crowd-fan-1/2/3.glb` — 3 InstancedMesh draw calls!)
+  const crowd3D = createReal3DInstancedCrowd({
+    halfL,
+    halfW: Math.max(halfW, bowlRadius - 2.0),
+    homeColor: club.primaryColor,
+    awayColor: club.secondaryColor,
+    rows: 5,
+    includeSides: true,
+  });
+  root.add(crowd3D.group);
+
+  // 3C. Fallback Backdrop Bowl ONLY shown if no real 3D grandstand `.glb` exists on disk
   const bowlGeo = new THREE.CylinderGeometry(
     bowlRadius + 6.4,
     bowlRadius,
@@ -641,7 +655,7 @@ export function createFull3DVenueEnvironment(params: {
     thetaStart,
     thetaLength
   );
-  const baseStandsColor = new THREE.Color('#D4DCE8');
+  const baseStandsColor = new THREE.Color('#C8D2E0');
   const standsMat = new THREE.MeshBasicMaterial({
     color: baseStandsColor.clone(),
     side: THREE.BackSide,
@@ -654,35 +668,43 @@ export function createFull3DVenueEnvironment(params: {
   root.add(bowlMesh);
 
   let cancelled = false;
-  const loader = new THREE.TextureLoader();
-  loader.load(resolveAssetUrl(getVenueStandsTexture(sportId)), (tex) => {
-    if (cancelled) {
-      tex.dispose();
-      return;
+  void grandstands.loaded.then((hasReal3DStands) => {
+    if (cancelled) return;
+    if (hasReal3DStands) {
+      // Hide 2D backdrop bowl cleanly so you are standing 100% inside the real 3D stadium!
+      bowlMesh.visible = false;
+      onBakedLoaded?.();
+    } else {
+      const loader = new THREE.TextureLoader();
+      loader.load(resolveAssetUrl(getVenueStandsTexture(sportId)), (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.repeat.x = -1;
+        tex.offset.x = 1;
+        tex.anisotropy = 4;
+        disposables.push(tex);
+        standsMat.map = tex;
+        standsMat.needsUpdate = true;
+      });
     }
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.repeat.x = -1;
-    tex.offset.x = 1;
-    tex.anisotropy = 4;
-    disposables.push(tex);
-    standsMat.map = tex;
-    standsMat.needsUpdate = true;
-    onBakedLoaded?.();
   });
 
-  // 4. 150 Sparkling Stadium Camera-Flash Bokeh Points hugging the curved photorealistic stands
+  // 4. 150 Sparkling Stadium Camera-Flash Bokeh Points across the stands
   const flashCount = 150;
   const flashPositions = new Float32Array(flashCount * 3);
   const flashMeta: { baseY: number; freq: number; phase: number }[] = [];
   const fRand = seededRand(4099);
   for (let i = 0; i < flashCount; i++) {
-    const hFrac = 0.08 + fRand() * 0.62;
+    const hFrac = 0.08 + fRand() * 0.58;
     const ang = thetaStart + 0.08 + fRand() * (thetaLength - 0.16);
-    const r = bowlRadius + hFrac * 6.0 - 0.35;
+    const r = bowlRadius + hFrac * 5.8 - 0.35;
     const fx = Math.sin(ang) * r;
     const fz = Math.cos(ang) * r;
-    const fy = 1.0 + hFrac * bowlHeight;
+    const fy = 1.2 + hFrac * 10.5;
     flashPositions[i * 3] = fx;
     flashPositions[i * 3 + 1] = fy;
     flashPositions[i * 3 + 2] = fz;
@@ -713,20 +735,23 @@ export function createFull3DVenueEnvironment(params: {
     root,
     triggerCrowdReaction: (intensity = 1.0) => {
       reactionBoost = Math.min(1.5, Math.max(reactionBoost, intensity));
+      crowd3D.triggerReaction(intensity);
     },
     update: (sec: number, dt: number) => {
-      ledTex.offset.x = (ledTex.offset.x + dt * (0.14 + reactionBoost * 0.12)) % 1;
+      // Negative offset scroll matches UV-flipped BackSide cylinder so text scrolls smoothly right-to-left
+      ledTex.offset.x = (ledTex.offset.x - dt * (0.14 + reactionBoost * 0.12) + 1) % 1;
       if (surf.animateDrift) {
         surf.map.offset.x = (surf.map.offset.x + dt * 0.04) % 1;
         surf.map.offset.y = (surf.map.offset.y + dt * 0.025) % 1;
         surf.bumpMap.offset.copy(surf.map.offset);
       }
 
+      crowd3D.update(sec, dt);
+
       if (reactionBoost > 0.001) {
         reactionBoost = Math.max(0, reactionBoost - dt * 0.65);
       }
 
-      // Twinkling camera flashes across the real packed stands (more intense during reactions!)
       const threshold = 0.78 - reactionBoost * 0.24;
       const posAttr = flashGeo.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < flashCount; i++) {
@@ -736,16 +761,19 @@ export function createFull3DVenueEnvironment(params: {
       }
       posAttr.needsUpdate = true;
 
-      // Subtle stadium brightness swell on reaction spikes
-      const glowMult = 1 + reactionBoost * 0.12;
-      standsMat.color.setRGB(
-        Math.min(1, baseStandsColor.r * glowMult),
-        Math.min(1, baseStandsColor.g * glowMult),
-        Math.min(1, baseStandsColor.b * glowMult)
-      );
+      if (bowlMesh.visible) {
+        const glowMult = 1 + reactionBoost * 0.12;
+        standsMat.color.setRGB(
+          Math.min(1, baseStandsColor.r * glowMult),
+          Math.min(1, baseStandsColor.g * glowMult),
+          Math.min(1, baseStandsColor.b * glowMult)
+        );
+      }
     },
     dispose: () => {
       cancelled = true;
+      grandstands.dispose();
+      crowd3D.dispose();
       for (const d of disposables) d.dispose();
     },
   };
