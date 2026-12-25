@@ -48,6 +48,7 @@ import type { Athlete, FocusZone, PassingStyle, PressingStyle, TacticStyle } fro
 import { SportPills } from '../components/shared/SportPills';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { PlayerDossierModal } from '../components/shared/PlayerDossierModal';
+import { PlayerSelectDropdown } from '../components/shared/PlayerSelectDropdown';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
 type SquadSubTab = 'tactics' | 'training' | 'camps' | 'starters' | 'bench';
@@ -338,45 +339,39 @@ export const RosterView: React.FC = () => {
               </div>
             </div>
 
-            {/* Compact Captain & Specialist Bar */}
-            <div className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-slate-800/80 bg-slate-950/70 px-3 py-1 text-[10px]">
-              <label className="flex items-center justify-between gap-1.5 rounded-md border border-amber-400/30 bg-amber-950/15 px-2 py-0.5">
-                <span className="inline-flex shrink-0 items-center gap-1 font-extrabold uppercase text-amber-300">
-                  <Crown className="h-3 w-3" />
-                  <span>Captain</span>
-                </span>
-                <select
-                  value={leadership.captain?.id ?? ''}
-                  onChange={(e) => assignLeadership(sportId, 'captain', e.target.value)}
-                  className="min-w-0 max-w-[130px] rounded bg-slate-900 px-1 py-0.5 text-[10px] font-bold text-white outline-none"
-                  aria-label="Select Team Captain"
-                >
-                  {division.roster.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.overall})
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {/* Compact Captain & Specialist Bar (Custom In-Game Dropdowns — No OS Native Menu!) */}
+            <div className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-slate-800/80 bg-slate-950/70 px-2.5 py-1.5">
+              <PlayerSelectDropdown
+                label="Captain"
+                icon={<Crown className="h-3 w-3" />}
+                accent="amber"
+                athletes={division.roster}
+                selectedId={leadership.captain?.id ?? ''}
+                starterIds={division.starterIds}
+                secondaryBadge={
+                  leadership.specialist
+                    ? { athleteId: leadership.specialist.id, label: 'SP' }
+                    : undefined
+                }
+                ariaLabel="Select Team Captain"
+                onSelect={(athleteId) => assignLeadership(sportId, 'captain', athleteId)}
+              />
 
-              <label className="flex items-center justify-between gap-1.5 rounded-md border border-emerald-400/30 bg-emerald-950/15 px-2 py-0.5">
-                <span className="inline-flex shrink-0 items-center gap-1 font-extrabold uppercase text-emerald-300">
-                  <Target className="h-3 w-3" />
-                  <span className="truncate">{leadership.specialistRoleLabel}</span>
-                </span>
-                <select
-                  value={leadership.specialist?.id ?? ''}
-                  onChange={(e) => assignLeadership(sportId, 'specialist', e.target.value)}
-                  className="min-w-0 max-w-[130px] rounded bg-slate-900 px-1 py-0.5 text-[10px] font-bold text-white outline-none"
-                  aria-label="Select Designated Specialist"
-                >
-                  {division.roster.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.overall})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <PlayerSelectDropdown
+                label={leadership.specialistRoleLabel}
+                icon={<Target className="h-3 w-3" />}
+                accent="emerald"
+                athletes={division.roster}
+                selectedId={leadership.specialist?.id ?? ''}
+                starterIds={division.starterIds}
+                secondaryBadge={
+                  leadership.captain
+                    ? { athleteId: leadership.captain.id, label: 'C' }
+                    : undefined
+                }
+                ariaLabel="Select Designated Specialist"
+                onSelect={(athleteId) => assignLeadership(sportId, 'specialist', athleteId)}
+              />
             </div>
 
             {/* Full-Height Dynamic Pitch/Court */}
@@ -869,36 +864,26 @@ export const RosterView: React.FC = () => {
                   </div>
                 ) : (
                   <div className="mt-2 grid grid-cols-2 gap-2">
-                    <label className="text-[10px] text-slate-400">
-                      <span className="mb-1 block font-bold uppercase text-amber-300">Veteran Mentor</span>
-                      <select
-                        value={activeMentorId}
-                        onChange={(e) => setMentorId(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] font-semibold text-white"
-                      >
-                        {eligibleMentors.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name} ({m.overall} · ★ {SPECIAL_ABILITY_META[m.specialAbility!].label})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-[10px] text-slate-400">
-                      <span className="mb-1 block font-bold uppercase text-sky-300">Youth Prospect</span>
-                      <select
-                        value={activeMenteeId}
-                        onChange={(e) => setMenteeId(e.target.value)}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] font-semibold text-white"
-                      >
-                        {eligibleMentees
-                          .filter((m) => m.id !== activeMentorId)
-                          .map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} (Age {m.age} · {m.overall}/{m.potential})
-                            </option>
-                          ))}
-                      </select>
-                    </label>
+                    <PlayerSelectDropdown
+                      variant="field"
+                      label="Veteran Mentor"
+                      accent="amber"
+                      athletes={eligibleMentors}
+                      selectedId={activeMentorId}
+                      starterIds={division.starterIds}
+                      ariaLabel="Select Veteran Mentor"
+                      onSelect={setMentorId}
+                    />
+                    <PlayerSelectDropdown
+                      variant="field"
+                      label="Youth Prospect"
+                      accent="sky"
+                      athletes={eligibleMentees.filter((m) => m.id !== activeMentorId)}
+                      selectedId={activeMenteeId}
+                      starterIds={division.starterIds}
+                      ariaLabel="Select Youth Prospect"
+                      onSelect={setMenteeId}
+                    />
                   </div>
                 )}
               </div>
