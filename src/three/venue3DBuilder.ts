@@ -649,22 +649,22 @@ export function createFull3DVenueEnvironment(params: {
     clubPrimary: club.primaryColor,
     includeSides: true,
     includeSouth: false,
-    standGap: 2.0,
-    targetCrowdRows: 8,
+    standGap: 4.0,
+    targetCrowdRows: 6,
   });
   root.add(grandstands.group);
 
-  // 3B. Priority 1: Dense Human-Scale 3D Human Crowd snapped 1:1 onto sampled grandstand seats
+  // 3B. Priority 1: Real 3D Human Crowd snapped cleanly onto sampled grandstand seats
   const crowd3D = createReal3DInstancedCrowd({
     halfL: Math.max(halfL, 22),
     halfW: ceremonyStandHalfW,
     homeColor: club.primaryColor,
     awayColor: club.secondaryColor,
-    rows: 8,
+    rows: 6,
     includeSides: true,
     includeSouth: false,
-    standGap: 2.0,
-    fanHeight: 2.05,
+    standGap: 4.0,
+    fanHeight: 1.66,
     layoutPromise: grandstands.layout,
   });
   root.add(crowd3D.group);

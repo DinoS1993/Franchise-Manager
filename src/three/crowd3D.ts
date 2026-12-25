@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { SportId } from '../types/game';
-import { BAKED_SET_PATHS, loadCachedGLB } from './playerAssetManager';
+import {
+  BAKED_SET_PATHS,
+  bindClipToSkeleton,
+  findBestClip,
+  instantiateNormalizedPlayer,
+  loadCachedGLB,
+  loadSharedAnimationClips,
+} from './playerAssetManager';
 
 export interface BaySeatSlot {
   /** Local coordinates inside a single bay template */
@@ -112,9 +119,9 @@ function sampleSeatSlotsFromBayGeometry(
   const colVertCount = new Int32Array(nx);
   const v = new THREE.Vector3();
 
-  // Only inspect vertices inside the seating bowl band (above floor, below roof canopy)
+  // Only inspect vertices inside the clear seating bowl (strictly below the roof canopy overhang!)
   const seatMinY = heightY * 0.06;
-  const seatMaxY = heightY * 0.68;
+  const seatMaxY = heightY * 0.54;
 
   bayTemplate.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -158,11 +165,11 @@ function sampleSeatSlotsFromBayGeometry(
     }
   }
 
-  // Keep valid stepped seating depth slices (skip very front glass barrier & back wall gap)
+  // Keep valid stepped seating depth slices (skip front glass barrier & back rows under roof canopy)
   const validSlices: { iz: number; lz: number; y: number }[] = [];
-  for (let iz = 2; iz <= nz - 3; iz++) {
+  for (let iz = 3; iz <= nz - 3; iz++) {
     const y = sliceMedianY[iz];
-    if (y > seatMinY && y < seatMaxY * 0.94) {
+    if (y > seatMinY && y < seatMaxY * 0.92) {
       const lz = minZ + ((iz + 0.5) / nz) * depthZ;
       validSlices.push({ iz, lz, y });
     }
@@ -173,8 +180,8 @@ function sampleSeatSlotsFromBayGeometry(
     const fallback: BaySeatSlot[] = [];
     for (let r = 0; r < targetRows; r++) {
       const u = (r + 0.5) / Math.max(1, targetRows);
-      const lz = depthZ * 0.34 - u * (depthZ * 0.66);
-      const ly = heightY * (0.12 + u * 0.44);
+      const lz = depthZ * 0.34 - u * (depthZ * 0.58);
+      const ly = heightY * (0.10 + u * 0.36);
       for (let c = 0; c < 8; c++) {
         const lx = -widthX * 0.42 + (c / 7) * (widthX * 0.72);
         fallback.push({ lx, ly, lz });
@@ -198,13 +205,13 @@ function sampleSeatSlotsFromBayGeometry(
     }
   }
 
-  // Build dense seat slots inside valid (non-stairwell) columns of each chosen row
+  // Build seat slots inside valid (non-stairwell) columns with natural shoulder breathing room
   const slots: BaySeatSlot[] = [];
   const seatCols: number[] = [];
   for (let ix = 1; ix < nx - 1; ix++) {
     if (isSeatCol[ix]) seatCols.push(ix);
   }
-  const strideX = Math.max(1, Math.round(seatCols.length / 12));
+  const strideX = Math.max(1, Math.round(seatCols.length / 9));
 
   for (let r = 0; r < chosenSlices.length; r++) {
     const sl = chosenSlices[r];
@@ -213,9 +220,9 @@ function sampleSeatSlotsFromBayGeometry(
       const cellY = cellMaxY[sl.iz * nx + ix];
       const baseY = cellY > seatMinY && Math.abs(cellY - sl.y) < 0.7 ? cellY : sl.y;
       const lx = minX + ((ix + 0.5) / nx) * widthX;
-      // Seat feet slightly below backrest top & slightly forward so full torso + head sit cleanly IN the seat
-      const ly = Math.max(0.12, baseY - 0.16);
-      slots.push({ lx, ly, lz: sl.lz + 0.14 });
+      // Ground feet cleanly inside the seat step so fans never float or clip through the roof canopy
+      const ly = Math.max(0.08, baseY - 0.34);
+      slots.push({ lx, ly, lz: sl.lz + 0.16 });
     }
   }
 
@@ -813,18 +820,194 @@ function extractFanParts(
 
   return kept.map(({ geo, mat }) => {
     geo.translate(-cx, -minY, -cz);
-    geo.scale(s * 1.08, s, s * 1.08);
+    geo.scale(s * 1.05, s, s * 1.05);
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     return { geometry: geo, material: mat, tintable: true };
   });
 }
 
+const bakedPlayerCrowdCache = new Map<string, Promise<ExtractedFanPart[][] | null>>();
+
 /**
- * Seats dense 3D human spectator models (`crowd-fan-1/2/3.glb`) snapped 1:1 onto the
- * actual sampled seats of the stitched grandstands (`layoutPromise`), with automatic
- * stairwell avoidance, zero roof-gap floating, and configurable `fanHeight` (2.05m for
- * eye-level ceremonies, 2.55m for Live 3D Broadcast match visibility!).
+ * Directly reuses the user's real photorealistic `public/models/players/*.glb` athlete models
+ * + `animations.glb` spectator clips (`cheering`, `clapping`, `waving`, `idle`), baking 4 diverse
+ * posed static meshes (real faces, eyes, hair, beards, connected arms, skin-safe club jersey colors!)
+ * for fast InstancedMesh rendering—zero disjointed procedural parts and zero Blender re-run needed!
+ */
+function bakeRealPlayerCrowdVariants(
+  homeColor: string,
+  awayColor: string,
+  fanHeight: number
+): Promise<ExtractedFanPart[][] | null> {
+  const roundedH = Math.round(fanHeight * 100);
+  const cacheKey = `${homeColor}_${awayColor}_${roundedH}`;
+  const existing = bakedPlayerCrowdCache.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<ExtractedFanPart[][] | null> => {
+    const specs: {
+      sportId: SportId;
+      seed: string;
+      nationality: string;
+      primaryColor: string;
+      secondaryColor: string;
+      clipRole: 'cheering' | 'clapping' | 'waving' | 'idle';
+      sampleSec: number;
+    }[] = [
+      {
+        sportId: 'football',
+        seed: 'crowd_home_m1',
+        nationality: 'ES',
+        primaryColor: homeColor,
+        secondaryColor: '#0F172A',
+        clipRole: 'cheering',
+        sampleSec: 0.52,
+      },
+      {
+        sportId: 'football',
+        seed: 'crowd_home_m2',
+        nationality: 'NG',
+        primaryColor: homeColor,
+        secondaryColor: '#0F172A',
+        clipRole: 'clapping',
+        sampleSec: 0.35,
+      },
+      {
+        sportId: 'womens_football',
+        seed: 'crowd_away_f1',
+        nationality: 'FR',
+        primaryColor: awayColor,
+        secondaryColor: '#F8FAFC',
+        clipRole: 'waving',
+        sampleSec: 0.44,
+      },
+      {
+        sportId: 'football',
+        seed: 'crowd_neutral_m3',
+        nationality: 'JP',
+        primaryColor: '#E2E8F0',
+        secondaryColor: '#1E293B',
+        clipRole: 'idle',
+        sampleSec: 0.25,
+      },
+    ];
+
+    const [clips, rigs] = await Promise.all([
+      loadSharedAnimationClips(),
+      Promise.all(
+        specs.map((sp) =>
+          instantiateNormalizedPlayer({
+            sportId: sp.sportId,
+            seed: sp.seed,
+            nationality: sp.nationality,
+            primaryColor: sp.primaryColor,
+            secondaryColor: sp.secondaryColor,
+            targetHeight: fanHeight,
+          })
+        )
+      ),
+    ]);
+
+    const results: ExtractedFanPart[][] = [];
+    const tmpV = new THREE.Vector3();
+
+    for (let idx = 0; idx < specs.length; idx++) {
+      const rig = rigs[idx];
+      if (!rig) continue;
+
+      // Pose rig cleanly into cheering / clapping / waving / watching stance
+      const rawClip =
+        findBestClip(clips, specs[idx].clipRole, 0) ??
+        findBestClip(clips, 'clapping', 0) ??
+        findBestClip(clips, 'idle', 0);
+      if (rawClip) {
+        const bound = bindClipToSkeleton(rawClip, rig.modelRoot, { stripAllPosition: true });
+        const act = rig.mixer.clipAction(bound);
+        act.reset().play();
+        rig.mixer.update(specs[idx].sampleSec);
+      }
+
+      rig.container.updateMatrixWorld(true);
+      const parts: ExtractedFanPart[] = [];
+      const fullBox = new THREE.Box3();
+
+      rig.container.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        const nameLower = `${mesh.name} ${mesh.parent?.name ?? ''}`.toLowerCase();
+        if (/icosphere|sphere|widget|bone_?shape|collider|proxy/.test(nameLower)) return;
+
+        const skinned = obj as THREE.SkinnedMesh;
+        const bakedGeo = mesh.geometry.clone();
+        const posAttr = bakedGeo.getAttribute('position');
+        if (!posAttr || posAttr.count === 0) {
+          bakedGeo.dispose();
+          return;
+        }
+
+        if (skinned.isSkinnedMesh && skinned.skeleton) {
+          skinned.skeleton.update();
+          for (let i = 0; i < posAttr.count; i++) {
+            tmpV.fromBufferAttribute(posAttr, i);
+            skinned.applyBoneTransform(i, tmpV);
+            tmpV.applyMatrix4(skinned.matrixWorld);
+            posAttr.setXYZ(i, tmpV.x, tmpV.y, tmpV.z);
+          }
+          bakedGeo.deleteAttribute('skinIndex');
+          bakedGeo.deleteAttribute('skinWeight');
+        } else {
+          bakedGeo.applyMatrix4(mesh.matrixWorld);
+        }
+
+        posAttr.needsUpdate = true;
+        bakedGeo.computeVertexNormals();
+        bakedGeo.computeBoundingBox();
+        if (bakedGeo.boundingBox) fullBox.union(bakedGeo.boundingBox);
+
+        const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const mat =
+          rawMat instanceof THREE.MeshStandardMaterial
+            ? rawMat.clone()
+            : new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.65, metalness: 0.04 });
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          mat.roughness = Math.max(0.56, mat.roughness);
+          mat.metalness = Math.min(0.08, mat.metalness);
+        }
+
+        // Jersey color is already baked cleanly onto the kit texture (faces/hair untouched!),
+        // so disable flat instance color multiplication that would tint faces blue/pink!
+        parts.push({ geometry: bakedGeo, material: mat, tintable: false });
+      });
+
+      rig.mixer.stopAllAction();
+
+      if (parts.length > 0 && !fullBox.isEmpty()) {
+        const cx = (fullBox.min.x + fullBox.max.x) * 0.5;
+        const cz = (fullBox.min.z + fullBox.max.z) * 0.5;
+        const rawH = Math.max(0.1, fullBox.max.y - fullBox.min.y);
+        const s = fanHeight / rawH;
+        for (const p of parts) {
+          p.geometry.translate(-cx, -fullBox.min.y, -cz);
+          p.geometry.scale(s, s, s);
+          p.geometry.computeBoundingBox();
+          p.geometry.computeBoundingSphere();
+        }
+        results.push(parts);
+      }
+    }
+
+    return results.length > 0 ? results : null;
+  })();
+
+  bakedPlayerCrowdCache.set(cacheKey, promise);
+  return promise;
+}
+
+/**
+ * Seats dense 3D human spectator models (`crowd-fan-1/2/3.glb` or runtime-baked real
+ * `public/models/players/*.glb` fans!) snapped 1:1 onto the actual sampled seats of the
+ * stitched grandstands (`layoutPromise`), with stairwell avoidance & zero roof clipping.
  */
 export function createReal3DInstancedCrowd(params: {
   halfL: number;
@@ -843,11 +1026,11 @@ export function createReal3DInstancedCrowd(params: {
     halfW,
     homeColor,
     awayColor,
-    rows = 7,
+    rows = 6,
     includeSides = true,
     includeSouth = false,
-    standGap = 2.4,
-    fanHeight = 2.0,
+    standGap = 3.4,
+    fanHeight = 1.72,
     layoutPromise,
   } = params;
   const group = new THREE.Group();
@@ -896,13 +1079,35 @@ export function createReal3DInstancedCrowd(params: {
     ]);
     if (disposed) return;
 
-    const extracted: ExtractedFanPart[][] = glbs.map((g, poseIdx) => {
-      const fromGlb = g ? extractFanParts(g.scene, fanHeight) : null;
-      return fromGlb && fromGlb.length > 0
-        ? fromGlb
-        : buildFallbackHumanFanParts(poseIdx, fanHeight);
-    });
-    extracted.forEach((parts) => parts.forEach((p) => disposables.push(p.geometry, p.material)));
+    // Priority 1: Clean Blender-baked `crowd-fan-1/2/3.glb` (passes real-human silhouette check)
+    const cleanBaked = glbs
+      .map((g) => (g ? extractFanParts(g.scene, fanHeight) : null))
+      .filter((x): x is ExtractedFanPart[] => x !== null && x.length > 0);
+
+    let extracted: ExtractedFanPart[][];
+    let ownsResources = true;
+    let isHighPolyRuntime = false;
+
+    if (cleanBaked.length > 0) {
+      extracted = cleanBaked;
+    } else {
+      // Priority 2: Reuse the user's ACTUAL photorealistic `public/models/players/*.glb` models!
+      const runtimePlayers = await bakeRealPlayerCrowdVariants(homeColor, awayColor, fanHeight);
+      if (disposed) return;
+      if (runtimePlayers && runtimePlayers.length > 0) {
+        extracted = runtimePlayers;
+        ownsResources = false; // Shared across matches/ceremonies in `bakedPlayerCrowdCache`
+        const samplePos = runtimePlayers[0][0]?.geometry.getAttribute('position');
+        isHighPolyRuntime = Boolean(samplePos && samplePos.count > 4500);
+      } else {
+        // Priority 3: Last-resort fallback only if zero player/crowd GLBs exist on disk
+        extracted = [0, 1, 2].map((poseIdx) => buildFallbackHumanFanParts(poseIdx, fanHeight));
+      }
+    }
+
+    if (ownsResources) {
+      extracted.forEach((parts) => parts.forEach((p) => disposables.push(p.geometry, p.material)));
+    }
 
     // Bright crisp jerseys so spectators POP cleanly against the darker club-colored stadium seats!
     const homeCol = new THREE.Color(homeColor).lerp(new THREE.Color('#FFFFFF'), 0.24);
@@ -937,7 +1142,7 @@ export function createReal3DInstancedCrowd(params: {
         y,
         z,
         yaw: yaw + (((idx * 13) % 9) - 4) * 0.055,
-        scale: 0.94 + ((idx * 29) % 15) * 0.009,
+        scale: 0.94 + ((idx * 29) % 15) * 0.008,
         phase: idx * 0.57,
         speedMul: 0.84 + ((idx * 19) % 13) * 0.025,
         activeBias: ((idx * 11) % 10) / 10,
@@ -952,8 +1157,11 @@ export function createReal3DInstancedCrowd(params: {
         const cosR = Math.cos(bay.rotY);
         const sinR = Math.sin(bay.rotY);
         for (let si = 0; si < layout.seatSlots.length; si++) {
-          // Leave ~10% natural empty seats so it looks organic & authentic
-          if (((idx + si * 7) % 11) === 0) {
+          // Leave natural empty seats (and thin slightly if using raw un-decimated high-poly player GLBs)
+          const skipEmpty = isHighPolyRuntime
+            ? ((idx + si * 5) % 3) === 0
+            : ((idx + si * 7) % 6) === 0;
+          if (skipEmpty) {
             idx++;
             continue;
           }
