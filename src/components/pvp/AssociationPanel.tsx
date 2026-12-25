@@ -122,7 +122,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
         <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden">
           <form
             onSubmit={(e) => void handleFound(e)}
-            className="surface-card flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3"
+            className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3"
           >
             <div className="space-y-2">
               <h4 className="font-display text-base font-extrabold uppercase text-white">
@@ -175,7 +175,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
             <button
               type="submit"
               disabled={busy || !nameInput.trim()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-extrabold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-extrabold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Found Association (Free)</span>
@@ -184,7 +184,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
 
           <form
             onSubmit={(e) => void handleJoin(e)}
-            className="surface-card flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3"
+            className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3"
           >
             <div className="space-y-2">
               <h4 className="font-display text-base font-extrabold uppercase text-white">
@@ -339,14 +339,14 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
             </button>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col justify-between gap-1 overflow-hidden">
+          <div className="fm-scroll-pane flex min-h-0 flex-1 flex-col gap-1 pr-1">
             {groupLadder.map((row, idx) => (
               <div
                 key={row.id}
                 className={`flex items-center justify-between rounded-lg border px-2.5 py-1 text-[11px] ${
                   row.isUserAssociation
                     ? 'border-sky-400/50 bg-sky-500/15 font-bold text-white'
-                    : 'border-slate-800 bg-slate-950/60 text-slate-300'
+                    : 'border-slate-800 bg-slate-950/60 text-slate-200'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -354,7 +354,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
                     className={`flex h-4 w-4 shrink-0 items-center justify-center rounded font-mono-num text-[10px] font-extrabold ${
                       idx === 0
                         ? 'bg-amber-400/20 text-amber-300'
-                        : 'bg-slate-900 text-slate-400'
+                        : 'bg-slate-900 text-slate-300'
                     }`}
                   >
                     {idx + 1}
@@ -385,7 +385,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
                   rightTab === 'chests'
                     ? 'bg-amber-400 text-slate-950'
-                    : 'bg-slate-900 text-slate-300 hover:text-white'
+                    : 'bg-slate-900 text-slate-200 hover:text-white'
                 }`}
               >
                 <Gift className="h-3 w-3" />
@@ -396,8 +396,8 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
                 onClick={() => setRightTab('roster')}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
                   rightTab === 'roster'
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'bg-slate-900 text-slate-300 hover:text-white'
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'bg-slate-900 text-slate-200 hover:text-white'
                 }`}
               >
                 <Shield className="h-3 w-3" />
@@ -408,7 +408,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
           </div>
 
           {rightTab === 'chests' ? (
-            <div className="flex min-h-0 flex-1 flex-col justify-between gap-1.5 overflow-hidden">
+            <div className="fm-scroll-pane flex min-h-0 flex-1 flex-col gap-1.5 pr-1">
               {ASSOCIATION_WEEKLY_CHESTS.map((chest) => {
                 const reached = association.weeklyPoints >= chest.pointsRequired;
                 const claimed = claimedChests.includes(chest.tier);
@@ -427,7 +427,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
                     <div className="min-w-0">
                       <p className="font-bold text-white">
                         {chest.label}{' '}
-                        <span className="font-mono-num text-[10px] text-slate-400">
+                        <span className="font-mono-num text-[10px] text-slate-300">
                           ({chest.pointsRequired} Pts)
                         </span>
                       </p>
@@ -448,7 +448,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
                           ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                           : claimed
                             ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-slate-900 text-slate-500'
+                            : 'bg-slate-900 text-slate-400'
                       }`}
                     >
                       {claimed ? 'Claimed ✓' : claimable ? 'Claim' : `-${chest.pointsRequired - association.weeklyPoints}p`}
@@ -458,7 +458,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
               })}
             </div>
           ) : (
-            <div className="grid min-h-0 flex-1 grid-cols-2 gap-1.5 overflow-hidden">
+            <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-1.5 pr-1">
               {[...association.members]
                 .sort((a, b) => b.weeklyPoints - a.weeklyPoints)
                 .map((m) => (

@@ -176,7 +176,7 @@ export const OnboardingScreen: React.FC = () => {
           className="grid min-h-0 flex-1 grid-cols-[0.95fr_1.35fr] gap-2.5 overflow-hidden"
         >
           {/* LEFT STAGE: Live Metallic Crest Showcase + Presets */}
-          <div className="surface-card flex min-h-0 flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3 backdrop-blur-md">
+          <div className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3 backdrop-blur-md">
             <div className="flex shrink-0 items-center justify-between">
               <span
                 data-i18n-bound="true"
@@ -310,10 +310,10 @@ export const OnboardingScreen: React.FC = () => {
               })}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-hidden">
+            <div className="fm-scroll-pane min-h-0 flex-1 pr-1">
               {/* TAB 1: IDENTITY & COLORS */}
               {studioTab === 'identity' && (
-                <div className="flex h-full flex-col justify-between gap-2">
+                <div className="flex flex-col justify-between gap-2">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label

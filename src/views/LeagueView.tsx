@@ -457,11 +457,11 @@ export const LeagueView: React.FC = () => {
         </section>
       )}
 
-      {/* TAB 2: MATCHDAY ANALYTICS / SEASON AWARDS + 5-MATCH RUN-IN (Zero-Scroll) */}
+      {/* TAB 2: MATCHDAY ANALYTICS / SEASON AWARDS + 5-MATCH RUN-IN */}
       {subTab === 'matchday' && (
-        <div className="flex min-h-0 flex-1 flex-col justify-between gap-2.5 overflow-hidden">
+        <div className="fm-scroll-pane flex min-h-0 flex-1 flex-col gap-2 pr-1">
           {division.pendingSeasonSummary ? (
-            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between rounded-2xl border-emerald-500/40 bg-emerald-950/20 p-4">
+            <section className="surface-card flex flex-col justify-between gap-2.5 rounded-2xl border-emerald-500/40 bg-emerald-950/20 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2 text-emerald-300">
@@ -644,7 +644,7 @@ export const LeagueView: React.FC = () => {
               )}
             </div>
 
-            <div className="my-2 flex-1 space-y-1.5 overflow-hidden">
+            <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-1.5 pr-1">
               {fixturesPager.pageItems.map((fix) => {
                 const h = teamMap.get(fix.homeTeamId);
                 const a = teamMap.get(fix.awayTeamId);
@@ -673,20 +673,20 @@ export const LeagueView: React.FC = () => {
 
           <div className="flex min-h-0 flex-col gap-2.5 overflow-hidden">
             <section className="surface-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl p-3">
-              <p className="mb-1.5 shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <p className="mb-1.5 shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-300">
                 {previousRoundFixtures.length > 0 ? `Round ${division.currentRound - 1} Results` : 'Recent Results'}
               </p>
               {previousRoundFixtures.length === 0 ? (
-                <p className="text-xs text-slate-500">Play Round 1 to record league results.</p>
+                <p className="text-xs text-slate-400">Play Round 1 to record league results.</p>
               ) : (
-                <div className="grid grid-cols-2 gap-1.5 overflow-hidden">
+                <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-1.5 pr-1">
                   {previousRoundFixtures.slice(0, 6).map((fix) => {
                     const h = teamMap.get(fix.homeTeamId);
                     const a = teamMap.get(fix.awayTeamId);
                     return (
-                      <div key={fix.id} className="flex items-center justify-between rounded-lg bg-slate-950/60 px-2 py-1 text-[10px] text-slate-400">
+                      <div key={fix.id} className="flex items-center justify-between rounded-lg bg-slate-950/60 px-2 py-1 text-[10px] text-slate-300">
                         <span className="truncate">{h?.shortCode}</span>
-                        <span className="font-mono-num font-bold text-slate-200">{fix.homeScore}–{fix.awayScore}</span>
+                        <span className="font-mono-num font-bold text-slate-100">{fix.homeScore}–{fix.awayScore}</span>
                         <span className="truncate">{a?.shortCode}</span>
                       </div>
                     );
@@ -701,9 +701,9 @@ export const LeagueView: React.FC = () => {
                 <h3 className="font-display text-sm font-bold uppercase text-white">Club Honours</h3>
               </div>
               {division.history.length === 0 ? (
-                <p className="text-xs text-slate-500">Complete your first season to log club honours.</p>
+                <p className="text-xs text-slate-400">Complete your first season to log club honours.</p>
               ) : (
-                <div className="space-y-1.5 overflow-hidden">
+                <div className="fm-scroll-pane min-h-0 flex-1 space-y-1.5 pr-1">
                   {division.history.slice(-3).reverse().map((entry) => (
                     <div
                       key={`${entry.sportId}-s${entry.season}`}
@@ -724,7 +724,7 @@ export const LeagueView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: 8-TEAM DIVISION KNOCKOUT CUP (Zero-Scroll 3-Column Bracket) */}
+      {/* TAB 4: 8-TEAM DIVISION KNOCKOUT CUP (Scrollable 3-Column Bracket) */}
       {subTab === 'cup' && (
         <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3">
           <div className="flex shrink-0 items-center justify-between gap-2">
@@ -771,13 +771,13 @@ export const LeagueView: React.FC = () => {
             ) : null}
           </div>
 
-          <div className="mt-2 grid min-h-0 flex-1 grid-cols-3 items-center gap-3 overflow-hidden">
+          <div className="fm-scroll-pane mt-2 grid min-h-0 flex-1 grid-cols-3 items-start gap-3 pr-1">
             <div className="space-y-1.5">
-              <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Quarterfinals</p>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300">Quarterfinals</p>
               {cup.matches.filter((m) => m.stage === 'quarterfinal').sort((a, b) => a.slot - b.slot).map(renderCupSlot)}
             </div>
             <div className="space-y-3">
-              <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Semifinals</p>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300">Semifinals</p>
               {cup.matches.filter((m) => m.stage === 'semifinal').sort((a, b) => a.slot - b.slot).map(renderCupSlot)}
             </div>
             <div className="space-y-2">
@@ -788,30 +788,30 @@ export const LeagueView: React.FC = () => {
         </section>
       )}
 
-      {/* TAB 5: SEASON LEADERS (Zero-Scroll 3-Column) */}
+      {/* TAB 5: SEASON LEADERS (Scrollable 3-Column) */}
       {subTab === 'leaders' && (
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {playersWithStats.length === 0 ? (
             <div className="surface-card flex flex-1 flex-col items-center justify-center rounded-2xl p-6 text-center">
               <Star className="h-8 w-8 text-amber-400/70" />
               <h3 className="mt-2 font-display text-xl font-bold uppercase text-white">No Season Match Stats Yet</h3>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-slate-300">
                 Play your first Round or Division Cup match in Season {division.season} to populate leaders.
               </p>
             </div>
           ) : (
             <div className="grid min-h-0 flex-1 grid-cols-3 gap-2.5 overflow-hidden">
-              <div className="surface-card flex flex-col overflow-hidden rounded-2xl p-3">
+              <div className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl p-3">
                 <div className="mb-2 flex shrink-0 items-center gap-1.5">
                   <Flame className="h-4 w-4 text-amber-400" />
                   <h3 className="font-display text-base font-bold uppercase text-white">Top Scorers ({statUnitLabel})</h3>
                 </div>
-                <div className="space-y-1.5 overflow-hidden">
-                  {topScorers.slice(0, compact ? 4 : 5).map((entry, idx) => (
+                <div className="fm-scroll-pane min-h-0 flex-1 space-y-1.5 pr-1">
+                  {topScorers.map((entry, idx) => (
                     <div key={entry.athlete.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
                       <div className="min-w-0">
                         <p className="truncate font-bold text-white"><span className="mr-1 font-mono-num text-amber-300">#{idx + 1}</span>{entry.athlete.name}</p>
-                        <p className="text-[9px] text-slate-400">{entry.athlete.position} · {entry.matches} MP</p>
+                        <p className="text-[9px] text-slate-300">{entry.athlete.position} · {entry.matches} MP</p>
                       </div>
                       <span className="font-mono-num text-sm font-extrabold text-amber-300">{entry.goalsOrPoints}</span>
                     </div>
@@ -819,17 +819,17 @@ export const LeagueView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="surface-card flex flex-col overflow-hidden rounded-2xl p-3">
+              <div className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl p-3">
                 <div className="mb-2 flex shrink-0 items-center gap-1.5">
                   <Star className="h-4 w-4 text-sky-400" />
                   <h3 className="font-display text-base font-bold uppercase text-white">Highest Rating</h3>
                 </div>
-                <div className="space-y-1.5 overflow-hidden">
-                  {topRated.slice(0, compact ? 4 : 5).map((entry, idx) => (
+                <div className="fm-scroll-pane min-h-0 flex-1 space-y-1.5 pr-1">
+                  {topRated.map((entry, idx) => (
                     <div key={entry.athlete.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
                       <div className="min-w-0">
                         <p className="truncate font-bold text-white"><span className="mr-1 font-mono-num text-sky-300">#{idx + 1}</span>{entry.athlete.name}</p>
-                        <p className="text-[9px] text-slate-400">{entry.athlete.position} · {entry.motm} MOTM</p>
+                        <p className="text-[9px] text-slate-300">{entry.athlete.position} · {entry.motm} MOTM</p>
                       </div>
                       <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-xs font-extrabold text-sky-300">{entry.avgRating.toFixed(1)}</span>
                     </div>
@@ -837,17 +837,17 @@ export const LeagueView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="surface-card flex flex-col overflow-hidden rounded-2xl p-3">
+              <div className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl p-3">
                 <div className="mb-2 flex shrink-0 items-center gap-1.5">
                   <Shield className="h-4 w-4 text-emerald-400" />
                   <h3 className="font-display text-base font-bold uppercase text-white">Key Stops &amp; Saves</h3>
                 </div>
-                <div className="space-y-1.5 overflow-hidden">
-                  {topDefenders.slice(0, compact ? 4 : 5).map((entry, idx) => (
+                <div className="fm-scroll-pane min-h-0 flex-1 space-y-1.5 pr-1">
+                  {topDefenders.map((entry, idx) => (
                     <div key={entry.athlete.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
                       <div className="min-w-0">
                         <p className="truncate font-bold text-white"><span className="mr-1 font-mono-num text-emerald-300">#{idx + 1}</span>{entry.athlete.name}</p>
-                        <p className="text-[9px] text-slate-400">{entry.athlete.position} · {entry.athlete.overall} OVR</p>
+                        <p className="text-[9px] text-slate-300">{entry.athlete.position} · {entry.athlete.overall} OVR</p>
                       </div>
                       <span className="font-mono-num text-sm font-extrabold text-emerald-300">{entry.stops}</span>
                     </div>
@@ -869,7 +869,7 @@ export const LeagueView: React.FC = () => {
           aria-modal="true"
           aria-label={`Rival Scout — ${scoutedTeam.name}`}
         >
-          <div className="surface-card w-full max-w-lg overflow-hidden rounded-2xl border border-sky-500/30 shadow-2xl">
+          <div className="surface-card fm-scroll-pane max-h-[94dvh] w-full max-w-lg rounded-2xl border border-sky-500/30 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 bg-[#111A2E] px-4 py-3">
               <div className="flex items-center gap-2.5">
                 <span

@@ -141,7 +141,7 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
         </div>
 
         {/* Always-Horizontal 2-Column Landscape Body */}
-        <div className="grid min-h-0 flex-1 grid-cols-[0.95fr_1.15fr] gap-3 overflow-hidden p-3">
+        <div className="fm-scroll-pane grid min-h-0 flex-1 grid-cols-[0.95fr_1.15fr] gap-3 p-3">
           {/* Left: Attributes & Condition */}
           <div className="flex flex-col justify-between gap-2">
             <div className="grid grid-cols-3 gap-1.5 text-center">

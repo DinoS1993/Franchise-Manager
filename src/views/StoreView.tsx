@@ -112,7 +112,7 @@ export const StoreView: React.FC = () => {
             </div>
           </div>
 
-          <div className={`fm-scroll-pane my-2 grid min-h-0 flex-1 gap-2 pr-1 ${compact ? 'grid-cols-3' : 'grid-cols-6'}`}>
+          <div className={`fm-scroll-pane my-2 grid min-h-0 flex-1 auto-rows-max gap-2 pr-1 ${compact ? 'grid-cols-3' : 'grid-cols-6'}`}>
             {passPager.pageItems.map((t) => {
               const unlocked = pass.xp >= t.xpRequired;
               const freeClaimed = pass.claimedFreeTiers.includes(t.tier);
@@ -260,18 +260,18 @@ export const StoreView: React.FC = () => {
 
       {/* SUB-PAGE 3: FREE OPT-IN REWARDED BROADCASTS */}
       {subTab === 'broadcasts' && (
-        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-4">
+        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
           <div className="flex shrink-0 items-center justify-between">
             <div className="flex items-center gap-2">
               <Gift className="h-5 w-5 text-emerald-400" />
-              <h3 className="font-display text-xl font-bold uppercase text-white">
+              <h3 className="font-display text-lg font-bold uppercase text-white sm:text-xl">
                 Free Opt-In Rewarded Broadcasts
               </h3>
             </div>
             <span className="text-xs text-slate-400">Zero forced pop-ups · Player-initiated only</span>
           </div>
 
-          <div className="my-3 grid flex-1 grid-cols-5 gap-2.5">
+          <div className="fm-scroll-pane my-2 grid min-h-0 flex-1 auto-rows-max grid-cols-3 gap-2 pr-1 sm:grid-cols-5">
             <button
               type="button"
               disabled={adsLeft === 0}

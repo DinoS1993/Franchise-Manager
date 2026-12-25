@@ -664,10 +664,10 @@ export const RosterView: React.FC = () => {
         </div>
       )}
 
-      {/* SUB-TAB 2: DAILY TRAINING DRILLS & MEDICAL SUPPLIES (Zero-Scroll 2-Column) */}
+      {/* SUB-TAB 2: DAILY TRAINING DRILLS & MEDICAL SUPPLIES (Scroll-Safe 2-Column) */}
       {subTab === 'training' && (
         <div className="grid min-h-0 flex-1 grid-cols-[1.25fr_1fr] gap-2.5 overflow-hidden">
-          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
+          <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3">
             <div className="flex shrink-0 items-center justify-between">
               <h2 className="font-display text-lg font-extrabold uppercase text-white">
                 Daily Training Ground
@@ -684,9 +684,9 @@ export const RosterView: React.FC = () => {
                 { label: 'Possession', val: prep.controlBonus, color: 'bg-amber-400' },
                 { label: 'Condition', val: prep.conditionBonus, color: 'bg-emerald-400' },
               ].map((b) => (
-                <div key={b.label} className="rounded-lg border border-slate-800 bg-slate-950/70 p-2">
+                <div key={b.label} className="rounded-lg border border-sky-400/20 bg-[#0d1930] p-2">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-semibold text-slate-300">{b.label}</span>
+                    <span className="font-semibold text-slate-200">{b.label}</span>
                     <span className="font-mono-num font-bold text-white">+{b.val}%</span>
                   </div>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-800">
@@ -707,46 +707,46 @@ export const RosterView: React.FC = () => {
                   key={d.id}
                   type="button"
                   onClick={() => runTeamDrill(sportId, d.id)}
-                  className="flex flex-col items-start rounded-xl border border-slate-700/80 bg-slate-900/90 p-2.5 text-left transition hover:border-sky-400 hover:bg-slate-800"
+                  className="mlbb-tile flex flex-col items-start border-sky-400/25 bg-[#0d1930] p-2.5 text-left transition hover:border-sky-300"
                 >
                   <div className="flex items-center gap-1 text-xs font-bold text-white">
                     <Flame className="h-3.5 w-3.5 text-amber-400" />
                     <span className="truncate">{d.title}</span>
                   </div>
-                  <p className="mt-0.5 truncate text-[10px] text-slate-400">{d.desc}</p>
+                  <p className="mt-0.5 truncate text-[10px] text-slate-200">{d.desc}</p>
                   <span className="mt-1 text-[9px] font-semibold text-emerald-300">+35 Season Pass XP</span>
                 </button>
               ))}
             </div>
           </section>
 
-          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
+          <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
                 Medical &amp; Conditioning Supplies
               </p>
               <h3 className="font-display text-lg font-bold uppercase text-white">Club Kit Room</h3>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 p-2.5">
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 p-2">
                 <HeartPulse className="mx-auto h-4 w-4 text-emerald-400" />
                 <p className="mt-1 font-mono-num text-lg font-extrabold text-emerald-300">{supplies.restPacks}</p>
-                <p className="text-[9px] font-bold text-slate-300">Green Rest</p>
+                <p className="text-[9px] font-bold text-slate-200">Green Rest</p>
               </div>
-              <div className="rounded-xl border border-sky-500/35 bg-sky-950/30 p-2.5">
+              <div className="rounded-xl border border-sky-500/35 bg-sky-950/30 p-2">
                 <Sparkles className="mx-auto h-4 w-4 text-sky-400" />
                 <p className="mt-1 font-mono-num text-lg font-extrabold text-sky-300">{supplies.moralePacks}</p>
-                <p className="text-[9px] font-bold text-slate-300">Blue Morale</p>
+                <p className="text-[9px] font-bold text-slate-200">Blue Morale</p>
               </div>
-              <div className="rounded-xl border border-rose-500/35 bg-rose-950/30 p-2.5">
+              <div className="rounded-xl border border-rose-500/35 bg-rose-950/30 p-2">
                 <Activity className="mx-auto h-4 w-4 text-rose-400" />
                 <p className="mt-1 font-mono-num text-lg font-extrabold text-rose-300">{supplies.medicalKits}</p>
-                <p className="text-[9px] font-bold text-slate-300">Red Kit</p>
+                <p className="text-[9px] font-bold text-slate-200">Red Kit</p>
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <button
                 type="button"
                 disabled={supplies.medicalKits <= 0}
@@ -776,7 +776,7 @@ export const RosterView: React.FC = () => {
         </div>
       )}
 
-      {/* SUB-TAB 3: SECRET TRAINING CAMP & VETERAN MENTORSHIP (Zero-Scroll 2-Column) */}
+      {/* SUB-TAB 3: SECRET TRAINING CAMP & VETERAN MENTORSHIP (Scroll-Safe 2-Column) */}
       {subTab === 'camps' && (() => {
         const campsUsed = division.secretCampsUsed ?? 0;
         const campActive = Boolean(division.secretCampActive);
@@ -805,7 +805,7 @@ export const RosterView: React.FC = () => {
 
         return (
           <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-hidden">
-            <section className="surface-card flex flex-col justify-between rounded-2xl border border-amber-500/30 p-4">
+            <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl border border-amber-500/30 p-3.5">
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -848,7 +848,7 @@ export const RosterView: React.FC = () => {
               )}
             </section>
 
-            <section className="surface-card flex flex-col justify-between rounded-2xl border border-sky-500/30 p-4">
+            <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl border border-sky-500/30 p-3.5">
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>

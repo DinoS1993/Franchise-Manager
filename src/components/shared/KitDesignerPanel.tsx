@@ -145,23 +145,25 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
         </div>
       </div>
 
-      <div className="mt-2 grid min-h-0 flex-1 grid-cols-[175px_1fr] items-center gap-3 overflow-hidden">
-        <div className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-950/85 p-2.5">
-          <JerseyPreviewSvg
-            kit={activeKit}
-            sponsorText={draft.sponsorText}
-            shortCode={club.shortCode}
-            idPrefix={side}
-          />
-          <span className="mt-1 rounded bg-slate-900 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-300">
+      <div className="mt-2 grid min-h-0 flex-1 grid-cols-[165px_1fr] items-stretch gap-3 overflow-hidden">
+        <div className="flex min-h-0 flex-col items-center justify-center rounded-xl border border-sky-400/20 bg-[#091326] p-2">
+          <div className="scale-90 sm:scale-100">
+            <JerseyPreviewSvg
+              kit={activeKit}
+              sponsorText={draft.sponsorText}
+              shortCode={club.shortCode}
+              idPrefix={side}
+            />
+          </div>
+          <span className="mt-0.5 rounded bg-slate-900 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-200">
             {side === 'home' ? 'Home Stadium Kit' : 'Away Road Kit'}
           </span>
         </div>
 
-        <div className="space-y-3 text-xs">
+        <div className="fm-scroll-pane min-h-0 space-y-2.5 pr-1 text-xs">
           {/* Pattern Picker */}
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1 font-bold text-slate-300">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 font-bold text-slate-200">
               <Palette className="h-3.5 w-3.5 text-amber-400" />
               Jersey Pattern
             </span>
@@ -171,10 +173,10 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
                   key={pat.id}
                   type="button"
                   onClick={() => patchSide({ pattern: pat.id as ClubKitPattern })}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-bold transition ${
                     activeKit.pattern === pat.id
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                      ? 'border-sky-300 bg-sky-500/25 text-white'
+                      : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
                   }`}
                 >
                   {pat.label}
@@ -184,16 +186,16 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
           </div>
 
           {/* Primary & Secondary Swatches */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <div className="space-y-1">
-              <span className="block font-bold text-slate-300">Primary Base</span>
+              <span className="block font-bold text-slate-200">Primary Base</span>
               <div className="flex flex-wrap gap-1.5">
                 {KIT_COLOR_SWATCHES.map((hex) => (
                   <button
                     key={`p_${hex}`}
                     type="button"
                     onClick={() => patchSide({ primary: hex })}
-                    className={`h-6 w-6 rounded-md border border-white/20 ${
+                    className={`h-6 w-6 rounded-md border border-white/25 ${
                       activeKit.primary === hex ? 'ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-950' : ''
                     }`}
                     style={{ backgroundColor: hex }}
@@ -204,14 +206,14 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
             </div>
 
             <div className="space-y-1">
-              <span className="block font-bold text-slate-300">Pattern Trim</span>
+              <span className="block font-bold text-slate-200">Pattern Trim</span>
               <div className="flex flex-wrap gap-1.5">
                 {KIT_COLOR_SWATCHES.map((hex) => (
                   <button
                     key={`s_${hex}`}
                     type="button"
                     onClick={() => patchSide({ secondary: hex })}
-                    className={`h-6 w-6 rounded-md border border-white/20 ${
+                    className={`h-6 w-6 rounded-md border border-white/25 ${
                       activeKit.secondary === hex ? 'ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-950' : ''
                     }`}
                     style={{ backgroundColor: hex }}
@@ -223,22 +225,22 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
           </div>
 
           {/* Sponsor Wordmark + Save */}
-          <div className="flex flex-wrap items-end gap-2.5 pt-1">
+          <div className="flex flex-wrap items-end gap-2 pt-0.5">
             <label className="flex-1 space-y-1">
-              <span className="block font-bold text-slate-300">Chest Sponsor Wordmark</span>
+              <span className="block font-bold text-slate-200">Chest Sponsor Wordmark</span>
               <input
                 type="text"
                 maxLength={14}
                 value={draft.sponsorText}
                 onChange={(e) => setDraft((prev) => ({ ...prev, sponsorText: e.target.value }))}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono-num uppercase text-white focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-lg border border-sky-400/35 bg-[#091326] px-3 py-1.5 font-mono-num uppercase text-white focus:border-sky-400 focus:outline-none"
                 placeholder="e.g. AIR BELGRADE"
               />
             </label>
             <button
               type="button"
               onClick={() => onSaveKits(draft)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+              className="mlbb-tile inline-flex items-center gap-1.5 border-emerald-200 bg-gradient-to-b from-emerald-400 to-green-500 px-4 py-1.5 text-xs font-black uppercase text-slate-950"
             >
               <Check className="h-4 w-4" />
               <span>Save Kits</span>

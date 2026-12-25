@@ -54,31 +54,31 @@ export const ManagerDilemmaCard: React.FC<ManagerDilemmaCardProps> = ({
   const Icon = meta.icon;
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-br from-[#101A31] via-[#0B1222] to-[#080D19] p-5 shadow-[0_0_30px_rgba(251,191,36,0.12)]">
+    <section className="relative rounded-xl border border-amber-400/55 bg-gradient-to-br from-[#132242] via-[#0e1a33] to-[#0a1326] p-3.5 shadow-[0_0_24px_rgba(251,191,36,0.16)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider ${meta.badgeClass}`}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${meta.badgeClass}`}
         >
-          <Icon className="h-3.5 w-3.5" />
+          <Icon className="h-3 w-3" />
           {meta.label}
         </span>
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-200">
           <ShieldCheck className="h-3.5 w-3.5 text-amber-300" />
           Manager Decision Required
         </span>
       </div>
 
-      <div className="mt-3 space-y-1">
-        <h3 className="font-display text-2xl font-extrabold uppercase tracking-wide text-white">
+      <div className="mt-2 space-y-0.5">
+        <h3 className="font-display text-lg font-black uppercase leading-tight tracking-wide text-white sm:text-xl">
           {dilemma.headline}
         </h3>
         <p className="text-[11px] font-bold text-amber-300">
-          {dilemma.speaker} · <span className="font-normal text-slate-400">{dilemma.speakerRole}</span>
+          {dilemma.speaker} · <span className="font-normal text-slate-200">{dilemma.speakerRole}</span>
         </p>
-        <p className="pt-1 text-xs leading-relaxed text-slate-200">{dilemma.prompt}</p>
+        <p className="pt-0.5 text-xs leading-snug text-slate-100">{dilemma.prompt}</p>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+      <div className="mt-3 grid grid-cols-3 gap-2">
         {dilemma.choices.map((choice) => {
           const requiredCash = choice.cashDelta && choice.cashDelta < 0 ? Math.abs(choice.cashDelta) : 0;
           const unaffordable = requiredCash > 0 && treasury < requiredCash;
@@ -88,15 +88,15 @@ export const ManagerDilemmaCard: React.FC<ManagerDilemmaCardProps> = ({
               type="button"
               disabled={unaffordable}
               onClick={() => onResolve(choice.id)}
-              className={`flex flex-col justify-between rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${TONE_STYLES[choice.tone]}`}
+              className={`mlbb-tile flex flex-col justify-between p-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${TONE_STYLES[choice.tone]}`}
             >
               <div className="space-y-1">
-                <span className="inline-block rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-300">
+                <span className="inline-block rounded-sm bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-200">
                   {choice.tone}
                 </span>
-                <p className="text-xs font-bold leading-snug text-white">{choice.label}</p>
+                <p className="text-[11px] font-extrabold leading-snug text-white">{choice.label}</p>
               </div>
-              <p className="mt-2.5 border-t border-white/10 pt-2 font-mono-num text-[10px] font-bold text-amber-200">
+              <p className="mt-2 border-t border-white/15 pt-1.5 font-mono-num text-[10px] font-bold text-amber-200">
                 {unaffordable
                   ? `Need €${requiredCash.toLocaleString()} cash`
                   : choice.previewEffect}

@@ -273,22 +273,22 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-sm"
           data-i18n-bound="true"
         >
-          <div className="surface-card w-full max-w-3xl overflow-hidden rounded-2xl p-4 shadow-2xl">
-            <div className="mb-3 flex items-center justify-between border-b border-slate-800/80 pb-2">
+          <div className="surface-card flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl p-3.5 shadow-2xl">
+            <div className="mb-2.5 flex shrink-0 items-center justify-between border-b border-slate-800/80 pb-2">
               <h2 className="font-display text-lg font-bold uppercase text-white">
                 {t('header.settingsTitle')}
               </h2>
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
                 aria-label={t('common.close')}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="fm-scroll-pane grid min-h-0 flex-1 grid-cols-2 gap-3 pr-1 text-xs">
               {/* LEFT COLUMN: Language + Audio & Match SFX */}
               <div className="space-y-2.5">
                 <LanguageSwitcher variant="settings-row" />

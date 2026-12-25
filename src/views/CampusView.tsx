@@ -334,8 +334,8 @@ export const CampusView: React.FC = () => {
         {rightTab === 'overview' && (() => {
           const hero = getFacilityBackdrop(selectedId, shownStage.tier, franchise.club.primaryColor);
           return (
-            <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-              <div className="relative h-24 shrink-0 overflow-hidden border-b border-slate-800 sm:h-28">
+            <div className="fm-scroll-pane flex min-h-0 flex-1 flex-col justify-between">
+              <div className="relative h-20 shrink-0 overflow-hidden border-b border-slate-800 sm:h-28">
                 <img
                   src={hero.imageUrl}
                   alt={spec.name}

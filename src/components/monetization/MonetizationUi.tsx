@@ -30,8 +30,8 @@ export const RewardedAdModal: React.FC = () => {
       aria-modal="true"
       aria-label="Rewarded Sponsor Video"
     >
-      <div className="surface-card w-full max-w-md overflow-hidden rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-3">
+      <div className="surface-card flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-2.5">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
             <Tv className="h-4 w-4" />
             <span>Rewarded Partner Broadcast</span>
@@ -46,7 +46,7 @@ export const RewardedAdModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="p-5 text-center">
+        <div className="fm-scroll-pane min-h-0 flex-1 p-4 text-center">
           <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-sky-500/35 bg-sky-950/50 text-sky-300">
             {readyToClaim ? (
               <CheckCircle2 className="h-9 w-9 text-emerald-400" />

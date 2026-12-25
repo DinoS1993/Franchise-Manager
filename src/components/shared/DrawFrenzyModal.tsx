@@ -148,18 +148,18 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
       aria-modal="true"
       aria-label="Daily Draw Frenzy Mini-Event"
     >
-      <div className="w-full max-w-xl overflow-hidden rounded-3xl border border-amber-400/40 bg-gradient-to-b from-[#111B33] to-[#080D19] shadow-2xl">
+      <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-b from-[#132242] to-[#091326] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-2.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300">
-              <Gift className="h-5 w-5" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300">
+              <Gift className="h-4 w-4" />
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
                 Daily Risk-Reward Ladder · 8 Rounds
               </p>
-              <h2 className="font-display text-2xl font-extrabold uppercase text-white">
+              <h2 className="font-display text-xl font-extrabold uppercase text-white">
                 Draw Frenzy
               </h2>
             </div>
@@ -167,14 +167,14 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
           <button
             type="button"
             onClick={started && hasLoot && !busted ? handleCashOut : onClose}
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-400 hover:text-white"
+            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white"
             aria-label="Close Draw Frenzy"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="fm-scroll-pane min-h-0 flex-1 space-y-3 p-4">
           {!started ? (
             <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/75 p-5 text-center">
               <Sparkles className="mx-auto h-8 w-8 text-amber-400" />

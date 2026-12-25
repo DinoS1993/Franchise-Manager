@@ -284,10 +284,10 @@ export const PvpView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: RANK PROGRESS, FRIEND CHALLENGE & RECENT HISTORY (Zero-Scroll 2-Column) */}
+      {/* TAB 2: RANK PROGRESS, FRIEND CHALLENGE & RECENT HISTORY (Scroll-Safe 2-Column) */}
       {pvpTab === 'rank' && (
         <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-hidden">
-          <section className="surface-card flex flex-col justify-between rounded-2xl p-3.5">
+          <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between rounded-2xl p-3">
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-extrabold uppercase ${rankProgress.current.accentClass}`}>
@@ -322,8 +322,8 @@ export const PvpView: React.FC = () => {
                         claimable
                           ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
                           : claimed
-                            ? 'border-slate-800 bg-slate-900/70 text-slate-500'
-                            : 'border-slate-800/80 bg-slate-950/60 text-slate-400'
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                            : 'border-slate-800/80 bg-slate-950/60 text-slate-300'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1">
@@ -347,7 +347,7 @@ export const PvpView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyCode}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono-num text-[10px] font-bold text-slate-300 hover:border-sky-400 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono-num text-[10px] font-bold text-slate-200 hover:border-sky-400 hover:text-white"
                 >
                   {copiedCode ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                   <span>{copiedCode ? 'Copied!' : `Code: ${myClubCode.slice(0, 8)}`}</span>
@@ -355,13 +355,13 @@ export const PvpView: React.FC = () => {
               </div>
               <form onSubmit={(e) => void handleChallengeCode(e)} className="flex gap-1.5">
                 <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={friendQuery}
                     onChange={(e) => setFriendQuery(e.target.value)}
                     placeholder="Paste Friend Club Code or Name..."
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950/90 py-1.5 pl-8 pr-2 text-xs text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950/90 py-1.5 pl-8 pr-2 text-xs text-white placeholder:text-slate-400 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
                 <button
@@ -380,12 +380,12 @@ export const PvpView: React.FC = () => {
                 <h3 className="font-display text-sm font-bold uppercase text-white">Recent PvP Results</h3>
               </div>
               {franchise.pvp.history.length === 0 ? (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-300">
                   Challenge any online club to earn ELO trophies, bonus cash, and Club Tokens.
                 </p>
               ) : (
-                <div className="space-y-1 overflow-hidden">
-                  {franchise.pvp.history.slice(0, compact ? 3 : 4).map((h) => (
+                <div className="fm-scroll-pane min-h-0 flex-1 space-y-1 pr-1">
+                  {franchise.pvp.history.slice(0, 8).map((h) => (
                     <div
                       key={h.id}
                       className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1 text-[11px]"
@@ -410,7 +410,7 @@ export const PvpView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: GLOBAL CLUB LADDER (Paginated Zero-Scroll) */}
+      {/* TAB 3: GLOBAL CLUB LADDER (Scroll-Safe Paginated) */}
       {pvpTab === 'ladder' && (
         <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl">
           <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-2">
@@ -418,10 +418,10 @@ export const PvpView: React.FC = () => {
               <Globe2 className="h-4 w-4 text-sky-400" />
               <h3 className="font-display text-base font-bold uppercase text-white">Global Club Ladder</h3>
             </div>
-            <span className="text-[10px] text-slate-400">Ranked by PvP ELO</span>
+            <span className="text-[10px] text-slate-300">Ranked by PvP ELO</span>
           </div>
 
-          <div className="flex-1 divide-y divide-slate-800/70 overflow-hidden">
+          <div className="fm-scroll-pane min-h-0 flex-1 divide-y divide-slate-800/70">
             {ladderPager.pageItems.map((club, idx) => {
               const rank = ladderPager.page * (compact ? 5 : 8) + idx + 1;
               const isMe = club.uid === (user?.uid ?? 'me');

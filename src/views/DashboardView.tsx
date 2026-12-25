@@ -124,10 +124,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const hallOfFame = franchise?.hallOfFame ?? [];
 
   const questsPager = usePagination(questsList, compact ? 3 : 4);
-  const expandPager = usePagination(lockedSports, compact ? 4 : 6);
-  const inboxPager = usePagination(inbox, compact ? 2 : 4);
-  const boardPager = usePagination(board.objectives, compact ? 3 : 4);
-  const staffPager = usePagination(STAFF_ROLES_ORDER, compact ? 3 : 5);
+  const inboxPager = usePagination(inbox, compact ? 4 : 6);
+  const boardPager = usePagination(board.objectives, compact ? 4 : 6);
   const hofPager = usePagination(hallOfFame, compact ? 4 : 6);
 
   if (!franchise) return null;
@@ -714,17 +712,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </button>
             </div>
 
-            <div className="my-2 flex-1 space-y-2 overflow-hidden">
+            <div className="fm-scroll-pane my-2 min-h-0 flex-1 space-y-2 pr-1">
               {questsPager.pageItems.map((q) => {
                 const done = q.progress >= q.target;
                 return (
                   <div
                     key={q.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-[#0d1930] px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="truncate font-bold text-slate-100">{q.title}</p>
-                      <p className="font-mono-num text-[10px] text-slate-400">
+                      <p className="font-mono-num text-[10px] text-slate-300">
                         {Math.min(q.progress, q.target)}/{q.target} · +{formatCurrency(q.rewardCash, true)} · +{q.rewardTokens}T · +80 XP
                       </p>
                     </div>
@@ -734,10 +732,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       onClick={() => claimQuest(q.id)}
                       className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold ${
                         q.claimed
-                          ? 'bg-slate-900 text-slate-500'
+                          ? 'bg-slate-900 text-slate-400'
                           : done
-                            ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                            : 'border border-slate-800 bg-slate-900 text-slate-500'
+                            ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                            : 'border border-slate-700 bg-slate-900 text-slate-400'
                       }`}
                     >
                       {q.claimed ? 'Done' : done ? 'Claim' : 'In Progress'}
@@ -755,7 +753,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             />
           </section>
 
-          <section className="surface-card flex flex-col justify-between overflow-hidden rounded-2xl p-4">
+          <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3.5">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
                 Principal Club Sponsor
@@ -763,14 +761,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <h3 className="font-display text-2xl font-extrabold uppercase text-white">
                 {franchise.sponsor.name}
               </h3>
-              <p className="mt-0.5 text-xs text-slate-400">
+              <p className="mt-0.5 text-xs text-slate-200">
                 {SPONSOR_TIERS[franchise.sponsor.tierIndex]?.tagline}
               </p>
-              <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs">
+              <div className="mt-2.5 rounded-xl border border-sky-400/20 bg-[#0d1930] p-3 text-xs">
                 <p className="font-mono-num text-xl font-extrabold text-emerald-300">
                   +{formatCurrency(franchise.sponsor.payoutPerClaim, true)} / Claim
                 </p>
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-[11px] text-slate-200">
                   Win Bonus: +{formatCurrency(franchise.sponsor.winBonus ?? 15_000, true)} ·{' '}
                   {nextSponsorTier
                     ? `Next: ${nextSponsorTier.name} (${nextSponsorTier.minPrestige}P)`
@@ -779,15 +777,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex shrink-0 gap-2">
               <button
                 type="button"
                 disabled={!sponsorReady}
                 onClick={claimSponsor}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold ${
                   sponsorReady
-                    ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                    : 'border border-slate-800 bg-slate-900 text-slate-400'
+                    ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                    : 'border border-slate-700 bg-slate-900 text-slate-300'
                 }`}
               >
                 {sponsorReady ? 'Claim Sponsor Payout' : `Ready in ${formatCountdown(sponsorCountdown)}`}
@@ -801,7 +799,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
                   )
                 }
-                className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200"
+                className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-200"
               >
                 <Tv className="h-3.5 w-3.5" />
                 <span>2× Ad</span>
@@ -811,43 +809,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* SUB-ROOM: EXPAND TO ALL 8 SPORTS (Paginated Zero-Scroll Grid) */}
+      {/* SUB-ROOM: EXPAND TO ALL 8 SPORTS (Scrollable Window — Never Clips Bottom Row!) */}
       {hqTab === 'expand' && (
-        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
-          <div className="flex shrink-0 items-center justify-between">
+        <section className="surface-card flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-2xl p-3">
+          <div className="flex shrink-0 items-center justify-between gap-2">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
                 Multi-Sport Expansion ({franchise.unlockedSports.length}/{SPORT_ORDER.length} Active)
               </p>
-              <h2 className="font-display text-xl font-extrabold uppercase text-white">
+              <h2 className="font-display text-lg font-extrabold uppercase text-white sm:text-xl">
                 Found New Sport Divisions
               </h2>
             </div>
-            <PagerBar
-              page={expandPager.page}
-              totalPages={expandPager.totalPages}
-              onChange={expandPager.setPage}
-              compact
-            />
+            <span className="rounded-md border border-sky-400/30 bg-[#0d1930] px-2.5 py-1 text-[10px] font-bold text-sky-200">
+              {lockedSports.length} Remaining
+            </span>
           </div>
 
-          <div className="my-2 grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden lg:grid-cols-3">
-            {expandPager.pageItems.map((sportId) => {
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1 lg:grid-cols-3">
+            {lockedSports.map((sportId) => {
               const cfg = getSportConfig(sportId);
               const check = checkSportUnlock(franchise, sportId, now);
               const req = cfg.unlockRequirements;
               return (
                 <div
                   key={sportId}
-                  className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/75 p-3"
+                  className="mlbb-tile flex flex-col justify-between border-sky-400/25 bg-[#0d1930] p-2.5"
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: cfg.accentColor }} />
-                      <h3 className="truncate font-display text-base font-bold uppercase text-white">{cfg.name}</h3>
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: cfg.accentColor }} />
+                      <h3 className="truncate font-display text-base font-extrabold uppercase text-white">{cfg.name}</h3>
                     </div>
-                    <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">{cfg.tagline}</p>
-                    <p className="mt-1 font-mono-num text-[10px] text-sky-300">
+                    <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-200">{cfg.tagline}</p>
+                    <p className="mt-1 font-mono-num text-[10px] font-bold text-sky-300">
                       {req.prestige}P · {formatCurrency(req.cost, true)}
                       {req.facilityId && req.facilityLevel
                         ? ` · ${FACILITY_SPECS[req.facilityId].shortName} Lv.${req.facilityLevel}`
@@ -858,10 +853,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     type="button"
                     disabled={!check.canUnlock}
                     onClick={() => unlockSport(sportId)}
-                    className={`mt-2 inline-flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-bold ${
+                    className={`mt-2 inline-flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-black uppercase ${
                       check.canUnlock
-                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                        : 'border border-slate-800 bg-slate-900 text-slate-500'
+                        ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                        : 'border border-slate-700 bg-slate-900 text-slate-400'
                     }`}
                   >
                     {check.canUnlock ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
@@ -874,7 +869,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </section>
       )}
 
-      {/* SUB-ROOM: INBOX, PRESS CONFERENCES & BOARD CONFIDENCE (Sub-Paged!) */}
+      {/* SUB-ROOM: INBOX, PRESS CONFERENCES & BOARD CONFIDENCE (Scrollable Inner Panes!) */}
       {hqTab === 'inbox' && (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
           <div className="flex shrink-0 items-center justify-between gap-2">
@@ -884,7 +879,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 data-sfx="tab"
                 onClick={() => setInboxSubPage('mail')}
                 className={`rounded-lg px-3 py-1 font-bold ${
-                  inboxSubPage === 'mail' ? 'bg-sky-500 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                  inboxSubPage === 'mail' ? 'bg-sky-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                 }`}
               >
                 Manager Inbox ({inbox.length})
@@ -894,7 +889,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 data-sfx="tab"
                 onClick={() => setInboxSubPage('board')}
                 className={`rounded-lg px-3 py-1 font-bold ${
-                  inboxSubPage === 'board' ? 'bg-emerald-500 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                  inboxSubPage === 'board' ? 'bg-emerald-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                 }`}
               >
                 Board Vision ({board.confidence}%)
@@ -924,8 +919,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </div>
 
           {inboxSubPage === 'dilemma' && franchise.activeDilemma ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-              <div className="w-full max-w-3xl">
+            <div className="fm-scroll-pane flex min-h-0 flex-1 justify-center px-1 py-1">
+              <div className="my-auto w-full max-w-3xl">
                 <ManagerDilemmaCard
                   dilemma={franchise.activeDilemma}
                   treasury={franchise.treasury}
@@ -937,15 +932,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </div>
             </div>
           ) : inboxSubPage === 'board' ? (
-            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
+            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3">
               <div className="flex shrink-0 items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                  <div>
-                    <h3 className="font-display text-lg font-extrabold uppercase text-white">
-                      Board Confidence · {board.confidence}%
-                    </h3>
-                  </div>
+                  <h3 className="font-display text-lg font-extrabold uppercase text-white">
+                    Board Confidence · {board.confidence}%
+                  </h3>
                 </div>
                 <div className="h-2.5 w-48 overflow-hidden rounded-full bg-slate-800">
                   <div
@@ -957,11 +950,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="my-2 grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden sm:grid-cols-2">
+              <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
                 {boardPager.pageItems.map((obj) => (
                   <div
                     key={obj.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/65 p-3 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-white">{obj.title}</p>
@@ -975,10 +968,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       onClick={() => claimBoardGoal(obj.id)}
                       className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
                         obj.claimed
-                          ? 'bg-slate-900 text-slate-500'
+                          ? 'bg-slate-900 text-slate-400'
                           : obj.completed
-                            ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                            : 'border border-slate-800 bg-slate-900 text-slate-500'
+                            ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                            : 'border border-slate-700 bg-slate-900 text-slate-400'
                       }`}
                     >
                       {obj.claimed ? 'Claimed' : obj.completed ? 'Claim Grant' : 'Pending'}
@@ -990,24 +983,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <PagerBar page={boardPager.page} totalPages={boardPager.totalPages} onChange={boardPager.setPage} compact />
             </section>
           ) : (
-            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
-              <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden sm:grid-cols-2">
+            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3">
+              <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
                 {inboxPager.pageItems.map((msg) => (
                   <div
                     key={msg.id}
-                    className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs"
+                    className="flex flex-col justify-between rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5 text-xs"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-sky-300">
+                        <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-sky-200">
                           {msg.sender}
                         </span>
-                        <span className="font-mono-num text-[9px] text-slate-500">
+                        <span className="font-mono-num text-[9px] text-slate-300">
                           {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
                       <p className="mt-1 truncate text-xs font-bold text-white">{msg.subject}</p>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-300">{msg.body}</p>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-200">{msg.body}</p>
                     </div>
                   </div>
                 ))}
@@ -1028,7 +1021,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 data-sfx="tab"
                 onClick={() => setOpsSubPage('staff')}
                 className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold ${
-                  opsSubPage === 'staff' ? 'bg-sky-500 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                  opsSubPage === 'staff' ? 'bg-sky-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
@@ -1039,7 +1032,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 data-sfx="tab"
                 onClick={() => setOpsSubPage('commercial')}
                 className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold ${
-                  opsSubPage === 'commercial' ? 'bg-emerald-500 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                  opsSubPage === 'commercial' ? 'bg-emerald-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                 }`}
               >
                 <Ticket className="h-3.5 w-3.5" />
@@ -1050,22 +1043,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 data-sfx="tab"
                 onClick={() => setOpsSubPage('kits')}
                 className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold ${
-                  opsSubPage === 'kits' ? 'bg-amber-400 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                  opsSubPage === 'kits' ? 'bg-amber-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                 }`}
               >
                 <Palette className="h-3.5 w-3.5" />
                 <span>Kit Designer Studio</span>
               </button>
             </div>
-            {opsSubPage === 'staff' && (
-              <PagerBar page={staffPager.page} totalPages={staffPager.totalPages} onChange={staffPager.setPage} compact />
-            )}
           </div>
 
           {opsSubPage === 'staff' && (
-            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
-              <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-hidden sm:grid-cols-2 lg:grid-cols-3">
-                {staffPager.pageItems.map((role) => {
+            <section className="surface-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl p-3">
+              <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1 lg:grid-cols-3">
+                {STAFF_ROLES_ORDER.map((role) => {
                   const spec = STAFF_ROLE_SPECS[role];
                   const mem = staff[role] ?? { role, level: 0, name: 'Vacant' };
                   const nextCost =
@@ -1074,23 +1064,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   return (
                     <div
                       key={role}
-                      className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3"
+                      className="mlbb-tile flex flex-col justify-between border-sky-400/25 bg-[#0d1930] p-2.5"
                     >
                       <div>
                         <div className="flex items-center gap-1.5">
                           <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                          <h3 className="truncate text-xs font-bold text-white">{spec.title}</h3>
+                          <h3 className="truncate text-xs font-extrabold text-white">{spec.title}</h3>
                         </div>
-                        <span className="mt-1 inline-block rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-300">
+                        <span className="mt-1 inline-block rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
                           {mem.level === 0 ? 'Vacant' : `Lv.${mem.level}/${MAX_STAFF_LEVEL} · ${mem.name}`}
                         </span>
-                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">{spec.effect}</p>
+                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-200">{spec.effect}</p>
                       </div>
                       <button
                         type="button"
                         disabled={isMax || franchise.treasury < nextCost}
                         onClick={() => hireOrUpgradeStaff(role)}
-                        className="mt-2 w-full rounded-lg bg-sky-500 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-sky-400 disabled:bg-slate-900 disabled:text-slate-500"
+                        className="mt-2 w-full rounded-lg bg-sky-400 py-1.5 text-[11px] font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-900 disabled:text-slate-400"
                       >
                         {isMax ? 'Mythic Max' : `${mem.level === 0 ? 'Hire' : 'Promote'} · ${formatCurrency(nextCost, true)}`}
                       </button>
@@ -1103,14 +1093,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           {opsSubPage === 'commercial' && (
             <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-hidden">
-              <section className="surface-card flex flex-col justify-between rounded-2xl p-3.5">
-                <div className="flex items-center gap-2">
+              <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3">
+                <div className="flex shrink-0 items-center gap-2">
                   <Ticket className="h-4 w-4 text-emerald-400" />
                   <h3 className="font-display text-lg font-bold uppercase text-white">
                     Matchday Ticket Strategy
                   </h3>
                 </div>
-                <div className="mt-2 grid flex-1 grid-cols-1 gap-2">
+                <div className="grid flex-1 grid-cols-1 gap-2">
                   {([
                     { id: 'low', title: 'Fan Friendly', desc: '99% Fill · +3% Home Boost' },
                     { id: 'standard', title: 'Balanced', desc: 'Steady attendance & revenue' },
@@ -1122,13 +1112,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       onClick={() => setTicketTier(tier.id)}
                       className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
                         (franchise.ticketPriceTier ?? 'standard') === tier.id
-                          ? 'border-emerald-400 bg-emerald-500/15 text-white'
-                          : 'border-slate-800 bg-slate-950/60 text-slate-400'
+                          ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                          : 'border-sky-400/20 bg-[#0d1930] text-slate-200'
                       }`}
                     >
                       <div>
                         <p className="text-xs font-bold">{tier.title}</p>
-                        <p className="text-[10px]">{tier.desc}</p>
+                        <p className="text-[10px] text-slate-200">{tier.desc}</p>
                       </div>
                       {(franchise.ticketPriceTier ?? 'standard') === tier.id && (
                         <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -1138,14 +1128,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </div>
               </section>
 
-              <section className="surface-card flex flex-col justify-between rounded-2xl p-3.5">
-                <div className="flex items-center gap-2">
+              <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-2 rounded-2xl p-3">
+                <div className="flex shrink-0 items-center gap-2">
                   <Briefcase className="h-4 w-4 text-amber-400" />
                   <h3 className="font-display text-lg font-bold uppercase text-white">
                     Sponsor Bonus Contract
                   </h3>
                 </div>
-                <div className="mt-2 grid flex-1 grid-cols-1 gap-2">
+                <div className="grid flex-1 grid-cols-1 gap-2">
                   {([
                     { id: 'steady', title: 'Steady Safe Deal', desc: 'Guaranteed base payouts + €15k win bonus' },
                     { id: 'performance', title: 'Performance Bonus', desc: 'Balanced payouts + €45k per match win' },
@@ -1157,13 +1147,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       onClick={() => setSponsorStyle(c.id)}
                       className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
                         (franchise.sponsor.contractStyle ?? 'steady') === c.id
-                          ? 'border-amber-400 bg-amber-500/15 text-white'
-                          : 'border-slate-800 bg-slate-950/60 text-slate-300'
+                          ? 'border-amber-400 bg-amber-500/20 text-white'
+                          : 'border-sky-400/20 bg-[#0d1930] text-slate-200'
                       }`}
                     >
                       <div>
                         <p className="font-bold">{c.title}</p>
-                        <p className="text-[10px] text-slate-400">{c.desc}</p>
+                        <p className="text-[10px] text-slate-200">{c.desc}</p>
                       </div>
                       {(franchise.sponsor.contractStyle ?? 'steady') === c.id && (
                         <CheckCircle2 className="h-4 w-4 text-amber-400" />
@@ -1201,7 +1191,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   data-sfx="tab"
                   onClick={() => setDynastySubPage('museum')}
                   className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold ${
-                    dynastySubPage === 'museum' ? 'bg-amber-400 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                    dynastySubPage === 'museum' ? 'bg-amber-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                   }`}
                 >
                   <Trophy className="h-3.5 w-3.5" />
@@ -1212,7 +1202,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   data-sfx="tab"
                   onClick={() => setDynastySubPage('rank')}
                   className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold ${
-                    dynastySubPage === 'rank' ? 'bg-sky-500 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                    dynastySubPage === 'rank' ? 'bg-sky-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                   }`}
                 >
                   <Crown className="h-3.5 w-3.5" />
@@ -1223,7 +1213,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   data-sfx="tab"
                   onClick={() => setDynastySubPage('records')}
                   className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold ${
-                    dynastySubPage === 'records' ? 'bg-emerald-500 text-slate-950' : 'border border-slate-800 bg-slate-950/70 text-slate-300'
+                    dynastySubPage === 'records' ? 'bg-emerald-400 text-slate-950' : 'border border-sky-400/25 bg-[#0d1930] text-slate-200'
                   }`}
                 >
                   <Award className="h-3.5 w-3.5" />
@@ -1244,8 +1234,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             )}
 
             {dynastySubPage === 'rank' && (
-              <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-4">
-                <div className="flex items-center justify-between gap-3">
+              <section className="surface-card fm-scroll-pane flex min-h-0 flex-1 flex-col justify-between gap-2.5 rounded-2xl p-3.5">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
                       10-Tier Omni-Dynasty · Tier {dynasty.current.tier}/10
@@ -1255,27 +1245,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     </h2>
                   </div>
                   <div className="grid grid-cols-4 gap-2 text-center">
-                    <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5">
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
                       <p className="font-mono-num text-sm font-bold text-amber-300">{dynasty.score}</p>
-                      <p className="text-[9px] text-slate-400">Dynasty Pts</p>
+                      <p className="text-[9px] text-slate-300">Dynasty Pts</p>
                     </div>
-                    <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5">
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
                       <p className="font-mono-num text-sm font-bold text-white">{franchise.prestige}</p>
-                      <p className="text-[9px] text-slate-400">Prestige</p>
+                      <p className="text-[9px] text-slate-300">Prestige</p>
                     </div>
-                    <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5">
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
                       <p className="font-mono-num text-sm font-bold text-white">{trophies.length}</p>
-                      <p className="text-[9px] text-slate-400">Trophies</p>
+                      <p className="text-[9px] text-slate-300">Trophies</p>
                     </div>
-                    <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5">
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
                       <p className="font-mono-num text-sm font-bold text-emerald-300">+{hofAura}%</p>
-                      <p className="text-[9px] text-slate-400">HoF Aura</p>
+                      <p className="text-[9px] text-slate-300">HoF Aura</p>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-3 grid flex-1 grid-cols-2 gap-3">
-                  <div className="flex flex-col justify-between rounded-xl border border-amber-500/35 bg-gradient-to-br from-amber-950/35 to-slate-950 p-3.5">
+                <div className="grid flex-1 grid-cols-2 gap-3">
+                  <div className="flex flex-col justify-between rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-950/35 to-[#0b152b] p-3">
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase text-amber-300">
@@ -1285,7 +1275,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                           Tier {monumentLvl} · ∞
                         </span>
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-snug text-slate-300">
+                      <p className="mt-1.5 text-[11px] leading-snug text-slate-200">
                         Each tier permanently adds <strong>+150 Prestige</strong> &amp; <strong>+300 Dynasty Pts</strong>.
                       </p>
                     </div>
@@ -1293,14 +1283,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       type="button"
                       disabled={franchise.treasury < monumentCost}
                       onClick={upgradeLegacyMonument}
-                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
+                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       <Landmark className="h-3.5 w-3.5" />
                       <span>Build Tier {monumentLvl + 1} · {formatCurrency(monumentCost, true)}</span>
                     </button>
                   </div>
 
-                  <div className="flex flex-col justify-between rounded-xl border border-sky-500/35 bg-gradient-to-br from-sky-950/35 to-slate-950 p-3.5">
+                  <div className="flex flex-col justify-between rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-950/35 to-[#0b152b] p-3">
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase text-sky-300">
@@ -1310,7 +1300,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                           ELO {franchise.pvp.elo} · {legendTrophies} 🏆
                         </span>
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-snug text-slate-300">
+                      <p className="mt-1.5 text-[11px] leading-snug text-slate-200">
                         Bank PvP ELO above 1,200 into permanent <strong>Legend Trophies</strong> + Cash/Token bounty!
                       </p>
                     </div>
@@ -1318,7 +1308,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       type="button"
                       disabled={bankableLegend < 25}
                       onClick={claimLegendCycle}
-                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500"
+                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 py-2 text-xs font-black text-slate-950 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       <Crown className="h-3.5 w-3.5" />
                       <span>
@@ -1334,36 +1324,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             {dynastySubPage === 'records' && (
               <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.25fr] gap-3 overflow-hidden">
-                <section className="surface-card flex flex-col justify-between rounded-2xl border border-amber-500/25 p-3.5">
-                  <div className="flex items-center justify-between">
+                <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between rounded-2xl border border-amber-400/30 p-3">
+                  <div className="flex shrink-0 items-center justify-between">
                     <h3 className="font-display text-lg font-extrabold uppercase text-white">
                       All-Time Club Records Book
                     </h3>
-                    <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
                       Streak: {records.currentWinStreak}W
                     </span>
                   </div>
                   <div className="mt-2 grid flex-1 grid-cols-2 gap-2">
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                      <p className="text-[9px] font-bold uppercase text-slate-400">Biggest Win</p>
+                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5">
+                      <p className="text-[9px] font-bold uppercase text-slate-300">Biggest Win</p>
                       <p className="mt-0.5 truncate text-xs font-bold text-white" title={records.biggestWinSummary}>
                         {records.biggestWinSummary}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                      <p className="text-[9px] font-bold uppercase text-slate-400">Longest Win Streak</p>
+                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5">
+                      <p className="text-[9px] font-bold uppercase text-slate-300">Longest Win Streak</p>
                       <p className="mt-0.5 font-mono-num text-base font-extrabold text-amber-300">
                         {records.longestWinStreak} Matches
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                      <p className="text-[9px] font-bold uppercase text-slate-400">Peak Match Rating</p>
+                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5">
+                      <p className="text-[9px] font-bold uppercase text-slate-300">Peak Match Rating</p>
                       <p className="mt-0.5 truncate text-xs font-bold text-sky-300" title={records.highestMatchRatingSummary}>
                         {records.highestMatchRatingSummary}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                      <p className="text-[9px] font-bold uppercase text-slate-400">All-Time Wins / Goals</p>
+                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5">
+                      <p className="text-[9px] font-bold uppercase text-slate-300">All-Time Wins / Goals</p>
                       <p className="mt-0.5 font-mono-num text-sm font-extrabold text-emerald-300">
                         {records.totalWins}W · {records.totalGoalsOrPoints.toLocaleString()}
                       </p>
@@ -1371,7 +1361,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   </div>
                 </section>
 
-                <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl p-3.5">
+                <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl p-3">
                   <div className="flex shrink-0 items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <Award className="h-4 w-4 text-amber-400" />
@@ -1379,24 +1369,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         Hall of Fame &amp; Retired Jerseys
                       </h3>
                     </div>
-                    <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-200">
+                    <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-200">
                       +{hofAura}% Aura
                     </span>
                   </div>
 
                   {hallOfFame.length === 0 ? (
-                    <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-4 text-center text-xs text-slate-400">
+                    <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#0d1930] p-4 text-center text-xs text-slate-200">
                       No jerseys retired yet. Induct an Age 30+ veteran or 85+ OVR star via their Squad Dossier!
                     </div>
                   ) : (
                     <>
-                      <div className="my-2 grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-hidden">
+                      <div className="fm-scroll-pane my-2 grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
                         {hofPager.pageItems.map((leg) => {
                           const cfg = getSportConfig(leg.sportId);
                           return (
                             <div
                               key={leg.id}
-                              className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-950/30 to-slate-950 p-2"
+                              className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-950/30 to-[#0d1930] p-2"
                             >
                               <AthletePortrait
                                 athlete={{
@@ -1425,7 +1415,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                                 <p className="truncate text-xs font-bold text-amber-200">
                                   #{leg.jerseyNumber} {leg.name}
                                 </p>
-                                <p className="text-[10px] text-slate-400">
+                                <p className="text-[10px] text-slate-300">
                                   {cfg.shortName} · {leg.position} · Peak {leg.peakOverall}
                                 </p>
                               </div>

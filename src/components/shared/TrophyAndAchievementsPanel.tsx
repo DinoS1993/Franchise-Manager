@@ -204,13 +204,13 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
         )}
       </div>
 
-      {/* PANEL 1: TROPHY MUSEUM (Split Inspector Left + Paginated Grid Right) */}
+      {/* PANEL 1: TROPHY MUSEUM (Split Inspector Left + Scrollable Grid Right) */}
       {panelTab === 'trophies' && (
-        <div className="mt-2 grid min-h-0 flex-1 grid-cols-[1fr_1.45fr] gap-3 overflow-hidden">
+        <div className="mt-2 grid min-h-0 flex-1 grid-cols-[1fr_1.45fr] gap-2.5 overflow-hidden">
           {selectedSlot && (
-            <div className="flex min-h-0 flex-col justify-between overflow-hidden rounded-xl border border-amber-400/30 bg-[#060A13] p-3">
+            <div className="fm-scroll-pane flex min-h-0 flex-col justify-between rounded-xl border border-amber-400/35 bg-[#091326] p-3">
               <div className="flex items-center gap-3">
-                <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#070B14]">
+                <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#070B14] sm:h-24 sm:w-24">
                   <img
                     src={selectedSlot.spec.imageUrl}
                     alt={selectedSlot.spec.officialName}
@@ -227,13 +227,13 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                   <h4 className="truncate font-display text-lg font-extrabold uppercase text-white">
                     {selectedSlot.spec.officialName}
                   </h4>
-                  <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-slate-300">
+                  <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-slate-200">
                     {selectedSlot.spec.craftsmanshipLore}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
+              <div className="mt-2 flex shrink-0 items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
                 <span className="truncate font-mono-num text-[10px] font-bold text-amber-200">
                   {selectedSlot.spec.dynastyPointsLabel}
                 </span>
@@ -255,7 +255,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                       })
                     );
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+                  className="mlbb-tile inline-flex shrink-0 items-center gap-1 border-amber-200 bg-gradient-to-b from-amber-400 to-orange-500 px-3 py-1.5 text-[11px] font-black text-slate-950"
                 >
                   <Play className="h-3 w-3 fill-current" />
                   <span>{selectedSlot.unlocked ? 'Play Ceremony' : 'Preview Ceremony'}</span>
@@ -265,7 +265,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
           )}
 
           <div className="flex min-h-0 flex-col justify-between overflow-hidden">
-            <div className="grid min-h-0 flex-1 grid-cols-3 gap-2 overflow-hidden lg:grid-cols-4">
+            <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-3 gap-2 pr-1 lg:grid-cols-4">
               {trophyPager.pageItems.map((slot) => {
                 const isSelected = selectedSlot?.spec.id === slot.spec.id;
                 return (
@@ -273,23 +273,23 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                     key={slot.spec.id}
                     type="button"
                     onClick={() => setSelectedTrophyId(slot.spec.id)}
-                    className={`group relative flex flex-col items-center justify-between overflow-hidden rounded-xl border p-1.5 text-center transition ${
+                    className={`mlbb-tile group relative flex flex-col items-center justify-between p-1.5 text-center transition ${
                       isSelected
-                        ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50'
-                        : 'border-slate-800 bg-slate-950/75 hover:border-slate-600'
+                        ? 'border-amber-300 bg-amber-500/20 ring-1 ring-amber-400/50'
+                        : 'border-sky-400/20 bg-[#0d1930] hover:border-sky-400/60'
                     }`}
                   >
-                    <div className="relative h-14 w-14 overflow-hidden rounded-lg bg-[#070B14]">
+                    <div className="relative h-12 w-12 overflow-hidden rounded-md bg-[#070B14] sm:h-14 sm:w-14">
                       <img
                         src={slot.spec.imageUrl}
                         alt={slot.spec.officialName}
                         className={`h-full w-full object-cover ${slot.unlocked ? '' : 'opacity-45 grayscale'}`}
                       />
                     </div>
-                    <p className="mt-1 w-full truncate text-[9px] font-bold text-slate-200">
+                    <p className="mt-1 w-full truncate text-[9px] font-bold text-slate-100">
                       {slot.spec.officialName}
                     </p>
-                    <span className="text-[8px] font-semibold text-slate-400">
+                    <span className="text-[8px] font-semibold text-slate-300">
                       {slot.unlocked ? `×${slot.wonCount} Won` : slot.spec.sportLabel}
                     </span>
                   </button>
@@ -301,50 +301,50 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
         </div>
       )}
 
-      {/* PANEL 2: CAREER ACHIEVEMENTS (Paginated Zero-Scroll Grid) */}
+      {/* PANEL 2: CAREER ACHIEVEMENTS (Scrollable Window — Bottom Row Never Clipped!) */}
       {panelTab === 'achievements' && (
-        <div className="mt-2 flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-hidden lg:grid-cols-3">
+        <div className="mt-2 flex min-h-0 flex-1 flex-col justify-between gap-1 overflow-hidden">
+          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1 lg:grid-cols-3">
             {achPager.pageItems.map((ach) => {
               const progressPct = Math.min(100, Math.round((ach.current / Math.max(1, ach.target)) * 100));
               const claimable = ach.completed && !ach.claimed;
               return (
                 <div
                   key={ach.id}
-                  className={`flex flex-col justify-between rounded-xl border p-2.5 text-xs ${
+                  className={`mlbb-tile flex flex-col justify-between p-2.5 text-xs ${
                     claimable
-                      ? 'border-amber-400/65 bg-amber-950/30'
+                      ? 'border-amber-300 bg-amber-950/35'
                       : ach.completed
-                        ? 'border-emerald-500/40 bg-emerald-950/20'
-                        : 'border-slate-800 bg-slate-950/70'
+                        ? 'border-emerald-400/50 bg-emerald-950/25'
+                        : 'border-sky-400/20 bg-[#0d1930]'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-1">
-                      <span className="truncate font-bold text-white">{ach.title}</span>
+                      <span className="truncate font-extrabold text-white">{ach.title}</span>
                       <span className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-extrabold uppercase ${ach.rarityBadgeClass}`}>
                         {ach.rarity}
                       </span>
                     </div>
-                    <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-400">{ach.description}</p>
+                    <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-200">{ach.description}</p>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
                       <div
                         className={`h-full rounded-full ${ach.completed ? 'bg-emerald-400' : 'bg-sky-400'}`}
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[9px] text-slate-400">
+                    <div className="mt-1 flex items-center justify-between text-[9px] text-slate-300">
                       <span className="inline-flex items-center gap-0.5">
-                        <Users className="h-2.5 w-2.5 text-sky-400" />
+                        <Users className="h-2.5 w-2.5 text-sky-300" />
                         {ach.globalPct.toFixed(1)}%
                       </span>
-                      <span className="font-mono-num font-bold text-slate-200">
+                      <span className="font-mono-num font-bold text-white">
                         {ach.current}/{ach.target}
                       </span>
                     </div>
                   </div>
 
-                  <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5">
+                  <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-white/10 pt-1.5">
                     <span className="font-mono-num text-[9px] font-bold text-emerald-300">
                       +{formatCurrency(ach.rewardCash, true)} · +{ach.rewardTokens}T
                     </span>
@@ -352,7 +352,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                       <button
                         type="button"
                         onClick={() => onClaimAchievement(ach.id)}
-                        className="inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 hover:bg-amber-300"
+                        className="inline-flex items-center gap-0.5 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 hover:bg-amber-300"
                       >
                         <Flame className="h-3 w-3" /> Claim
                       </button>
@@ -361,7 +361,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                         <CheckCircle2 className="h-3 w-3" /> Claimed
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-0.5 text-[9px] text-slate-500">
+                      <span className="inline-flex items-center gap-0.5 text-[9px] text-slate-300">
                         <Globe2 className="h-2.5 w-2.5" /> {progressPct}%
                       </span>
                     )}
@@ -370,8 +370,8 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
               );
             })}
           </div>
-          <div className="flex shrink-0 items-center justify-between pt-1">
-            <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+          <div className="flex shrink-0 items-center justify-between pt-0.5">
+            <span className="inline-flex items-center gap-1 text-[10px] text-slate-200">
               <Award className="h-3 w-3 text-emerald-400" />
               <Coins className="h-3 w-3 text-amber-400" />
               {achMeta.isBlended ? `Global Pool · ${achMeta.liveClubsCount} Live` : `${achMeta.liveClubsCount} Live Clubs`}
