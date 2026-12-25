@@ -202,7 +202,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(4,7,18,0.4)_0%,rgba(4,7,18,0.08)_45%,rgba(4,7,18,0.78)_100%)] sm:bg-[linear-gradient(90deg,rgba(4,7,18,0.12)_0%,rgba(4,7,18,0.08)_55%,rgba(4,7,18,0.74)_100%)]" />
 
       {/* Top Broadcast Letterbox Bar + Act Switcher (Zero backdrop-blur over WebGL!) */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-b from-black/90 via-black/65 to-transparent px-3 py-2 sm:px-6 sm:py-2.5">
+      <div className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-white/10 bg-gradient-to-b from-black/90 via-black/65 to-transparent px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span
             className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] text-slate-950 shadow-sm"
@@ -221,7 +221,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleJumpToAct(item.startMs)}
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
                       active
                         ? 'bg-white text-slate-950 shadow-sm'
                         : 'text-slate-300 hover:bg-white/10 hover:text-white'
@@ -235,7 +235,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           )}
 
           {assetStatus && (
-            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 md:inline-flex">
+            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 lg:inline-flex">
               {assetStatus}
             </span>
           )}
@@ -246,7 +246,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             <button
               type="button"
               onClick={toggleQuality}
-              className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold uppercase transition ${
+              className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold uppercase transition ${
                 quality === 'high'
                   ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
                   : 'border-white/15 bg-[#070d1b]/90 text-slate-300 hover:text-white'
@@ -258,7 +258,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-[#070d1b]/90 px-2.5 py-1.5 text-xs font-bold text-slate-100 transition hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-[#070d1b]/90 px-2.5 py-1 text-xs font-bold text-slate-100 transition hover:bg-slate-800"
           >
             <span>Skip</span>
             <X className="h-3.5 w-3.5" />
@@ -266,14 +266,14 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
         </div>
       </div>
 
-      {/* Live Floating Broadcast Scouting & Stats Overlay (No backdrop-filter blur over WebGL) */}
-      <div className="pointer-events-none relative z-10 flex flex-1 items-end justify-center px-3 py-2 sm:items-center sm:justify-end sm:px-6 sm:py-3">
+      {/* Live Floating Broadcast Scouting & Stats Overlay (Viewport-safe on landscape phones!) */}
+      <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">
         <aside
-          className={`pointer-events-auto w-full max-w-[350px] rounded-2xl border ${tier.borderColor} bg-gradient-to-b from-[#081020]/94 to-[#050a16]/96 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.82)] sm:max-w-[320px] sm:p-3.5`}
+          className={`pointer-events-auto max-h-full w-full max-w-[300px] overflow-y-auto rounded-2xl border ${tier.borderColor} bg-gradient-to-b from-[#081020]/94 to-[#050a16]/96 p-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.82)] sm:max-w-[308px] sm:p-3 [@media(max-height:540px)]:max-w-[286px] [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2`}
         >
           {/* Club + Signing Headline Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5 [@media(max-height:540px)]:pb-1">
+            <div className="flex min-w-0 items-center gap-2">
               <ClubShield
                 shortCode={club.shortCode}
                 primaryColor={club.primaryColor}
@@ -282,20 +282,20 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                 size="sm"
               />
               <div className="min-w-0">
-                <p className="truncate text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+                <p className="truncate text-[9px] font-black uppercase tracking-[0.15em] text-amber-300">
                   {payload.sourceLabel}
                 </p>
-                <p className="truncate text-xs font-bold text-white">{club.name}</p>
+                <p className="truncate text-[11px] font-bold text-white">{club.name}</p>
               </div>
             </div>
-            <span className="shrink-0 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-xs font-black text-white">
+            <span className="shrink-0 rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
               #{athlete.jerseyNumber ?? 10}
             </span>
           </div>
 
           {/* Athlete Portrait + Name + Nationality */}
-          <div className="mt-2.5 flex items-center gap-2.5 sm:mt-3 sm:gap-3">
-            <div className="shrink-0 overflow-hidden rounded-xl border border-white/20 bg-slate-900">
+          <div className="mt-2 flex items-center gap-2 [@media(max-height:540px)]:mt-1.5">
+            <div className="shrink-0 overflow-hidden rounded-lg border border-white/20 bg-slate-900">
               <AthletePortrait
                 athlete={athlete}
                 clubPrimary={club.primaryColor}
@@ -304,21 +304,21 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-base font-black uppercase leading-tight text-white sm:text-lg">
+              <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[13px]">
                 {athlete.name}
               </h2>
-              <p className="mt-0.5 text-[11px] font-semibold text-slate-300 sm:text-xs">
+              <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-300">
                 {getCountryFlag(origin.nationality)} {origin.countryName} · {athlete.position} · Age{' '}
                 {athlete.age}
               </p>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-cyan-200">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">
                   {sportConfig.shortName}
                 </span>
-                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-200">
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-200">
                   {rarity.label}
                 </span>
-                <span className="text-[11px] font-bold text-amber-300">
+                <span className="text-[10px] font-bold text-amber-300">
                   {formatStars(computeStarRating(athlete.overall))}
                 </span>
               </div>
@@ -326,37 +326,41 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           </div>
 
           {/* Live Roll-Up OVR & POT Gauges */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:mt-3">
-            <div className="rounded-xl border border-amber-400/35 bg-gradient-to-br from-amber-500/20 to-slate-900/80 px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-amber-200/90">
+          <div className="mt-2 grid grid-cols-2 gap-1.5 [@media(max-height:540px)]:mt-1.5">
+            <div className="rounded-lg border border-amber-400/35 bg-gradient-to-br from-amber-500/20 to-slate-900/80 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
+              <div className="text-[9px] font-bold uppercase tracking-widest text-amber-200/90">
                 Overall
               </div>
-              <div className="text-2xl font-black leading-none text-amber-300 sm:text-3xl">{shownOvr}</div>
+              <div className="text-xl font-black leading-tight text-amber-300 sm:text-2xl [@media(max-height:540px)]:text-lg">
+                {shownOvr}
+              </div>
             </div>
-            <div className="rounded-xl border border-cyan-400/35 bg-gradient-to-br from-cyan-500/20 to-slate-900/80 px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-200/90">
+            <div className="rounded-lg border border-cyan-400/35 bg-gradient-to-br from-cyan-500/20 to-slate-900/80 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
+              <div className="text-[9px] font-bold uppercase tracking-widest text-cyan-200/90">
                 Potential
               </div>
-              <div className="text-2xl font-black leading-none text-cyan-300 sm:text-3xl">{shownPot}</div>
+              <div className="text-xl font-black leading-tight text-cyan-300 sm:text-2xl [@media(max-height:540px)]:text-lg">
+                {shownPot}
+              </div>
             </div>
           </div>
 
-          {/* Live Highlighted Scouting Attribute Bars */}
-          <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 sm:mt-3 sm:grid-cols-1 sm:gap-y-2">
+          {/* Live Highlighted Scouting Attribute Bars (2x2 compact grid on landscape phones!) */}
+          <div className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:gap-y-1">
             {statRows.map((stat) => {
               const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 700));
               const animatedVal = Math.round(stat.value * barProgress);
               const isPeak = stat.value === peakStatValue && barProgress > 0.8;
               return (
                 <div key={stat.key}>
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-[10px]">
                     <span className={`font-bold ${isPeak ? 'text-amber-300' : 'text-slate-300'}`}>
                       {stat.label}
                       {isPeak ? ' ★' : ''}
                     </span>
                     <span className="font-mono font-black text-white">{animatedVal}</span>
                   </div>
-                  <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/10 [@media(max-height:540px)]:h-1">
                     <div
                       className={`h-full rounded-full bg-gradient-to-r ${stat.barColor} transition-[width] duration-100`}
                       style={{ width: `${Math.min(100, animatedVal)}%` }}
@@ -368,21 +372,21 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           </div>
 
           {/* Special Ability, Personality & Contract Fee Badges */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2 text-[10px] sm:mt-3 sm:pt-2.5 sm:text-[11px]">
+          <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/10 pt-1.5 text-[9.5px] [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:pt-1">
             {specialMeta && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/45 bg-amber-500/20 px-2 py-0.5 font-extrabold text-amber-200">
-                <Award className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/45 bg-amber-500/20 px-1.5 py-0.5 font-extrabold text-amber-200">
+                <Award className="h-2.5 w-2.5" />
                 {specialMeta.label}
               </span>
             )}
             {athlete.personality && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2 py-0.5 font-bold text-cyan-200">
-                <Star className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-1.5 py-0.5 font-bold text-cyan-200">
+                <Star className="h-2.5 w-2.5" />
                 {athlete.personality}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-200">
-              <CheckCircle2 className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-200">
+              <CheckCircle2 className="h-2.5 w-2.5" />
               {payload.feeLabel || formatCurrency(athlete.marketValue, true)}
             </span>
           </div>
@@ -391,7 +395,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 sm:mt-3"
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:py-1"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Welcome to the Squad</span>
@@ -401,12 +405,12 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
       </div>
 
       {/* Bottom Broadcast Timeline & Playback Controls (Zero backdrop-blur over WebGL!) */}
-      <div className="relative z-10 border-t border-white/10 bg-[#050914]/94 px-3 py-2 sm:px-6 sm:py-2.5">
-        <div className="mx-auto flex max-w-5xl items-center gap-2.5 text-xs text-slate-300 sm:gap-3">
+      <div className="relative z-10 shrink-0 border-t border-white/10 bg-[#050914]/94 px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">
+        <div className="mx-auto flex max-w-5xl items-center gap-2 text-xs text-slate-300 sm:gap-3">
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
             aria-label={paused ? 'Play signing video' : 'Pause signing video'}
           >
             {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
@@ -414,7 +418,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           <button
             type="button"
             onClick={handleReplay}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/20"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[11px] font-bold text-white transition hover:bg-white/20"
           >
             <RotateCcw className="h-3 w-3" />
             <span>Replay</span>

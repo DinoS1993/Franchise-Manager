@@ -519,7 +519,11 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       compactForCeremony: true,
     });
     arenaRoot.add(venueHandle.root);
-    arenaRoot.add(buildUnveilingDais(payload.athlete.sportId, club.primaryColor));
+    const unveilingDais = buildUnveilingDais(payload.athlete.sportId, club.primaryColor);
+    // Offset dais slightly left so player + pedestal frame heroically beside the right-hand scouting card
+    const ACT3_HERO_X = -0.62;
+    unveilingDais.position.x = ACT3_HERO_X;
+    arenaRoot.add(unveilingDais);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];
@@ -554,8 +558,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         standingShadow.visible = true;
         activeAction = crossFadeAction(activeAction, photoAction ?? sitAction, 0.22);
       } else {
-        // Act 3: Standing atop the sculpted 3D unveiling dais (y = 0.18m) inside the real 3D stadium
-        athleteRig.container.position.set(0, 0.18, 0);
+        // Act 3: Standing atop the sculpted 3D unveiling dais (y = 0.18m), shifted left for right-side card
+        athleteRig.container.position.set(ACT3_HERO_X, 0.18, 0);
         standingShadow.visible = false;
         venueHandle.triggerCrowdReaction(1.0);
         activeAction = crossFadeAction(activeAction, debutAction ?? photoAction, 0.22);
@@ -663,31 +667,31 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       if (nextAct === 1) {
         const p = easeOutCubic(clamp01(ms / ACT2_START_MS));
         camera.position.set(
-          0.32 - p * 0.42 + Math.sin(sec * 0.65) * 0.04,
+          0.55 - p * 0.38 + Math.sin(sec * 0.65) * 0.04,
           1.46 - p * 0.14,
-          3.45 - p * 0.8
+          3.55 - p * 0.75
         );
-        lookTarget.set(0, 1.12, -0.4);
+        lookTarget.set(0.32, 1.12, -0.4);
       } else if (nextAct === 2) {
         const p = easeOutCubic(clamp01((ms - ACT2_START_MS) / (ACT3_START_MS - ACT2_START_MS)));
         const zPos = usedBakedStudio ? 1.05 : 0.35;
         camera.position.set(
-          Math.sin(p * 0.65 - 0.32) * 0.75 - 0.25,
+          Math.sin(p * 0.65 - 0.32) * 0.7 + 0.12,
           1.34 + Math.sin(sec * 0.7) * 0.03,
-          zPos + 2.75 - p * 0.32
+          zPos + 2.85 - p * 0.32
         );
-        lookTarget.set(0.24, 1.15, zPos);
+        lookTarget.set(0.45, 1.15, zPos);
       } else {
-        // Act 3: Heroic low-angle orbit inside the real Full-3D Stadium / Arena / Natatorium
+        // Act 3: Heroic low-angle orbit with player & pedestal comfortably on the left ~38% of frame
         const p = easeOutCubic(clamp01((ms - ACT3_START_MS) / 4000));
-        const sweep = -0.38 + p * 0.76;
-        const dist = 4.65 - p * 0.55;
+        const sweep = -0.32 + p * 0.64;
+        const dist = 4.95 - p * 0.5;
         camera.position.set(
-          Math.sin(sweep) * dist - 0.28,
-          1.42 + Math.sin(sec * 0.8) * 0.04,
+          Math.sin(sweep) * dist + 0.15,
+          1.46 + Math.sin(sec * 0.8) * 0.04,
           Math.cos(sweep) * dist
         );
-        lookTarget.set(0.32, 1.24, -0.4);
+        lookTarget.set(0.28, 1.18, -0.4);
       }
       camera.lookAt(lookTarget);
 

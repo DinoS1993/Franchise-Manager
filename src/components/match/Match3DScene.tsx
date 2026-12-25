@@ -807,6 +807,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       clubPrimary: homeColor,
       includeSides: true,
       includeSouth: true,
+      standGap: 2.3,
+      targetCrowdRows: 7,
     });
     scene.add(realStands.group);
     void realStands.loaded.then((hasReal) => {
@@ -815,15 +817,19 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
     });
 
-    // Mount REAL Decimated 3D Human Crowd on ALL 4 SIDES (`crowd-fan-1/2/3.glb`)
+    // Mount REAL Decimated 3D Human Crowd snapped 1:1 onto sampled grandstand seats
+    // Scaled to 2.38m so fans visually match the broadcast pitch athletes clearly!
     const realCrowd3D = createReal3DInstancedCrowd({
       halfL: halfLen,
       halfW: halfWid,
       homeColor,
       awayColor,
-      rows: 6,
+      rows: 7,
       includeSides: true,
       includeSouth: true,
+      standGap: 2.3,
+      fanHeight: 2.38,
+      layoutPromise: realStands.layout,
     });
     scene.add(realCrowd3D.group);
 
