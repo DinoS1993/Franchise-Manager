@@ -258,10 +258,14 @@ def build():
     stage_led.data.materials.append(mat_club)
     unbaked.append(stage_led)
 
-    # Championship Cycles stage lighting for bake
-    add_area_light("TopWarm", (2.8, -3.5, 6.8), (35, 0, 35), energy=1150, size_x=3.8, size_y=3.8, color=(1.0, 0.94, 0.82))
-    add_area_light("RimCool", (-4.2, 4.2, 5.2), (-42, 0, -45), energy=820, size_x=4.5, size_y=2.2, color=(0.55, 0.82, 1.0))
-    add_spot_light("TrophyCenterSpot", (0, -0.5, 5.2), (0, 0, 1.0), energy=1400, spot_deg=34, color=(1.0, 0.93, 0.78))
+    # Balanced championship Cycles stage lighting (preserves dark slate & brushed titanium contrast)
+    bg = bpy.context.scene.world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.012, 0.018, 0.036, 1.0)
+        bg.inputs[1].default_value = 0.25
+    add_area_light("TopWarm", (2.8, -3.5, 6.8), (35, 0, 35), energy=360, size_x=3.8, size_y=3.8, color=(1.0, 0.94, 0.82))
+    add_area_light("RimCool", (-4.2, 4.2, 5.2), (-42, 0, -45), energy=280, size_x=4.5, size_y=2.2, color=(0.55, 0.82, 1.0))
+    add_spot_light("TrophyCenterSpot", (0, -0.5, 5.2), (0, 0, 1.0), energy=460, spot_deg=34, color=(1.0, 0.93, 0.78))
 
     # 1.80m Scale Mannequin Verification Renders BEFORE baking
     mannequins = []
@@ -276,8 +280,9 @@ def build():
         unbaked,
         os.path.join(BAKED_DIR, "trophy-podium-baked.glb"),
         tex_size=2048,
-        baked_roughness=0.38,
+        baked_roughness=0.44,
         baked_metallic=0.28,
+        mesh_name="BakedArchitecture_Night",
     )
 
 

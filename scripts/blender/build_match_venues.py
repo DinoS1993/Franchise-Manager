@@ -42,33 +42,37 @@ from bake_utils import (
 
 def build_outdoor_stadium():
     reset_scene()
+    bg = bpy.context.scene.world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.008, 0.015, 0.036, 1.0)
+        bg.inputs[1].default_value = 0.16
     baked = []
     unbaked = []
 
     half_l, half_w = 28.0, 18.0  # 56 x 36 reference footprint
     mat_concrete = make_pbr_mat(
-        "StadiumConcrete", (0.14, 0.17, 0.22), roughness=0.82,
-        noise_scale=2.5, noise_color_var=0.14, bump_strength=0.05
+        "StadiumConcrete", (0.055, 0.072, 0.105), roughness=0.86,
+        noise_scale=2.5, noise_color_var=0.16, bump_strength=0.06
     )
     mat_seat = make_pbr_mat(
-        "StadiumSeats", (0.07, 0.12, 0.23), roughness=0.68,
-        noise_scale=9.0, noise_color_var=0.18, bump_strength=0.04
+        "StadiumSeats", (0.03, 0.052, 0.108), roughness=0.74,
+        noise_scale=9.0, noise_color_var=0.20, bump_strength=0.05
     )
     mat_suite_glass = make_pbr_mat(
-        "SuiteGlass", (0.95, 0.85, 0.62), roughness=0.14, metallic=0.35,
-        emission=(0.95, 0.82, 0.55), emission_strength=1.5
+        "SuiteGlass", (0.95, 0.82, 0.55), roughness=0.16, metallic=0.35,
+        emission=(0.95, 0.78, 0.48), emission_strength=1.15
     )
     mat_roof = make_pbr_mat(
-        "RoofSteel", (0.20, 0.25, 0.34), roughness=0.34, metallic=0.72,
-        noise_scale=5.0, noise_color_var=0.10, pattern="BRUSHED"
+        "RoofSteel", (0.08, 0.11, 0.16), roughness=0.40, metallic=0.72,
+        noise_scale=5.0, noise_color_var=0.12, pattern="BRUSHED"
     )
     mat_pylon = make_pbr_mat(
-        "FloodlightPylon", (0.24, 0.28, 0.35), roughness=0.30, metallic=0.80
+        "FloodlightPylon", (0.10, 0.13, 0.18), roughness=0.35, metallic=0.80
     )
     mat_flood_emit = make_pbr_mat(
-        "FloodlightBank", (1.0, 0.98, 0.92), emission=(1.0, 0.98, 0.92), emission_strength=10.0
+        "FloodlightBank", (1.0, 0.96, 0.88), emission=(1.0, 0.96, 0.86), emission_strength=3.6
     )
-    mat_wall_dark = make_pbr_mat("ConcourseDark", (0.04, 0.06, 0.10), roughness=0.88)
+    mat_wall_dark = make_pbr_mat("ConcourseDark", (0.018, 0.028, 0.052), roughness=0.90)
 
     # Lower Bowl (5 tiers) + Upper Bowl (4 tiers) on Far (+Y), Left (-X), Right (+X)
     for tier in range(5):
@@ -202,8 +206,8 @@ def build_outdoor_stadium():
         r_s.data.materials.append(mat_ribbon)
         unbaked.append(r_s)
 
-    add_area_light("StadiumSun", (18, -24, 38), (38, 0, 28), energy=52000, size_x=20, size_y=20)
-    add_area_light("StadiumFill", (-22, 22, 30), (-38, 0, -40), energy=26000, size_x=18, size_y=18, color=(0.74, 0.88, 1.0))
+    add_area_light("StadiumSun", (18, -24, 38), (38, 0, 28), energy=4800, size_x=20, size_y=20, color=(0.82, 0.90, 1.0))
+    add_area_light("StadiumFill", (-22, 22, 30), (-38, 0, -40), energy=2600, size_x=18, size_y=18, color=(0.62, 0.78, 1.0))
 
     mannequin = spawn_scale_mannequin(location=(0, 0, 0), seated=False)
     render_preview("CamBroadcast", (0, -44.6, 35.8), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_outdoor_broadcast.png"), lens_mm=34)
@@ -212,32 +216,36 @@ def build_outdoor_stadium():
 
     bake_and_export_glb(
         baked, unbaked, os.path.join(BAKED_DIR, "match-stadium-outdoor.glb"),
-        tex_size=2048, baked_roughness=0.58, baked_metallic=0.14
+        tex_size=2048, baked_roughness=0.72, baked_metallic=0.12, mesh_name="BakedArchitecture_Night"
     )
 
 
 def build_indoor_arena():
     reset_scene()
+    bg = bpy.context.scene.world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.008, 0.012, 0.028, 1.0)
+        bg.inputs[1].default_value = 0.14
     baked = []
     unbaked = []
 
     half_l, half_w = 17.0, 10.0  # 34 x 20 reference footprint
     mat_bowl = make_pbr_mat(
-        "ArenaBowl", (0.08, 0.11, 0.18), roughness=0.72,
-        noise_scale=3.0, noise_color_var=0.16, bump_strength=0.04
+        "ArenaBowl", (0.035, 0.052, 0.095), roughness=0.78,
+        noise_scale=3.0, noise_color_var=0.18, bump_strength=0.05
     )
     mat_concrete = make_pbr_mat(
-        "ArenaConcrete", (0.13, 0.16, 0.22), roughness=0.80, noise_scale=4.0, noise_color_var=0.12
+        "ArenaConcrete", (0.055, 0.072, 0.108), roughness=0.84, noise_scale=4.0, noise_color_var=0.14
     )
     mat_rafter = make_pbr_mat(
-        "SteelRafter", (0.18, 0.22, 0.30), roughness=0.34, metallic=0.78
+        "SteelRafter", (0.075, 0.095, 0.135), roughness=0.38, metallic=0.78
     )
     mat_suite = make_pbr_mat(
-        "ArenaSuiteGlass", (0.95, 0.85, 0.65), roughness=0.16, metallic=0.3,
-        emission=(0.95, 0.82, 0.58), emission_strength=1.4
+        "ArenaSuiteGlass", (0.95, 0.82, 0.56), roughness=0.18, metallic=0.3,
+        emission=(0.95, 0.78, 0.48), emission_strength=1.05
     )
     mat_ceil_light = make_pbr_mat(
-        "ArenaSpotLight", (1.0, 0.97, 0.90), emission=(1.0, 0.96, 0.88), emission_strength=8.0
+        "ArenaSpotLight", (1.0, 0.96, 0.88), emission=(1.0, 0.94, 0.84), emission_strength=3.2
     )
 
     # Lower Bowl (5 tiers) + Suite Ring + Upper Bowl (3 steep tiers)
@@ -311,7 +319,7 @@ def build_indoor_arena():
 
     # Dynamic glowing LED ribbons (`ArenaRibbon`) at court perimeter, suite fascia, and Jumbotron rim
     mat_ribbon = make_pbr_mat(
-        "ArenaRibbonMat", (0.2, 0.72, 1.0), emission=(0.2, 0.72, 1.0), emission_strength=2.2
+        "ArenaRibbonMat", (0.2, 0.72, 1.0), emission=(0.2, 0.72, 1.0), emission_strength=1.8
     )
     for idx, (loc, scl) in enumerate([
         ((0, half_w + 1.85, 0.75), (half_l * 2 + 3, 0.14, 0.65)),
@@ -326,8 +334,8 @@ def build_indoor_arena():
         rib.data.materials.append(mat_ribbon)
         unbaked.append(rib)
 
-    add_area_light("ArenaCeiling", (0, 0, 14.8), (0, 0, 0), energy=24000, size_x=24, size_y=14)
-    add_area_light("ArenaBowlFill", (0, -8, 11.0), (42, 0, 0), energy=12000, size_x=18, size_y=6, color=(0.82, 0.90, 1.0))
+    add_area_light("ArenaCeiling", (0, 0, 14.8), (0, 0, 0), energy=2200, size_x=24, size_y=14, color=(0.86, 0.92, 1.0))
+    add_area_light("ArenaBowlFill", (0, -8, 11.0), (42, 0, 0), energy=1400, size_x=18, size_y=6, color=(0.74, 0.85, 1.0))
 
     mannequin = spawn_scale_mannequin(location=(0, 0, 0), seated=False)
     render_preview("CamBroadcast", (0, -24.8, 21.8), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_indoor_broadcast.png"), lens_mm=34)
@@ -336,29 +344,33 @@ def build_indoor_arena():
 
     bake_and_export_glb(
         baked, unbaked, os.path.join(BAKED_DIR, "match-arena-indoor.glb"),
-        tex_size=2048, baked_roughness=0.50, baked_metallic=0.20
+        tex_size=2048, baked_roughness=0.68, baked_metallic=0.16, mesh_name="BakedArchitecture_Night"
     )
 
 
 def build_aquatic_hall():
     reset_scene()
+    bg = bpy.context.scene.world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.010, 0.022, 0.044, 1.0)
+        bg.inputs[1].default_value = 0.16
     baked = []
     unbaked = []
 
     half_l, half_w = 15.0, 10.0  # 30 x 20 reference footprint
     mat_tile = make_pbr_mat(
-        "WetTileDeck", (0.72, 0.80, 0.86), roughness=0.20, metallic=0.06,
-        noise_scale=2.5, noise_color_var=0.10, bump_strength=0.04, pattern="TILE"
+        "WetTileDeck", (0.24, 0.31, 0.38), roughness=0.22, metallic=0.08,
+        noise_scale=2.5, noise_color_var=0.12, bump_strength=0.05, pattern="TILE"
     )
-    mat_coping = make_pbr_mat("PoolCoping", (0.86, 0.90, 0.93), roughness=0.28)
+    mat_coping = make_pbr_mat("PoolCoping", (0.48, 0.54, 0.60), roughness=0.30)
     mat_balcony = make_pbr_mat(
-        "NatatoriumStand", (0.10, 0.16, 0.26), roughness=0.65,
-        noise_scale=4.0, noise_color_var=0.14
+        "NatatoriumStand", (0.045, 0.075, 0.13), roughness=0.72,
+        noise_scale=4.0, noise_color_var=0.16
     )
-    mat_arch = make_pbr_mat("NatatoriumArch", (0.78, 0.84, 0.90), roughness=0.30, metallic=0.65)
-    mat_block = make_pbr_mat("StartingBlock", (0.12, 0.16, 0.22), roughness=0.35, metallic=0.55)
+    mat_arch = make_pbr_mat("NatatoriumArch", (0.28, 0.34, 0.42), roughness=0.34, metallic=0.65)
+    mat_block = make_pbr_mat("StartingBlock", (0.08, 0.11, 0.16), roughness=0.35, metallic=0.55)
     mat_sky_led = make_pbr_mat(
-        "NatatoriumLight", (0.92, 0.98, 1.0), emission=(0.90, 0.97, 1.0), emission_strength=7.5
+        "NatatoriumLight", (0.86, 0.96, 1.0), emission=(0.82, 0.94, 1.0), emission_strength=3.2
     )
 
     # Ceramic-tiled wet pool surround deck + coping edge
@@ -375,7 +387,7 @@ def build_aquatic_hall():
         d.data.materials.append(mat_tile)
         baked.append(d)
 
-    # White beveled pool edge coping + 6 Olympic starting blocks along far edge
+    # Beveled pool edge coping + 6 Olympic starting blocks along far edge
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 0.18, 0.09))
     cope = bpy.context.active_object
     cope.scale = (half_l * 2 + 0.8, 0.36, 0.08)
@@ -434,7 +446,7 @@ def build_aquatic_hall():
 
     # Dynamic aquatic scoreboard ribbon (`ArenaRibbon`)
     mat_ribbon = make_pbr_mat(
-        "AquaticRibbonMat", (0.08, 0.78, 0.96), emission=(0.08, 0.78, 0.96), emission_strength=2.2
+        "AquaticRibbonMat", (0.08, 0.78, 0.96), emission=(0.08, 0.78, 0.96), emission_strength=1.8
     )
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 4.0, 0.92))
     rib_aq = bpy.context.active_object
@@ -443,7 +455,7 @@ def build_aquatic_hall():
     rib_aq.data.materials.append(mat_ribbon)
     unbaked.append(rib_aq)
 
-    add_area_light("PoolSky", (0, 0, 13.5), (0, 0, 0), energy=26000, size_x=22, size_y=14, color=(0.86, 0.96, 1.0))
+    add_area_light("PoolSky", (0, 0, 13.5), (0, 0, 0), energy=2600, size_x=22, size_y=14, color=(0.78, 0.92, 1.0))
 
     mannequin = spawn_scale_mannequin(location=(0, 0, 0), seated=False)
     render_preview("CamBroadcast", (0, -24.5, 20.5), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_aquatic_broadcast.png"), lens_mm=34)
@@ -452,7 +464,7 @@ def build_aquatic_hall():
 
     bake_and_export_glb(
         baked, unbaked, os.path.join(BAKED_DIR, "match-aquatic-hall.glb"),
-        tex_size=2048, baked_roughness=0.34, baked_metallic=0.14
+        tex_size=2048, baked_roughness=0.52, baked_metallic=0.14, mesh_name="BakedArchitecture_Night"
     )
 
 

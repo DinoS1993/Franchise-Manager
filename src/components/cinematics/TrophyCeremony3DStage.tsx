@@ -117,8 +117,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const camera = new THREE.PerspectiveCamera(30, width / height, 0.2, 180);
     camera.position.set(0, 1.95, 9.5);
 
-    const renderer = createMobileRenderer(container, { exposure: 1.08 });
-    const envRT = createStudioEnvironment(renderer, scene, 1.32);
+    const renderer = createMobileRenderer(container, { exposure: 0.96 });
+    const envRT = createStudioEnvironment(renderer, scene, 0.92);
 
     // Unified Full-3D Sport Venue (real 3D pitch/court/rink/pool + Cycles-baked or 3D stands + live 3D crowd)
     let usedBakedVenue = false;
@@ -140,17 +140,17 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       post.setQuality(nextQ);
     });
 
-    // Night championship floodlights & warm gold rim lighting
-    scene.add(new THREE.HemisphereLight('#FEF3C7', '#091124', 0.82));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.92);
+    // Balanced night championship floodlights & warm gold rim lighting (zero white Bloom washout)
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', 0.56));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.38);
     keyLight.position.set(4.5, 9.5, 7.5);
     scene.add(keyLight);
 
-    const goldRim = new THREE.DirectionalLight('#FBBF24', 1.5);
+    const goldRim = new THREE.DirectionalLight('#FBBF24', 1.15);
     goldRim.position.set(-5.5, 7.5, -5.5);
     scene.add(goldRim);
 
-    const clubAccent = new THREE.PointLight(club.primaryColor, 11, 18);
+    const clubAccent = new THREE.PointLight(club.primaryColor, 8.5, 16);
     clubAccent.position.set(0, 3.4, -3.4);
     scene.add(clubAccent);
 
@@ -164,8 +164,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       map: stageLedTex,
       emissive: new THREE.Color('#FFFFFF'),
       emissiveMap: stageLedTex,
-      emissiveIntensity: 1.15,
-      roughness: 0.2,
+      emissiveIntensity: 0.85,
+      roughness: 0.24,
     });
 
     // Sculpted Architectural Championship Stage (swaps seamlessly to Cycles-baked `trophy-podium-baked.glb` when present)
@@ -187,19 +187,28 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
           mesh.material = new THREE.MeshStandardMaterial({
             color: club.primaryColor,
             emissive: new THREE.Color(club.primaryColor),
-            emissiveIntensity: 1.85,
-            roughness: 0.2,
+            emissiveIntensity: 1.4,
+            roughness: 0.22,
           });
         } else if (n.includes('ringgold')) {
           mesh.material = new THREE.MeshStandardMaterial({
             color: '#FBBF24',
             emissive: new THREE.Color('#F59E0B'),
-            emissiveIntensity: 1.65,
-            roughness: 0.18,
+            emissiveIntensity: 1.35,
+            roughness: 0.2,
             metalness: 0.88,
           });
         } else if (n.includes('stageled')) {
           mesh.material = stageLedMat;
+        } else if (!n.includes('_night')) {
+          // Guard against bright center-spot glare on legacy trophy-podium bakes before re-running Blender
+          const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+          if (srcMat instanceof THREE.MeshStandardMaterial) {
+            const toned = srcMat.clone();
+            toned.color.set('#7A879C');
+            toned.roughness = Math.max(0.5, toned.roughness);
+            mesh.material = toned;
+          }
         }
       });
       podiumHolder.add(setClone);

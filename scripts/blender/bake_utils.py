@@ -277,6 +277,7 @@ def bake_and_export_glb(
     tex_size=2048,
     baked_roughness=0.48,
     baked_metallic=0.14,
+    mesh_name="BakedArchitecture",
 ):
     """
     Applies transforms & modifiers, joins static architecture into a clean Smart-UV-projected
@@ -308,7 +309,7 @@ def bake_and_export_glb(
         if len(baked_objects) > 1:
             bpy.ops.object.join()
         merged = bpy.context.active_object
-        merged.name = "BakedArchitecture"
+        merged.name = mesh_name
 
         # Clean Smart UV Project with safe margin
         bpy.ops.object.mode_set(mode="EDIT")

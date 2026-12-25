@@ -765,13 +765,22 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       shell.traverse((obj) => {
         const m = obj as THREE.Mesh;
         if (!m.isMesh) return;
-        if (m.name.toLowerCase().includes('arenaribbon')) {
+        const n = m.name.toLowerCase();
+        if (n.includes('arenaribbon')) {
           m.material = new THREE.MeshStandardMaterial({
             color: homeColor,
             emissive: new THREE.Color(homeColor),
-            emissiveIntensity: 1.4,
+            emissiveIntensity: 1.25,
             roughness: 0.25,
           });
+        } else if (!n.includes('_night')) {
+          const srcMat = Array.isArray(m.material) ? m.material[0] : m.material;
+          if (srcMat instanceof THREE.MeshStandardMaterial) {
+            const dimmed = srcMat.clone();
+            dimmed.color.set('#334155');
+            dimmed.roughness = 0.86;
+            m.material = dimmed;
+          }
         }
       });
       proceduralShellGroup.visible = false;

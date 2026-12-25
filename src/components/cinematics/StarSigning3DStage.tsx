@@ -387,15 +387,15 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#050A15');
-    const studioFog = new THREE.FogExp2('#050A15', 0.028);
-    const arenaFog = new THREE.FogExp2('#040814', 0.011);
+    const studioFog = new THREE.FogExp2('#050A15', 0.026);
+    const arenaFog = new THREE.FogExp2('#040814', 0.0085);
     scene.fog = studioFog;
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.15, 160);
     camera.position.set(0.35, 1.48, 3.65);
 
-    const renderer = createMobileRenderer(container, { exposure: 1.08 });
-    const envRT = createStudioEnvironment(renderer, scene, 1.05);
+    const renderer = createMobileRenderer(container, { exposure: 0.98 });
+    const envRT = createStudioEnvironment(renderer, scene, 0.88);
     const activeQuality = quality ?? getGraphicsQuality();
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -404,9 +404,9 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       post.setQuality(nextQ);
     });
 
-    // Studio & stadium broadcast lights + camera flashes
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#0B1222', 0.85));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.8);
+    // Balanced studio & night stadium broadcast lights + camera flashes
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', 0.62));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.48);
     keyLight.position.set(3.2, 6.5, 5.2);
     scene.add(keyLight);
 
