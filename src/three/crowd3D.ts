@@ -551,13 +551,163 @@ export function mountReal3DGrandstands(params: {
 interface ExtractedFanPart {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
+  tintable: boolean;
 }
 
 /**
- * Extracts all sub-meshes of a decimated 3D fan `.glb` (`public/models/baked/crowd-fan-1/2/3.glb`)
- * while preserving each primitive's exact original material/UVs, and applies a single clean uniform
- * full-body Box3 normalization to `targetHeight` with a hard seat-width guard so spectators ALWAYS
- * stay crisp human silhouettes (never tiny ants and never inflated giant heads!).
+ * Builds a clean, anatomically proportioned 3D human spectator (head, hair, neck, tapered jersey torso,
+ * posed cheering/clapping/watching arms, shorts & legs) used ONLY if a crowd-fan `.glb` is missing
+ * or contains no valid human-proportioned mesh. Never spheres, never pills.
+ */
+function buildFallbackHumanFanParts(
+  poseIdx: number,
+  targetHeight: number
+): ExtractedFanPart[] {
+  const s = targetHeight / 1.82;
+  const mergeStatic = (meshes: THREE.Mesh[]): THREE.BufferGeometry => {
+    let total = 0;
+    const geos: THREE.BufferGeometry[] = [];
+    for (const m of meshes) {
+      m.updateMatrixWorld(true);
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(m.matrixWorld);
+      if (!g.getAttribute('normal')) g.computeVertexNormals();
+      total += g.getAttribute('position').count;
+      geos.push(g);
+    }
+    const posArr = new Float32Array(total * 3);
+    const normArr = new Float32Array(total * 3);
+    let off = 0;
+    for (const g of geos) {
+      const p = g.getAttribute('position');
+      const n = g.getAttribute('normal');
+      for (let i = 0; i < p.count; i++) {
+        const d = (off + i) * 3;
+        posArr[d] = p.getX(i);
+        posArr[d + 1] = p.getY(i);
+        posArr[d + 2] = p.getZ(i);
+        normArr[d] = n.getX(i);
+        normArr[d + 1] = n.getY(i);
+        normArr[d + 2] = n.getZ(i);
+      }
+      off += p.count;
+      g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+    out.scale(s, s, s);
+    out.computeBoundingBox();
+    out.computeBoundingSphere();
+    return out;
+  };
+
+  // Jersey upper body + sleeves (tinted per-instance to home/away/neutral club colors)
+  const jerseyMeshes: THREE.Mesh[] = [];
+  const dummyMat = new THREE.MeshBasicMaterial();
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.54, 10), dummyMat);
+  torso.scale.set(1.12, 1, 0.68);
+  torso.position.set(0, 1.16, 0);
+  jerseyMeshes.push(torso);
+
+  const shoulderBar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.44, 8), dummyMat);
+  shoulderBar.rotation.z = Math.PI / 2;
+  shoulderBar.position.set(0, 1.38, 0);
+  jerseyMeshes.push(shoulderBar);
+
+  // Dark shorts + trousers/legs
+  const bottomMeshes: THREE.Mesh[] = [];
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.18, 0.24, 10), dummyMat);
+  pelvis.scale.set(1.08, 1, 0.72);
+  pelvis.position.set(0, 0.80, 0);
+  bottomMeshes.push(pelvis);
+
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.74, 8), dummyMat);
+    leg.position.set(side * 0.105, 0.37, 0.04);
+    bottomMeshes.push(leg);
+  }
+
+  // Skin head, neck, and posed arms (watching / clapping / cheering overhead)
+  const skinMeshes: THREE.Mesh[] = [];
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.10, 8), dummyMat);
+  neck.position.set(0, 1.48, 0);
+  skinMeshes.push(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 10), dummyMat);
+  head.scale.set(0.88, 1.08, 0.94);
+  head.position.set(0, 1.66, 0.01);
+  skinMeshes.push(head);
+
+  for (const side of [-1, 1]) {
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.34, 8), dummyMat);
+    const foreArm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.30, 8), dummyMat);
+    if (poseIdx === 2) {
+      // Cheering with both arms raised high!
+      upperArm.position.set(side * 0.28, 1.54, 0.04);
+      upperArm.rotation.set(-0.2, 0, -side * 0.32);
+      foreArm.position.set(side * 0.34, 1.80, 0.08);
+      foreArm.rotation.set(-0.15, 0, -side * 0.12);
+    } else if (poseIdx === 1) {
+      // Clapping hands in front of chest!
+      upperArm.position.set(side * 0.24, 1.24, 0.10);
+      upperArm.rotation.set(0.65, 0, side * 0.28);
+      foreArm.position.set(side * 0.12, 1.26, 0.28);
+      foreArm.rotation.set(1.15, 0, -side * 0.55);
+    } else {
+      // Relaxed watching match
+      upperArm.position.set(side * 0.26, 1.20, 0.02);
+      upperArm.rotation.set(0.15, 0, side * 0.14);
+      foreArm.position.set(side * 0.28, 0.96, 0.10);
+      foreArm.rotation.set(0.45, 0, side * 0.06);
+    }
+    skinMeshes.push(upperArm, foreArm);
+  }
+
+  // Dark hair cap
+  const hairMeshes: THREE.Mesh[] = [];
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.142, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    dummyMat
+  );
+  hair.scale.set(0.90, 1.06, 0.96);
+  hair.position.set(0, 1.68, 0.0);
+  hairMeshes.push(hair);
+
+  dummyMat.dispose();
+
+  const skinPalette = ['#E8BA94', '#D69E72', '#C28558'][poseIdx % 3];
+  const hairPalette = ['#1F1A17', '#3B281B', '#111827'][poseIdx % 3];
+
+  return [
+    {
+      geometry: mergeStatic(jerseyMeshes),
+      material: new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.68, metalness: 0.04 }),
+      tintable: true,
+    },
+    {
+      geometry: mergeStatic(bottomMeshes),
+      material: new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.82, metalness: 0.04 }),
+      tintable: false,
+    },
+    {
+      geometry: mergeStatic(skinMeshes),
+      material: new THREE.MeshStandardMaterial({ color: skinPalette, roughness: 0.62, metalness: 0.02 }),
+      tintable: false,
+    },
+    {
+      geometry: mergeStatic(hairMeshes),
+      material: new THREE.MeshStandardMaterial({ color: hairPalette, roughness: 0.78, metalness: 0.02 }),
+      tintable: false,
+    },
+  ];
+}
+
+/**
+ * Extracts ONLY true human-proportioned meshes from a decimated 3D fan `.glb`
+ * (`public/models/baked/crowd-fan-1/2/3.glb`), explicitly stripping out Blender's
+ * glTF bone-shape `Icosphere` balloons! If a GLB contains only sphere/non-human meshes,
+ * returns `null` so the caller uses `buildFallbackHumanFanParts` instead of balloons.
  */
 function extractFanParts(
   root: THREE.Object3D,
@@ -565,13 +715,49 @@ function extractFanParts(
 ): ExtractedFanPart[] | null {
   root.updateMatrixWorld(true);
 
-  const rawParts: { geo: THREE.BufferGeometry; mat: THREE.Material }[] = [];
+  interface CandidatePart {
+    geo: THREE.BufferGeometry;
+    mat: THREE.Material;
+    hasMap: boolean;
+    w: number;
+    h: number;
+    d: number;
+    name: string;
+  }
+
+  const candidates: CandidatePart[] = [];
   root.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (!m.isMesh || !m.geometry || !m.geometry.getAttribute('position')) return;
+    const nameLower = `${m.name} ${m.parent?.name ?? ''}`.toLowerCase();
+    // Explicitly reject Blender glTF bone-display Icosphere / Sphere / widget meshes!
+    if (/icosphere|sphere|widget|bone_?shape|armature_?shape|collider|proxy|ball/.test(nameLower)) {
+      return;
+    }
+
     const geo = m.geometry.clone();
     geo.applyMatrix4(m.matrixWorld);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    if (!bb || bb.isEmpty()) {
+      geo.dispose();
+      return;
+    }
+
+    const w = Math.max(0.001, bb.max.x - bb.min.x);
+    const h = Math.max(0.001, bb.max.y - bb.min.y);
+    const d = Math.max(0.001, bb.max.z - bb.min.z);
+
     const rawMat = Array.isArray(m.material) ? m.material[0] : m.material;
+    const hasMap = Boolean(rawMat instanceof THREE.MeshStandardMaterial && rawMat.map);
+
+    // Reject spherical / balloon-shaped meshes (a real standing human is NEVER as deep front-to-back as tall!)
+    const isBalloonShape = h / d < 1.45 && h / w < 1.35;
+    if (isBalloonShape) {
+      geo.dispose();
+      return;
+    }
+
     const mat =
       rawMat instanceof THREE.MeshStandardMaterial
         ? rawMat.clone()
@@ -580,69 +766,58 @@ function extractFanParts(
       mat.roughness = Math.max(0.62, mat.roughness);
       mat.metalness = Math.min(0.08, mat.metalness);
     }
-    rawParts.push({ geo, mat });
+    candidates.push({ geo, mat, hasMap, w, h, d, name: nameLower });
   });
 
-  if (rawParts.length === 0) return null;
+  if (candidates.length === 0) return null;
 
-  // Measure the FULL human bounding box across all primitives (never vertex-count percentile
-  // which locks onto high-poly heads after Blender decimation!).
-  const fullBox = new THREE.Box3();
-  const partBox = new THREE.Box3();
-  for (const p of rawParts) {
-    p.geo.computeBoundingBox();
-    if (p.geo.boundingBox) {
-      partBox.copy(p.geo.boundingBox);
-      fullBox.union(partBox);
+  // If both textured human meshes and untextured stray meshes exist, keep ONLY the textured human meshes!
+  const textured = candidates.filter((c) => c.hasMap);
+  const kept = textured.length > 0 ? textured : candidates;
+  if (textured.length > 0) {
+    for (const c of candidates) {
+      if (!c.hasMap) {
+        c.geo.dispose();
+        c.mat.dispose();
+      }
     }
   }
-  if (fullBox.isEmpty()) {
-    for (const p of rawParts) {
+
+  const fullBox = new THREE.Box3();
+  for (const p of kept) {
+    if (p.geo.boundingBox) fullBox.union(p.geo.boundingBox);
+  }
+  const rawW = Math.max(0.05, fullBox.max.x - fullBox.min.x);
+  const rawH = Math.max(0.05, fullBox.max.y - fullBox.min.y);
+  const rawD = Math.max(0.05, fullBox.max.z - fullBox.min.z);
+
+  // Final human-silhouette sanity check: must be clearly taller than wide & deep!
+  if (rawH / rawD < 1.45 || rawH / rawW < 1.25) {
+    for (const p of kept) {
       p.geo.dispose();
       p.mat.dispose();
     }
     return null;
   }
 
-  let minY = fullBox.min.y;
-  let maxY = fullBox.max.y;
   const cx = (fullBox.min.x + fullBox.max.x) * 0.5;
   const cz = (fullBox.min.z + fullBox.max.z) * 0.5;
-  const rawW = Math.max(0.05, fullBox.max.x - fullBox.min.x);
-  let rawH = Math.max(0.05, maxY - minY);
+  const minY = fullBox.min.y;
 
-  // Only if a stray glitch vertex stretches vertical aspect ratio > 5.5:1, trim extreme 0.5% tails
-  if (rawH / rawW > 5.5) {
-    const allY: number[] = [];
-    for (const p of rawParts) {
-      const pos = p.geo.getAttribute('position');
-      for (let i = 0; i < pos.count; i++) allY.push(pos.getY(i));
-    }
-    if (allY.length > 20) {
-      allY.sort((a, b) => a - b);
-      minY = allY[Math.floor(allY.length * 0.005)];
-      maxY = allY[Math.min(allY.length - 1, Math.floor(allY.length * 0.995))];
-      rawH = Math.max(0.05, maxY - minY);
-    }
-  }
-
-  // Uniform true human scale + hard seat-width guard (never wider than 0.80m per seat!)
+  // Scale cleanly to targetHeight while preventing overlap across adjacent seats
   let s = targetHeight / rawH;
-  const maxSeatWidth = 0.80;
+  const maxSeatWidth = 0.88;
   if (rawW * s > maxSeatWidth) {
     s = maxSeatWidth / rawW;
   }
 
-  const parts: ExtractedFanPart[] = rawParts.map(({ geo, mat }) => {
+  return kept.map(({ geo, mat }) => {
     geo.translate(-cx, -minY, -cz);
-    // Clean, undistorted uniform height with a subtle 1.1x athletic shoulder presence
-    geo.scale(s * 1.1, s, s * 1.1);
+    geo.scale(s * 1.08, s, s * 1.08);
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
-    return { geometry: geo, material: mat };
+    return { geometry: geo, material: mat, tintable: true };
   });
-
-  return parts;
 }
 
 /**
@@ -721,11 +896,12 @@ export function createReal3DInstancedCrowd(params: {
     ]);
     if (disposed) return;
 
-    const extracted = glbs
-      .map((g) => (g ? extractFanParts(g.scene, fanHeight) : null))
-      .filter((x): x is ExtractedFanPart[] => x !== null && x.length > 0);
-
-    if (extracted.length === 0) return;
+    const extracted: ExtractedFanPart[][] = glbs.map((g, poseIdx) => {
+      const fromGlb = g ? extractFanParts(g.scene, fanHeight) : null;
+      return fromGlb && fromGlb.length > 0
+        ? fromGlb
+        : buildFallbackHumanFanParts(poseIdx, fanHeight);
+    });
     extracted.forEach((parts) => parts.forEach((p) => disposables.push(p.geometry, p.material)));
 
     // Bright crisp jerseys so spectators POP cleanly against the darker club-colored stadium seats!
@@ -839,10 +1015,12 @@ export function createReal3DInstancedCrowd(params: {
             dummy.scale.setScalar(sp.scale);
             dummy.updateMatrix();
             im.setMatrixAt(i, dummy.matrix);
-            im.setColorAt(i, sp.color);
+            if (part.tintable) {
+              im.setColorAt(i, sp.color);
+            }
           }
           im.instanceMatrix.needsUpdate = true;
-          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          if (part.tintable && im.instanceColor) im.instanceColor.needsUpdate = true;
           sides[sideKey].add(im);
           return im;
         });

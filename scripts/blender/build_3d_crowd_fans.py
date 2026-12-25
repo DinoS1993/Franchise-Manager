@@ -32,7 +32,23 @@ from bake_utils import (
 )
 
 PLAYERS_DIR = os.path.join(REPO_ROOT, "public", "models", "players")
-TARGET_TRIS = 520
+TARGET_TRIS = 950
+
+
+def is_bone_widget_mesh(obj):
+    """Detects Blender glTF importer's hidden Icosphere / Sphere bone-display proxy meshes."""
+    name = obj.name.lower()
+    if any(tok in name for tok in ("icosphere", "sphere", "widget", "bone_shape", "boneshape", "proxy")):
+        return True
+    if not obj.visible_get():
+        return True
+    # Also reject spherical untextured helper meshes
+    if obj.data and len(obj.data.materials) == 0:
+        dims = obj.dimensions
+        if dims.z > 0.01 and dims.x > 0.01 and dims.y > 0.01:
+            if 0.85 <= (dims.z / dims.x) <= 1.18 and 0.85 <= (dims.z / dims.y) <= 1.18:
+                return True
+    return False
 
 
 def apply_spectator_pose(armature_obj, pose_idx):
@@ -80,9 +96,9 @@ def bake_single_fan(model_path, pose_idx, output_glb):
     bpy.ops.import_scene.gltf(filepath=model_path)
     all_objs = list(bpy.context.scene.objects)
     armatures = [o for o in all_objs if o.type == "ARMATURE"]
-    meshes = [o for o in all_objs if o.type == "MESH"]
+    meshes = [o for o in all_objs if o.type == "MESH" and not is_bone_widget_mesh(o)]
     if not meshes:
-        print(f"[FM Crowd] No meshes in {model_path}")
+        print(f"[FM Crowd] No valid human meshes in {model_path}")
         return False
 
     if armatures:
