@@ -204,7 +204,7 @@ function sampleSeatSlotsFromBayGeometry(
   for (let ix = 1; ix < nx - 1; ix++) {
     if (isSeatCol[ix]) seatCols.push(ix);
   }
-  const strideX = Math.max(1, Math.round(seatCols.length / 9));
+  const strideX = Math.max(1, Math.round(seatCols.length / 12));
 
   for (let r = 0; r < chosenSlices.length; r++) {
     const sl = chosenSlices[r];
@@ -213,9 +213,9 @@ function sampleSeatSlotsFromBayGeometry(
       const cellY = cellMaxY[sl.iz * nx + ix];
       const baseY = cellY > seatMinY && Math.abs(cellY - sl.y) < 0.7 ? cellY : sl.y;
       const lx = minX + ((ix + 0.5) / nx) * widthX;
-      // Offset Y slightly down from backrest top so the fan's torso sits naturally IN the seat!
-      const ly = Math.max(0.18, baseY - 0.38);
-      slots.push({ lx, ly, lz: sl.lz + 0.08 });
+      // Seat feet slightly below backrest top & slightly forward so full torso + head sit cleanly IN the seat
+      const ly = Math.max(0.12, baseY - 0.16);
+      slots.push({ lx, ly, lz: sl.lz + 0.14 });
     }
   }
 
@@ -480,9 +480,9 @@ export function mountReal3DGrandstands(params: {
       return false;
     }
 
-    // Scaled down ~35% to true human seat width (~0.72m per seat) & crisp multi-bay silhouette!
-    const baySpanX = isIndoor ? 8.2 : 9.4;
-    const maxBayHeight = isIndoor ? 5.2 : 6.0;
+    // True architectural human-scale bay proportions (10 rows + roof clearance for ~2.0–2.3m fans!)
+    const baySpanX = isIndoor ? 10.6 : 11.8;
+    const maxBayHeight = isIndoor ? 7.4 : 8.4;
     const bay = buildSingleHumanScaleBay(
       modular.scene,
       baySpanX,
@@ -549,37 +549,133 @@ export function mountReal3DGrandstands(params: {
 }
 
 /**
- * Extracts the first usable BufferGeometry + Material from a decimated 3D fan `.glb`
- * (`public/models/baked/crowd-fan-1/2/3.glb`) normalized cleanly to `targetHeight`.
+ * Extracts and merges ALL usable meshes from a decimated 3D fan `.glb`
+ * (`public/models/baked/crowd-fan-1/2/3.glb`) and normalizes cleanly to `targetHeight`
+ * using 2nd–98th percentile vertex height so stray/outlier vertices or multi-material
+ * splits can NEVER shrink spectators down to tiny dots.
  */
 function extractFirstMesh(
   root: THREE.Object3D,
   targetHeight: number
 ): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
-  let found: THREE.Mesh | null = null;
-  root.traverse((obj) => {
-    if (found) return;
-    const m = obj as THREE.Mesh;
-    if (m.isMesh && m.geometry) found = m;
-  });
-  if (!found) return null;
-  const mesh = found as THREE.Mesh;
-  const geo = mesh.geometry.clone();
-  mesh.updateMatrixWorld(true);
-  geo.applyMatrix4(mesh.matrixWorld);
+  root.updateMatrixWorld(true);
 
-  geo.computeBoundingBox();
-  const bb = geo.boundingBox;
-  if (bb) {
-    const h = Math.max(0.05, bb.max.y - bb.min.y);
-    const cx = (bb.min.x + bb.max.x) * 0.5;
-    const cz = (bb.min.z + bb.max.z) * 0.5;
-    geo.translate(-cx, -bb.min.y, -cz);
-    const s = targetHeight / h;
-    geo.scale(s, s, s);
+  const collected: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (m.isMesh && m.geometry && m.geometry.getAttribute('position')) {
+      collected.push(m);
+    }
+  });
+  if (collected.length === 0) return null;
+
+  let primaryMesh = collected[0];
+  let primaryVerts = 0;
+  let totalVerts = 0;
+  let allHaveUv = true;
+
+  const bakedGeos: THREE.BufferGeometry[] = [];
+  for (const m of collected) {
+    const baseGeo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    baseGeo.applyMatrix4(m.matrixWorld);
+    if (!baseGeo.getAttribute('normal')) {
+      baseGeo.computeVertexNormals();
+    }
+    const posAttr = baseGeo.getAttribute('position');
+    const count = posAttr?.count ?? 0;
+    if (count === 0) {
+      baseGeo.dispose();
+      continue;
+    }
+    if (!baseGeo.getAttribute('uv')) {
+      allHaveUv = false;
+    }
+    if (count > primaryVerts) {
+      primaryVerts = count;
+      primaryMesh = m;
+    }
+    totalVerts += count;
+    bakedGeos.push(baseGeo);
   }
 
-  const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  if (totalVerts === 0) return null;
+
+  const mergedPos = new Float32Array(totalVerts * 3);
+  const mergedNorm = new Float32Array(totalVerts * 3);
+  const mergedUv = allHaveUv ? new Float32Array(totalVerts * 2) : null;
+
+  let vOffset = 0;
+  for (const g of bakedGeos) {
+    const pos = g.getAttribute('position');
+    const norm = g.getAttribute('normal');
+    const uv = g.getAttribute('uv');
+    const count = pos.count;
+    for (let i = 0; i < count; i++) {
+      const dst3 = (vOffset + i) * 3;
+      mergedPos[dst3] = pos.getX(i);
+      mergedPos[dst3 + 1] = pos.getY(i);
+      mergedPos[dst3 + 2] = pos.getZ(i);
+      if (norm) {
+        mergedNorm[dst3] = norm.getX(i);
+        mergedNorm[dst3 + 1] = norm.getY(i);
+        mergedNorm[dst3 + 2] = norm.getZ(i);
+      } else {
+        mergedNorm[dst3 + 1] = 1;
+      }
+      if (mergedUv && uv) {
+        const dst2 = (vOffset + i) * 2;
+        mergedUv[dst2] = uv.getX(i);
+        mergedUv[dst2 + 1] = uv.getY(i);
+      }
+    }
+    vOffset += count;
+    g.dispose();
+  }
+
+  // Compute robust percentile bounds (2nd–98th percentile Y, 10th–90th X/Z) so stray decimated
+  // or armature-offset vertices NEVER inflate bounding height and shrink the human silhouette!
+  const xs = new Float32Array(totalVerts);
+  const ys = new Float32Array(totalVerts);
+  const zs = new Float32Array(totalVerts);
+  for (let i = 0; i < totalVerts; i++) {
+    xs[i] = mergedPos[i * 3];
+    ys[i] = mergedPos[i * 3 + 1];
+    zs[i] = mergedPos[i * 3 + 2];
+  }
+  xs.sort();
+  ys.sort();
+  zs.sort();
+
+  const p02Y = ys[Math.floor(totalVerts * 0.02)];
+  const p98Y = ys[Math.min(totalVerts - 1, Math.floor(totalVerts * 0.98))];
+  const bodyH = Math.max(0.05, p98Y - p02Y);
+  const cx = (xs[Math.floor(totalVerts * 0.1)] + xs[Math.floor(totalVerts * 0.9)]) * 0.5;
+  const cz = (zs[Math.floor(totalVerts * 0.1)] + zs[Math.floor(totalVerts * 0.9)]) * 0.5;
+
+  const minClampY = p02Y - bodyH * 0.12;
+  const maxClampY = p98Y + bodyH * 0.12;
+  const sY = targetHeight / bodyH;
+  // Subtle 1.14x horizontal fullness gives crisp athletic shoulder presence matching stadium seat width
+  const sXZ = sY * 1.14;
+
+  for (let i = 0; i < totalVerts; i++) {
+    const i3 = i * 3;
+    const clampedY = Math.max(minClampY, Math.min(maxClampY, mergedPos[i3 + 1]));
+    mergedPos[i3] = (mergedPos[i3] - cx) * sXZ;
+    mergedPos[i3 + 1] = (clampedY - p02Y) * sY;
+    mergedPos[i3 + 2] = (mergedPos[i3 + 2] - cz) * sXZ;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
+  if (mergedUv) {
+    geo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
+  }
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+
+  const rawMat = Array.isArray(primaryMesh.material) ? primaryMesh.material[0] : primaryMesh.material;
   const mat =
     rawMat instanceof THREE.MeshStandardMaterial
       ? rawMat.clone()
@@ -633,6 +729,8 @@ export function createReal3DInstancedCrowd(params: {
   const disposables: (THREE.Material | THREE.BufferGeometry)[] = [];
   let disposed = false;
   let reaction = 0;
+  let animPhase = 0;
+  let swayPhase = 0;
 
   interface SeatSpot {
     x: number;
@@ -641,6 +739,8 @@ export function createReal3DInstancedCrowd(params: {
     yaw: number;
     scale: number;
     phase: number;
+    speedMul: number;
+    activeBias: number;
     color: THREE.Color;
   }
 
@@ -705,6 +805,8 @@ export function createReal3DInstancedCrowd(params: {
         yaw: yaw + (((idx * 13) % 9) - 4) * 0.055,
         scale: 0.94 + ((idx * 29) % 15) * 0.009,
         phase: idx * 0.57,
+        speedMul: 0.84 + ((idx * 19) % 13) * 0.025,
+        activeBias: ((idx * 11) % 10) / 10,
         color,
       });
       idx++;
@@ -770,6 +872,7 @@ export function createReal3DInstancedCrowd(params: {
         const spots = perSidePose[sideKey][bi];
         if (spots.length === 0) return;
         const im = new THREE.InstancedMesh(asset.geometry, asset.material, spots.length);
+        im.frustumCulled = false;
         for (let i = 0; i < spots.length; i++) {
           const sp = spots[i];
           dummy.position.set(sp.x, sp.y, sp.z);
@@ -791,23 +894,35 @@ export function createReal3DInstancedCrowd(params: {
     group,
     sides,
     triggerReaction: (intensity = 1.0) => {
-      reaction = Math.min(1.5, Math.max(reaction, intensity));
+      reaction = Math.min(1.35, Math.max(reaction, intensity));
     },
-    update: (sec: number, dt: number) => {
+    update: (_sec: number, dt: number) => {
       if (buckets.length === 0) return;
+      const safeDt = Math.min(0.05, Math.max(0, dt));
       if (reaction > 0.001) {
-        reaction = Math.max(0, reaction - dt * 0.75);
+        reaction = Math.max(0, reaction - safeDt * 0.42);
       }
-      const speed = 3.2 + reaction * 6.5;
-      const amp = 0.045 + reaction * 0.24;
+      // Integrate phase incrementally so reaction decay NEVER causes sec * d(speed)/dt strobing!
+      const bounceSpeed = 1.45 + reaction * 2.35; // 1.45 rad/s calm idle -> 3.80 rad/s lively cheer
+      const swaySpeed = 0.85 + reaction * 0.65;
+      const amp = 0.02 + reaction * 0.13;
+      const swayAmp = 0.032 + reaction * 0.04;
+      animPhase += safeDt * bounceSpeed;
+      swayPhase += safeDt * swaySpeed;
+
       for (let b = 0; b < buckets.length; b++) {
         const bucket = buckets[b];
         if (!sides[bucket.sideKey].visible) continue;
         for (let i = 0; i < bucket.spots.length; i++) {
           const sp = bucket.spots[i];
-          const bounce = Math.max(0, Math.sin(sec * speed + sp.phase)) * amp;
+          const wave = Math.sin(animPhase * sp.speedMul + sp.phase);
+          const bounce = Math.max(0, wave) * amp * (0.55 + sp.activeBias * 0.45);
           dummy.position.set(sp.x, sp.y + bounce, sp.z);
-          dummy.rotation.set(0, sp.yaw + Math.sin(sec * 1.4 + sp.phase) * 0.04, 0);
+          dummy.rotation.set(
+            0,
+            sp.yaw + Math.sin(swayPhase * sp.speedMul + sp.phase) * swayAmp,
+            0
+          );
           dummy.scale.setScalar(sp.scale);
           dummy.updateMatrix();
           bucket.mesh.setMatrixAt(i, dummy.matrix);

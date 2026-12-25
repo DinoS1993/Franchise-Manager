@@ -324,6 +324,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     const slots = formation.slots;
     const hasGk = sportId !== 'basketball' && sportId !== 'volleyball' && sportId !== 'tennis';
     const hasNetCenter = sportId === 'volleyball' || sportId === 'tennis';
+    const isTennis = sportId === 'tennis';
 
     const dots: SimDot[] = [];
     for (let side = 0; side < 2; side++) {
@@ -333,8 +334,19 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         const slot = slots[i];
         const fracX = slot ? slot.x / 100 : 0.25 + (i % 3) * 0.22;
         const fracY = slot ? slot.y / 100 : (i + 1) / (perSide + 1);
-        const bx = isHome ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
-        const by = pad + fh * (0.1 + fracY * 0.8);
+        let bx = isHome ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
+        let by = pad + fh * (0.1 + fracY * 0.8);
+        if (isTennis) {
+          // Player 0 = Singles / Baseline specialist; Player 1 = Doubles net specialist (active in Rubber 5)
+          bx = isHome
+            ? i === 0
+              ? pad + 34
+              : W / 2 - fw * 0.16
+            : i === 0
+              ? W - pad - 34
+              : W / 2 + fw * 0.16;
+          by = i === 0 ? (isHome ? H * 0.62 : H * 0.38) : isHome ? H * 0.32 : H * 0.68;
+        }
         const athlete = isUserSide ? startersRef.current[i] : undefined;
         dots.push({
           x: bx,
@@ -378,6 +390,29 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       calloutColor: string;
     }
 
+    interface TennisShot2D {
+      fromHome: boolean;
+      startSim: number;
+      dur: number;
+      bounceU: number;
+      bounced: boolean;
+      bounceAtSim: number;
+      fromX: number;
+      fromY: number;
+      fromZ: number;
+      bounceX: number;
+      bounceY: number;
+      targetX: number;
+      targetY: number;
+      peakZ: number;
+      kind: 'serve' | 'rally' | 'lob' | 'winner' | 'ace';
+      hitterIdx: number;
+      receiverIdx: number;
+      pointOverUntil: number;
+      callout: string;
+      calloutColor: string;
+    }
+
     const ball = {
       x: W / 2,
       y: H / 2,
@@ -398,6 +433,168 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     let attackingHome = true;
     let rafId = 0;
 
+    let tennisShot: TennisShot2D | null = null;
+    let tennisServeHome = true;
+    let tennisServeDeuce = true;
+    let tennisRallySeq = 0;
+    let pendingTennisOutcome: {
+      kind: 'winner' | 'ace' | 'lob';
+      sideHome: boolean;
+    } | null = null;
+
+    const courtLeft = pad + 20;
+    const courtRight = W - pad - 20;
+    const courtW = courtRight - courtLeft;
+    const singlesTop = pad + 42;
+    const singlesBottom = H - pad - 42;
+    const doublesTop = pad + 16;
+    const doublesBottom = H - pad - 16;
+
+    const launchTennisShot2D = (opts: {
+      fromHome: boolean;
+      kind: TennisShot2D['kind'];
+      isDoubles: boolean;
+      startSim: number;
+      seed?: number;
+    }): TennisShot2D => {
+      tennisRallySeq++;
+      const seq = (opts.seed ?? tennisRallySeq) + tennisRallySeq;
+      const fromBase = opts.fromHome ? 0 : perSide;
+      const toBase = opts.fromHome ? perSide : 0;
+      const hitterSub = opts.isDoubles && opts.kind === 'rally' && seq % 3 === 0 ? 1 : 0;
+      const receiverSub = opts.isDoubles && opts.kind === 'rally' && seq % 4 === 1 ? 1 : 0;
+      const hitterIdx = fromBase + hitterSub;
+      const receiverIdx = toBase + receiverSub;
+      const hitter = dots[hitterIdx];
+
+      const topBound = opts.isDoubles ? doublesTop + 14 : singlesTop + 14;
+      const botBound = opts.isDoubles ? doublesBottom - 14 : singlesBottom - 14;
+      const halfSpanY = (botBound - topBound) * 0.5;
+      const midY = (topBound + botBound) * 0.5;
+      const isServeLike = opts.kind === 'serve' || opts.kind === 'ace';
+
+      let fromX = hitter ? hitter.x : opts.fromHome ? courtLeft + 10 : courtRight - 10;
+      let fromY = hitter ? hitter.y : midY;
+      let fromZ = 10;
+
+      if (isServeLike) {
+        const serveSign = tennisServeDeuce ? 1 : -1;
+        fromX = opts.fromHome ? courtLeft - 4 : courtRight + 4;
+        fromY = midY + serveSign * halfSpanY * 0.44;
+        fromZ = 20;
+        if (hitter) {
+          hitter.x = fromX;
+          hitter.y = fromY;
+        }
+      }
+
+      let bounceX = opts.fromHome ? W / 2 + courtW * 0.34 : W / 2 - courtW * 0.34;
+      let bounceY = midY + (((seq * 37) % 11) / 5 - 1) * halfSpanY * 0.82;
+      let targetX = opts.fromHome ? courtRight - 4 : courtLeft + 4;
+      let targetY = bounceY;
+      let dur = 0.88;
+      let peakZ = 22;
+      let bounceU = 0.66;
+      let callout = '';
+      let calloutColor = '#BEF264';
+
+      if (opts.kind === 'serve') {
+        const serveSign = tennisServeDeuce ? 1 : -1;
+        bounceX = opts.fromHome ? W / 2 + courtW * 0.17 : W / 2 - courtW * 0.17;
+        bounceY = midY - serveSign * halfSpanY * 0.52;
+        targetX = opts.fromHome ? courtRight - 6 : courtLeft + 6;
+        targetY = Math.max(topBound, Math.min(botBound, bounceY * 1.02));
+        dur = 0.76;
+        peakZ = 17;
+        bounceU = 0.62;
+        tennisServeDeuce = !tennisServeDeuce;
+      } else if (opts.kind === 'ace') {
+        const serveSign = tennisServeDeuce ? 1 : -1;
+        bounceX = opts.fromHome ? W / 2 + courtW * 0.19 : W / 2 - courtW * 0.19;
+        bounceY = midY - serveSign * halfSpanY * (seq % 2 === 0 ? 0.14 : 0.82);
+        targetX = opts.fromHome ? W - 18 : 18;
+        targetY = Math.max(doublesTop, Math.min(doublesBottom, bounceY + (bounceY - midY) * 0.25));
+        dur = 0.62;
+        peakZ = 14;
+        bounceU = 0.6;
+        callout = 'ACE!';
+        calloutColor = '#FACC15';
+        tennisServeDeuce = !tennisServeDeuce;
+      } else if (opts.kind === 'winner') {
+        const cornerSign = seq % 2 === 0 ? 1 : -1;
+        bounceX = opts.fromHome ? courtRight - courtW * 0.1 : courtLeft + courtW * 0.1;
+        bounceY = midY + cornerSign * halfSpanY * 0.86;
+        targetX = opts.fromHome ? W - 18 : 18;
+        targetY = Math.max(doublesTop, Math.min(doublesBottom, bounceY + cornerSign * 16));
+        dur = 0.65;
+        peakZ = 16;
+        bounceU = 0.64;
+        callout = 'WINNER!';
+        calloutColor = '#FACC15';
+      } else if (opts.kind === 'lob') {
+        bounceX = opts.fromHome ? courtRight - courtW * 0.08 : courtLeft + courtW * 0.08;
+        bounceY = midY - Math.sign(fromY - midY || 1) * halfSpanY * 0.44;
+        targetX = opts.fromHome ? courtRight + 2 : courtLeft - 2;
+        targetY = bounceY;
+        dur = 1.18;
+        peakZ = 48;
+        bounceU = 0.72;
+        callout = 'CLUTCH LOB!';
+        calloutColor = '#38BDF8';
+      } else {
+        const pattern = seq % 4;
+        if (pattern === 0) {
+          bounceX = opts.fromHome ? W / 2 + courtW * 0.34 : W / 2 - courtW * 0.34;
+          bounceY = midY - Math.sign(fromY - midY || 1) * halfSpanY * 0.74;
+        } else if (pattern === 1) {
+          bounceX = opts.fromHome ? W / 2 + courtW * 0.36 : W / 2 - courtW * 0.36;
+          bounceY = midY + Math.sign(fromY - midY || 1) * halfSpanY * 0.68;
+        } else if (pattern === 2 && !opts.isDoubles) {
+          bounceX = opts.fromHome ? W / 2 + courtW * 0.21 : W / 2 - courtW * 0.21;
+          bounceY = midY - Math.sign(fromY - midY || 1) * halfSpanY * 0.58;
+          dur = 0.82;
+          peakZ = 25;
+        } else {
+          bounceX = opts.fromHome ? W / 2 + courtW * 0.37 : W / 2 - courtW * 0.37;
+          bounceY = midY + (seq % 2 === 0 ? 1 : -1) * halfSpanY * 0.28;
+        }
+        targetX =
+          receiverSub === 1
+            ? opts.fromHome
+              ? W / 2 + courtW * 0.17
+              : W / 2 - courtW * 0.17
+            : opts.fromHome
+              ? Math.min(courtRight + 4, bounceX + courtW * 0.1)
+              : Math.max(courtLeft - 4, bounceX - courtW * 0.1);
+        targetY = Math.max(topBound, Math.min(botBound, bounceY));
+      }
+
+      carrierIdx = hitterIdx;
+
+      return {
+        fromHome: opts.fromHome,
+        startSim: opts.startSim,
+        dur,
+        bounceU,
+        bounced: false,
+        bounceAtSim: 0,
+        fromX,
+        fromY,
+        fromZ,
+        bounceX,
+        bounceY,
+        targetX,
+        targetY,
+        peakZ,
+        kind: opts.kind,
+        hitterIdx,
+        receiverIdx,
+        pointOverUntil: opts.kind === 'winner' || opts.kind === 'ace' ? opts.startSim + dur + 1.05 : 0,
+        callout,
+        calloutColor,
+      };
+    };
+
     const easeOutCubic = (u: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
     const easeInOut = (u: number) => {
       const c = Math.max(0, Math.min(1, u));
@@ -405,6 +602,55 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     };
 
     const startPlayForEvent = (ev: MatchEvent) => {
+      if (isTennis) {
+        const isDoubles = (ev.period ?? 1) >= 5;
+        if (ev.type === 'score') {
+          const winnerHome = ev.team === 'home';
+          const isAce = /\bace\b/i.test(ev.text);
+          if (isAce) {
+            tennisServeHome = winnerHome;
+            pendingTennisOutcome = null;
+            tennisShot = launchTennisShot2D({
+              fromHome: winnerHome,
+              kind: 'ace',
+              isDoubles,
+              startSim: simTime,
+              seed: ev.id.charCodeAt(ev.id.length - 1),
+            });
+            ball.trail = [];
+          } else {
+            pendingTennisOutcome = { kind: 'winner', sideHome: winnerHome };
+            if (!tennisShot) {
+              tennisShot = launchTennisShot2D({
+                fromHome: !winnerHome,
+                kind: 'rally',
+                isDoubles,
+                startSim: simTime,
+              });
+            }
+          }
+        } else if (ev.type === 'defense') {
+          const defHome = ev.team === 'home';
+          pendingTennisOutcome = { kind: 'lob', sideHome: defHome };
+          if (!tennisShot) {
+            tennisShot = launchTennisShot2D({
+              fromHome: !defHome,
+              kind: 'rally',
+              isDoubles,
+              startSim: simTime,
+            });
+          }
+        } else if (!tennisShot) {
+          tennisShot = launchTennisShot2D({
+            fromHome: tennisServeHome,
+            kind: 'serve',
+            isDoubles,
+            startSim: simTime,
+          });
+        }
+        return;
+      }
+
       // For 'defense', ev.team is the defending team, so the OTHER side is attacking into their box!
       const isDefense = ev.type === 'defense';
       const isScore = ev.type === 'score';
@@ -495,16 +741,45 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       const dt = Math.min(0.05, Math.max(0.001, (nowTs - prevTs) / 1000));
       prevTs = nowTs;
       const st = stateRef.current;
+      const currentRubber = st.latestEvent?.period ?? 1;
+      const isDoublesRubber = isTennis && currentRubber >= 5;
 
       // Keep starter labels/condition fresh without tearing down the canvas loop
-      for (let i = 0; i < perSide; i++) {
-        const ath = startersRef.current[i];
-        if (!ath) continue;
-        const dotIdx = userIsHome ? i : perSide + i;
-        if (dots[dotIdx]) {
-          dots[dotIdx].jersey = ath.jerseyNumber ?? i + 1;
-          dots[dotIdx].name = ath.name.split(' ').slice(-1)[0];
-          dots[dotIdx].condition = ath.condition ?? 90;
+      if (isTennis) {
+        const starters = startersRef.current;
+        const userBase = userIsHome ? 0 : perSide;
+        if (isDoublesRubber) {
+          const dblLead = starters[0];
+          const dblSpec = starters[3] ?? starters[1] ?? starters[0];
+          if (dblLead && dots[userBase]) {
+            dots[userBase].jersey = dblLead.jerseyNumber ?? 1;
+            dots[userBase].name = dblLead.name.split(' ').slice(-1)[0];
+            dots[userBase].condition = dblLead.condition ?? 90;
+          }
+          if (dblSpec && dots[userBase + 1]) {
+            dots[userBase + 1].jersey = dblSpec.jerseyNumber ?? 4;
+            dots[userBase + 1].name = dblSpec.name.split(' ').slice(-1)[0];
+            dots[userBase + 1].condition = dblSpec.condition ?? 90;
+          }
+        } else {
+          const singlesIdx = Math.max(0, Math.min(starters.length - 1, (currentRubber - 1) % Math.max(1, starters.length)));
+          const activeSingles = starters[singlesIdx] ?? starters[0];
+          if (activeSingles && dots[userBase]) {
+            dots[userBase].jersey = activeSingles.jerseyNumber ?? singlesIdx + 1;
+            dots[userBase].name = activeSingles.name.split(' ').slice(-1)[0];
+            dots[userBase].condition = activeSingles.condition ?? 90;
+          }
+        }
+      } else {
+        for (let i = 0; i < perSide; i++) {
+          const ath = startersRef.current[i];
+          if (!ath) continue;
+          const dotIdx = userIsHome ? i : perSide + i;
+          if (dots[dotIdx]) {
+            dots[dotIdx].jersey = ath.jerseyNumber ?? i + 1;
+            dots[dotIdx].name = ath.name.split(' ').slice(-1)[0];
+            dots[dotIdx].condition = ath.condition ?? 90;
+          }
         }
       }
 
@@ -521,181 +796,359 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       // 1. Blit cached static pitch surface (ultra-fast!)
       ctx.drawImage(pitchCache, 0, 0);
 
-      const tacticShift = st.userTactic === 'attacking' ? 48 : st.userTactic === 'defensive' ? -42 : 0;
+      // Subtle court-side rubber mode indicator for Tennis (Singles R1–4 vs Deciding Doubles R5)
+      if (isTennis) {
+        ctx.save();
+        ctx.font = '800 10px system-ui, sans-serif';
+        const rubberTag = isDoublesRubber ? 'RUBBER 5 · DECIDING DOUBLES (2v2)' : `RUBBER ${Math.min(4, currentRubber)} · SINGLES (1v1)`;
+        const rw = ctx.measureText(rubberTag).width + 18;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - rw / 2, 10, rw, 20, 6);
+        ctx.fill();
+        ctx.fillStyle = isDoublesRubber ? '#FACC15' : '#BEF264';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(rubberTag, W / 2, 20);
+        ctx.restore();
+      }
+
       const play = activePlay;
       const elapsed = play ? simTime - play.startSim : 0;
-      const isShotPhase = Boolean(play && elapsed >= 1.55 && elapsed <= 2.45);
-      const isImpactPhase = Boolean(play && elapsed > 2.35 && elapsed <= 3.9);
+      const isShotPhase = isTennis
+        ? Boolean(tennisShot && (tennisShot.kind === 'winner' || tennisShot.kind === 'ace' || tennisShot.kind === 'lob'))
+        : Boolean(play && elapsed >= 1.55 && elapsed <= 2.45);
+      const isImpactPhase = isTennis
+        ? Boolean(tennisShot && tennisShot.bounced && (simTime - tennisShot.bounceAtSim) < 1.35 && Boolean(tennisShot.callout))
+        : Boolean(play && elapsed > 2.35 && elapsed <= 3.9);
 
-      // 2. Choreograph players smoothly with dt-independent exponential damping
-      const moveAlpha = 1 - Math.exp(-3.8 * dt);
-      const sprintAlpha = 1 - Math.exp(-6.2 * dt);
-
-      dots.forEach((d, idx) => {
-        const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
-        const isGk = hasGk && idx % perSide === 0;
-        const dir = d.isHome ? 1 : -1;
-        const tac = isUserSide ? tacticShift * dir : 0;
-        const attPush = d.isHome === attackingHome ? 52 * dir : -28 * dir;
-
-        let targetX =
-          d.baseX +
-          tac +
-          (isGk ? 0 : attPush) +
-          (ball.x - W / 2) * (isGk ? 0.06 : 0.3) +
-          Math.sin(simTime * 1.1 + d.phase) * (isGk ? 4 : 11);
-        let targetY =
-          d.baseY +
-          (ball.y - H / 2) * (isGk ? 0.22 : 0.26) +
-          Math.cos(simTime * 0.95 + d.phase) * (isGk ? 8 : 10);
-
-        // Role-specific choreography during Score / Save chances so the user clearly sees the play unfold!
-        let useSprint = false;
-        if (play) {
-          if (idx === play.shooterIdx) {
-            useSprint = true;
-            if (elapsed < 1.6) {
-              targetX = play.shotOriginX;
-              targetY = play.shotOriginY;
-            } else if (play.kind === 'score' && elapsed > 2.4) {
-              // Celebrate near the corner of the box
-              targetX = play.shotOriginX + (play.attackHome ? 28 : -28);
-              targetY = play.shotOriginY + (play.shotOriginY > H / 2 ? 26 : -26);
-            } else {
-              targetX = play.shotOriginX + (play.attackHome ? 12 : -12);
-              targetY = play.shotOriginY;
-            }
-          } else if (idx === play.defenderIdx) {
-            useSprint = true;
-            if (isGk) {
-              // GK shifts across goalmouth and dives toward the shot!
-              targetX = play.attackHome ? W - pad - 18 : pad + 18;
-              targetY = elapsed >= 1.55 ? play.goalY : H / 2 + (play.shotOriginY - H / 2) * 0.35;
-            } else {
-              targetX = play.shotOriginX + (play.attackHome ? 22 : -22);
-              targetY = play.shotOriginY;
-            }
-          } else if (idx === play.passerIdx && elapsed < 1.0) {
-            targetX = (d.baseX + play.shotOriginX) * 0.52;
-            targetY = (d.baseY + play.shotOriginY) * 0.52;
-          }
-        }
-
-        if (hasNetCenter) {
-          targetX = d.isHome
-            ? Math.max(pad + 18, Math.min(W / 2 - 22, targetX))
-            : Math.max(W / 2 + 22, Math.min(W - pad - 18, targetX));
-        } else {
-          targetX = Math.max(pad + 16, Math.min(W - pad - 16, targetX));
-        }
-        targetY = Math.max(pad + 16, Math.min(H - pad - 16, targetY));
-
+      if (isTennis) {
+        // =========================================================================
+        // DEDICATED TENNIS 2D BROADCAST RALLY ENGINE (ZERO TEAM PASSING!)
+        // =========================================================================
         if (st.isPlaying) {
-          const prevX = d.x;
-          const prevY = d.y;
-          const k = useSprint ? sprintAlpha : moveAlpha;
-          d.x += (targetX - d.x) * k;
-          d.y += (targetY - d.y) * k;
-          d.vx = d.x - prevX;
-          d.vy = d.y - prevY;
-        }
-      });
+          if (!tennisShot) {
+            tennisShot = launchTennisShot2D({
+              fromHome: tennisServeHome,
+              kind: 'serve',
+              isDoubles: isDoublesRubber,
+              startSim: simTime,
+            });
+            ball.trail = [];
+          }
 
-      // 3. Choreograph ball flight with smooth Bezier/parabolic loft
-      if (st.isPlaying) {
-        if (play) {
-          const shooter = dots[play.shooterIdx];
-          const passer = dots[play.passerIdx];
-          if (elapsed < 0.95) {
-            // Phase 1: Crisp through-pass from passer to striker
-            const u = easeInOut(elapsed / 0.95);
-            const sx = passer ? passer.x : play.passOriginX;
-            const sy = passer ? passer.y : play.passOriginY;
-            const tx = shooter ? shooter.x : play.shotOriginX;
-            const ty = shooter ? shooter.y : play.shotOriginY;
-            ball.x = sx + (tx - sx) * u;
-            ball.y = sy + (ty - sy) * u;
-            ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 22 : 10);
-            carrierIdx = u > 0.72 ? play.shooterIdx : play.passerIdx;
-          } else if (elapsed < 1.6) {
-            // Phase 2: Striker controls & drives into shooting zone
-            const tx = (shooter?.x ?? play.shotOriginX) + (play.attackHome ? 11 : -11);
-            const ty = shooter?.y ?? play.shotOriginY;
-            const bAlpha = 1 - Math.exp(-12 * dt);
-            ball.x += (tx - ball.x) * bAlpha;
-            ball.y += (ty - ball.y) * bAlpha;
-            ball.z = Math.abs(Math.sin(elapsed * 8)) * (sportId === 'basketball' ? 8 : 2);
-            carrierIdx = play.shooterIdx;
-          } else if (elapsed < 2.38) {
-            // Phase 3: THE SHOT! Smooth, unmissable flight toward the corner of the goal/hoop!
-            const u = easeOutCubic((elapsed - 1.6) / 0.78);
-            const fromX = play.shotOriginX;
-            const fromY = play.shotOriginY;
-            const endX =
-              play.kind === 'defense'
-                ? play.attackHome
-                  ? W - pad - 24
-                  : pad + 24
-                : play.goalX;
-            const endY = play.goalY;
-            ball.x = fromX + (endX - fromX) * u;
-            ball.y = fromY + (endY - fromY) * u;
-            ball.z = Math.sin(u * Math.PI) * (sportId === 'basketball' || hasNetCenter ? 26 : 16);
-          } else if (play.kind === 'score') {
-            // Ball settles cleanly inside the net!
-            const settle = 1 - Math.exp(-7 * dt);
-            ball.x += (play.goalX - ball.x) * settle;
-            ball.y += (play.goalY - ball.y) * settle;
+          const shot = tennisShot;
+          const uRaw = (simTime - shot.startSim) / shot.dur;
+          const isPointEnding = shot.kind === 'winner' || shot.kind === 'ace';
+
+          if (uRaw <= 1.0) {
+            const u = Math.max(0, uRaw);
+            if (u <= shot.bounceU) {
+              const seg = u / shot.bounceU;
+              ball.x = shot.fromX + (shot.bounceX - shot.fromX) * seg;
+              ball.y = shot.fromY + (shot.bounceY - shot.fromY) * seg;
+              ball.z = Math.max(0, shot.fromZ * (1 - seg) + Math.sin(seg * Math.PI) * shot.peakZ);
+            } else {
+              if (!shot.bounced) {
+                shot.bounced = true;
+                shot.bounceAtSim = simTime;
+              }
+              const seg = (u - shot.bounceU) / (1 - shot.bounceU);
+              ball.x = shot.bounceX + (shot.targetX - shot.bounceX) * seg;
+              ball.y = shot.bounceY + (shot.targetY - shot.bounceY) * seg;
+              ball.z = isPointEnding
+                ? Math.sin(seg * Math.PI) * 9 * (1 - seg * 0.4)
+                : Math.sin(seg * Math.PI * 0.55) * 11;
+            }
+            carrierIdx = u < 0.35 ? shot.hitterIdx : shot.receiverIdx;
+          } else if (isPointEnding && simTime < shot.pointOverUntil) {
+            const settle = 1 - Math.exp(-5 * dt);
+            ball.x += (shot.targetX - ball.x) * settle;
+            ball.y += (shot.targetY - ball.y) * settle;
             ball.z *= 0.85;
           } else {
-            // Defense: GK parry / defender clearance rebound away from goal!
-            const u = easeOutCubic(Math.min(1, (elapsed - 2.38) / 0.95));
-            const startX = play.attackHome ? W - pad - 24 : pad + 24;
-            ball.x = startX + (play.clearX - startX) * u;
-            ball.y = play.goalY + (play.clearY - play.goalY) * u;
-            ball.z = Math.sin(u * Math.PI) * 14;
-            carrierIdx = play.defenderIdx;
-          }
-        } else {
-          // Clean same-team passing progression between events
-          if (simTime >= nextBuildPassAt) {
-            const teamPool = getTeamOutfield(attackingHome);
-            const others = teamPool.filter((o) => o.idx !== carrierIdx);
-            const chosen =
-              others[Math.floor(Math.abs(Math.sin(simTime * 5.3) * 997)) % Math.max(1, others.length)] ??
-              teamPool[0];
-            if (chosen) {
-              buildFromX = ball.x;
-              buildFromY = ball.y;
-              buildPassStart = simTime;
-              buildPassDur = 0.68;
-              carrierIdx = chosen.idx;
-              nextBuildPassAt = simTime + 1.45;
-            }
-          }
-          const receiver = dots[carrierIdx];
-          if (receiver) {
-            const u = Math.min(1, (simTime - buildPassStart) / buildPassDur);
-            if (u < 1) {
-              const e = easeInOut(u);
-              ball.x = buildFromX + (receiver.x - buildFromX) * e;
-              ball.y = buildFromY + (receiver.y - buildFromY) * e;
-              ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 20 : 8);
+            if (isPointEnding) {
+              tennisServeHome = !tennisServeHome;
+              tennisShot = launchTennisShot2D({
+                fromHome: tennisServeHome,
+                kind: 'serve',
+                isDoubles: isDoublesRubber,
+                startSim: simTime,
+              });
+              ball.trail = [];
             } else {
-              const follow = 1 - Math.exp(-10 * dt);
-              ball.x += (receiver.x + (receiver.isHome ? 10 : -10) - ball.x) * follow;
-              ball.y += (receiver.y - ball.y) * follow;
-              ball.z *= 0.82;
+              const nextFromHome = !shot.fromHome;
+              let nextKind: TennisShot2D['kind'] = 'rally';
+              if (pendingTennisOutcome && pendingTennisOutcome.sideHome === nextFromHome) {
+                nextKind = pendingTennisOutcome.kind;
+                pendingTennisOutcome = null;
+              }
+              tennisShot = launchTennisShot2D({
+                fromHome: nextFromHome,
+                kind: nextKind,
+                isDoubles: isDoublesRubber,
+                startSim: simTime,
+              });
             }
+            ball.x = tennisShot.fromX;
+            ball.y = tennisShot.fromY;
+            ball.z = tennisShot.fromZ;
           }
+
+          ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+          if (ball.trail.length > 22) ball.trail.shift();
+
+          // Authentic baseline / net footwork for active tennis players
+          const activeShot = tennisShot;
+          const tMove = 1 - Math.exp(-6.2 * dt);
+          const tSprint = 1 - Math.exp(-9.0 * dt);
+          dots.forEach((d, idx) => {
+            const subIdx = idx % perSide;
+            if (!isDoublesRubber && subIdx > 0) return;
+
+            const isBaseline = subIdx === 0;
+            let tx = d.isHome
+              ? isBaseline
+                ? courtLeft - 2
+                : W / 2 - courtW * 0.17
+              : isBaseline
+                ? courtRight + 2
+                : W / 2 + courtW * 0.17;
+            let ty = isDoublesRubber
+              ? isBaseline
+                ? H / 2 - Math.sign(activeShot.bounceY - H / 2 || 1) * 58
+                : H / 2 + Math.sign(activeShot.bounceY - H / 2 || 1) * 78
+              : H / 2;
+            let sprinting = false;
+
+            if (idx === activeShot.receiverIdx) {
+              sprinting = true;
+              if (activeShot.kind === 'winner' || activeShot.kind === 'ace') {
+                ty = H / 2 + (activeShot.bounceY - H / 2) * 0.54;
+              } else {
+                tx = activeShot.targetX;
+                ty = activeShot.targetY;
+              }
+            } else if (idx === activeShot.hitterIdx) {
+              const sinceHit = simTime - activeShot.startSim;
+              if (sinceHit < 0.25) {
+                tx = activeShot.fromX;
+                ty = activeShot.fromY;
+              } else {
+                ty = isDoublesRubber
+                  ? isBaseline
+                    ? H / 2 - 48
+                    : H / 2 + 64
+                  : H / 2 + (activeShot.bounceY - H / 2) * 0.16;
+              }
+            }
+
+            tx = d.isHome
+              ? Math.max(pad + 10, Math.min(W / 2 - 22, tx))
+              : Math.max(W / 2 + 22, Math.min(W - pad - 10, tx));
+            ty = Math.max(pad + 18, Math.min(H - pad - 18, ty));
+
+            const prevX = d.x;
+            const prevY = d.y;
+            const k = sprinting ? tSprint : tMove;
+            d.x += (tx - d.x) * k;
+            d.y += (ty - d.y) * k;
+            d.vx = d.x - prevX;
+            d.vy = d.y - prevY;
+          });
         }
 
-        ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
-        if (ball.trail.length > 22) ball.trail.shift();
+        // Crisp chalk/gold bounce ripple on court surface
+        if (tennisShot?.bounced) {
+          const bAge = simTime - tennisShot.bounceAtSim;
+          const isBig = tennisShot.kind === 'winner' || tennisShot.kind === 'ace';
+          const maxAge = isBig ? 1.15 : 0.45;
+          if (bAge >= 0 && bAge < maxAge) {
+            const fade = 1 - bAge / maxAge;
+            ctx.strokeStyle = isBig
+              ? `rgba(250, 204, 21, ${fade})`
+              : tennisShot.kind === 'lob'
+                ? `rgba(56, 189, 248, ${fade})`
+                : `rgba(248, 250, 252, ${fade * 0.8})`;
+            ctx.lineWidth = isBig ? 3.2 : 2.0;
+            ctx.beginPath();
+            ctx.arc(tennisShot.bounceX, tennisShot.bounceY, 8 + bAge * (isBig ? 42 : 28), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      } else {
+        const tacticShift = st.userTactic === 'attacking' ? 48 : st.userTactic === 'defensive' ? -42 : 0;
+
+        // 2. Choreograph players smoothly with dt-independent exponential damping
+        const moveAlpha = 1 - Math.exp(-3.8 * dt);
+        const sprintAlpha = 1 - Math.exp(-6.2 * dt);
+
+        dots.forEach((d, idx) => {
+          const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
+          const isGk = hasGk && idx % perSide === 0;
+          const dir = d.isHome ? 1 : -1;
+          const tac = isUserSide ? tacticShift * dir : 0;
+          const attPush = d.isHome === attackingHome ? 52 * dir : -28 * dir;
+
+          let targetX =
+            d.baseX +
+            tac +
+            (isGk ? 0 : attPush) +
+            (ball.x - W / 2) * (isGk ? 0.06 : 0.3) +
+            Math.sin(simTime * 1.1 + d.phase) * (isGk ? 4 : 11);
+          let targetY =
+            d.baseY +
+            (ball.y - H / 2) * (isGk ? 0.22 : 0.26) +
+            Math.cos(simTime * 0.95 + d.phase) * (isGk ? 8 : 10);
+
+          // Role-specific choreography during Score / Save chances so the user clearly sees the play unfold!
+          let useSprint = false;
+          if (play) {
+            if (idx === play.shooterIdx) {
+              useSprint = true;
+              if (elapsed < 1.6) {
+                targetX = play.shotOriginX;
+                targetY = play.shotOriginY;
+              } else if (play.kind === 'score' && elapsed > 2.4) {
+                // Celebrate near the corner of the box
+                targetX = play.shotOriginX + (play.attackHome ? 28 : -28);
+                targetY = play.shotOriginY + (play.shotOriginY > H / 2 ? 26 : -26);
+              } else {
+                targetX = play.shotOriginX + (play.attackHome ? 12 : -12);
+                targetY = play.shotOriginY;
+              }
+            } else if (idx === play.defenderIdx) {
+              useSprint = true;
+              if (isGk) {
+                // GK shifts across goalmouth and dives toward the shot!
+                targetX = play.attackHome ? W - pad - 18 : pad + 18;
+                targetY = elapsed >= 1.55 ? play.goalY : H / 2 + (play.shotOriginY - H / 2) * 0.35;
+              } else {
+                targetX = play.shotOriginX + (play.attackHome ? 22 : -22);
+                targetY = play.shotOriginY;
+              }
+            } else if (idx === play.passerIdx && elapsed < 1.0) {
+              targetX = (d.baseX + play.shotOriginX) * 0.52;
+              targetY = (d.baseY + play.shotOriginY) * 0.52;
+            }
+          }
+
+          if (hasNetCenter) {
+            targetX = d.isHome
+              ? Math.max(pad + 18, Math.min(W / 2 - 22, targetX))
+              : Math.max(W / 2 + 22, Math.min(W - pad - 18, targetX));
+          } else {
+            targetX = Math.max(pad + 16, Math.min(W - pad - 16, targetX));
+          }
+          targetY = Math.max(pad + 16, Math.min(H - pad - 16, targetY));
+
+          if (st.isPlaying) {
+            const prevX = d.x;
+            const prevY = d.y;
+            const k = useSprint ? sprintAlpha : moveAlpha;
+            d.x += (targetX - d.x) * k;
+            d.y += (targetY - d.y) * k;
+            d.vx = d.x - prevX;
+            d.vy = d.y - prevY;
+          }
+        });
+
+        // 3. Choreograph ball flight with smooth Bezier/parabolic loft
+        if (st.isPlaying) {
+          if (play) {
+            const shooter = dots[play.shooterIdx];
+            const passer = dots[play.passerIdx];
+            if (elapsed < 0.95) {
+              // Phase 1: Crisp through-pass from passer to striker
+              const u = easeInOut(elapsed / 0.95);
+              const sx = passer ? passer.x : play.passOriginX;
+              const sy = passer ? passer.y : play.passOriginY;
+              const tx = shooter ? shooter.x : play.shotOriginX;
+              const ty = shooter ? shooter.y : play.shotOriginY;
+              ball.x = sx + (tx - sx) * u;
+              ball.y = sy + (ty - sy) * u;
+              ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 22 : 10);
+              carrierIdx = u > 0.72 ? play.shooterIdx : play.passerIdx;
+            } else if (elapsed < 1.6) {
+              // Phase 2: Striker controls & drives into shooting zone
+              const tx = (shooter?.x ?? play.shotOriginX) + (play.attackHome ? 11 : -11);
+              const ty = shooter?.y ?? play.shotOriginY;
+              const bAlpha = 1 - Math.exp(-12 * dt);
+              ball.x += (tx - ball.x) * bAlpha;
+              ball.y += (ty - ball.y) * bAlpha;
+              ball.z = Math.abs(Math.sin(elapsed * 8)) * (sportId === 'basketball' ? 8 : 2);
+              carrierIdx = play.shooterIdx;
+            } else if (elapsed < 2.38) {
+              // Phase 3: THE SHOT! Smooth, unmissable flight toward the corner of the goal/hoop!
+              const u = easeOutCubic((elapsed - 1.6) / 0.78);
+              const fromX = play.shotOriginX;
+              const fromY = play.shotOriginY;
+              const endX =
+                play.kind === 'defense'
+                  ? play.attackHome
+                    ? W - pad - 24
+                    : pad + 24
+                  : play.goalX;
+              const endY = play.goalY;
+              ball.x = fromX + (endX - fromX) * u;
+              ball.y = fromY + (endY - fromY) * u;
+              ball.z = Math.sin(u * Math.PI) * (sportId === 'basketball' || hasNetCenter ? 26 : 16);
+            } else if (play.kind === 'score') {
+              // Ball settles cleanly inside the net!
+              const settle = 1 - Math.exp(-7 * dt);
+              ball.x += (play.goalX - ball.x) * settle;
+              ball.y += (play.goalY - ball.y) * settle;
+              ball.z *= 0.85;
+            } else {
+              // Defense: GK parry / defender clearance rebound away from goal!
+              const u = easeOutCubic(Math.min(1, (elapsed - 2.38) / 0.95));
+              const startX = play.attackHome ? W - pad - 24 : pad + 24;
+              ball.x = startX + (play.clearX - startX) * u;
+              ball.y = play.goalY + (play.clearY - play.goalY) * u;
+              ball.z = Math.sin(u * Math.PI) * 14;
+              carrierIdx = play.defenderIdx;
+            }
+          } else {
+            // Clean same-team passing progression between events
+            if (simTime >= nextBuildPassAt) {
+              const teamPool = getTeamOutfield(attackingHome);
+              const others = teamPool.filter((o) => o.idx !== carrierIdx);
+              const chosen =
+                others[Math.floor(Math.abs(Math.sin(simTime * 5.3) * 997)) % Math.max(1, others.length)] ??
+                teamPool[0];
+              if (chosen) {
+                buildFromX = ball.x;
+                buildFromY = ball.y;
+                buildPassStart = simTime;
+                buildPassDur = 0.68;
+                carrierIdx = chosen.idx;
+                nextBuildPassAt = simTime + 1.45;
+              }
+            }
+            const receiver = dots[carrierIdx];
+            if (receiver) {
+              const u = Math.min(1, (simTime - buildPassStart) / buildPassDur);
+              if (u < 1) {
+                const e = easeInOut(u);
+                ball.x = buildFromX + (receiver.x - buildFromX) * e;
+                ball.y = buildFromY + (receiver.y - buildFromY) * e;
+                ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 20 : 8);
+              } else {
+                const follow = 1 - Math.exp(-10 * dt);
+                ball.x += (receiver.x + (receiver.isHome ? 10 : -10) - ball.x) * follow;
+                ball.y += (receiver.y - ball.y) * follow;
+                ball.z *= 0.82;
+              }
+            }
+          }
+
+          ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+          if (ball.trail.length > 22) ball.trail.shift();
+        }
       }
 
       // 4. Draw subtle targeting lane during shot windup/flight so chances are 100% readable
-      if (play && elapsed >= 1.15 && elapsed <= 2.45) {
+      if (!isTennis && play && elapsed >= 1.15 && elapsed <= 2.45) {
         ctx.save();
         ctx.setLineDash([6, 6]);
         ctx.strokeStyle =
@@ -712,9 +1165,14 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       if (ball.trail.length > 2) {
         for (let i = 1; i < ball.trail.length; i++) {
           const frac = i / ball.trail.length;
-          const alpha = frac * (isShotPhase || isImpactPhase ? 0.9 : 0.45);
-          ctx.strokeStyle =
-            play?.kind === 'score' && elapsed > 1.5
+          const alpha = frac * (isShotPhase || isImpactPhase ? 0.9 : 0.5);
+          ctx.strokeStyle = isTennis
+            ? tennisShot?.kind === 'winner' || tennisShot?.kind === 'ace'
+              ? `rgba(251, 191, 36, ${alpha})`
+              : tennisShot?.kind === 'lob'
+                ? `rgba(56, 189, 248, ${alpha})`
+                : `rgba(190, 242, 100, ${alpha})`
+            : play?.kind === 'score' && elapsed > 1.5
               ? `rgba(251, 191, 36, ${alpha})`
               : play?.kind === 'defense' && elapsed > 1.5
                 ? `rgba(56, 189, 248, ${alpha})`
@@ -729,6 +1187,8 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
       // 6. Draw sleek FM broadcast tactical athlete discs
       dots.forEach((d, idx) => {
+        if (isTennis && !isDoublesRubber && idx % perSide > 0) return;
+
         const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
         const isCarrier = idx === carrierIdx && !isShotPhase;
         const col = d.isHome ? homeColor : awayColor;
@@ -748,7 +1208,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
         const speed = Math.hypot(d.vx, d.vy);
         if (speed > 0.12) {
-          const ang = Math.atan2(d.vy, d.vx);
+          const ang = isTennis ? (d.isHome ? 0 : Math.PI) : Math.atan2(d.vy, d.vx);
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.arc(d.x + Math.cos(ang) * 13.5, d.y + Math.sin(ang) * 13.5, 2.5, 0, Math.PI * 2);
@@ -813,7 +1273,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillText(String(d.jersey), d.x, d.y + 0.5);
 
-        if (isCarrier || (isUserSide && perSide <= 7)) {
+        if (isCarrier || isTennis || (isUserSide && perSide <= 7)) {
           ctx.font = '600 9px system-ui, sans-serif';
           const tw = ctx.measureText(d.name).width + 8;
           ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
@@ -846,8 +1306,31 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      // 8. Impact Shockwave & On-Pitch Broadcast Callout ("GOAL!" / "BIG SAVE!" / "SHOT!")
-      if (play && isImpactPhase) {
+      // 8. Impact Shockwave & On-Pitch Broadcast Callout ("ACE!" / "WINNER!" / "GOAL!" / "BIG SAVE!")
+      if (isTennis && tennisShot && tennisShot.bounced && tennisShot.callout) {
+        const impactAge = simTime - tennisShot.bounceAtSim;
+        if (impactAge >= 0 && impactAge < 1.35) {
+          const fade = Math.max(0, 1 - impactAge / 1.35);
+          const pillX = Math.max(110, Math.min(W - 110, tennisShot.bounceX));
+          const pillY = Math.max(46, Math.min(H - 46, tennisShot.bounceY - 28));
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, fade * 1.4);
+          ctx.font = '800 13px system-ui, sans-serif';
+          const labelW = ctx.measureText(tennisShot.callout).width + 20;
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+          ctx.strokeStyle = tennisShot.calloutColor;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(pillX - labelW / 2, pillY - 13, labelW, 26, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = tennisShot.calloutColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tennisShot.callout, pillX, pillY);
+          ctx.restore();
+        }
+      } else if (!isTennis && play && isImpactPhase) {
         const impactAge = elapsed - 2.35;
         const ringR = 14 + impactAge * 42;
         const fade = Math.max(0, 1 - impactAge / 1.55);

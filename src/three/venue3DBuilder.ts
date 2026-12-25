@@ -3,6 +3,7 @@ import type { ClubIdentity, SportId } from '../types/game';
 import { getVenueStandsTexture } from '../utils/venueArt';
 import { createReal3DInstancedCrowd, mountReal3DGrandstands } from './crowd3D';
 import { createVolumetricLightCone, resolveAssetUrl } from './renderCore';
+import { createWaterPoloPool3D, type WaterPool3DHandle } from './waterPool3D';
 
 export interface Full3DVenueHandle {
   root: THREE.Group;
@@ -525,36 +526,52 @@ export function createFull3DVenueEnvironment(params: {
   const disposables: (THREE.Texture | THREE.Material | THREE.BufferGeometry)[] = [];
 
   // 1. High-Frequency Tiled PBR Playing Surface + Razor-Sharp 3D Vector Markings
-  const surf = createTiledSurfaceMaps(sportId);
-  disposables.push(surf.map, surf.bumpMap);
-  const surfaceGeo = new THREE.PlaneGeometry(halfL * 2 + 2.4, halfW * 2 + 2.4);
-  const surfaceMat = new THREE.MeshStandardMaterial({
-    map: surf.map,
-    bumpMap: surf.bumpMap,
-    bumpScale: surf.bumpScale,
-    roughness: surf.roughness,
-    metalness: surf.metalness,
-  });
-  disposables.push(surfaceGeo, surfaceMat);
-  const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
-  surfaceMesh.rotation.x = -Math.PI / 2;
-  surfaceMesh.position.y = isPool ? -0.14 : 0;
-  root.add(surfaceMesh);
+  //    (or recessed 3D Olympic GLSL Water Pool for Water Polo!)
+  let waterPool: WaterPool3DHandle | null = null;
+  let surf: ReturnType<typeof createTiledSurfaceMaps> | null = null;
 
-  const markingsGroup = buildCrispSportMarkings(sportId, halfL, halfW, club, disposables);
-  root.add(markingsGroup);
+  if (isPool) {
+    waterPool = createWaterPoloPool3D({
+      length: halfL * 2,
+      width: halfW * 2,
+      depth: 1.55,
+      deckBorder: 2.2,
+      showZones: true,
+    });
+    waterPool.group.position.y = -0.12;
+    root.add(waterPool.group);
+  } else {
+    surf = createTiledSurfaceMaps(sportId);
+    disposables.push(surf.map, surf.bumpMap);
+    const surfaceGeo = new THREE.PlaneGeometry(halfL * 2 + 2.4, halfW * 2 + 2.4);
+    const surfaceMat = new THREE.MeshStandardMaterial({
+      map: surf.map,
+      bumpMap: surf.bumpMap,
+      bumpScale: surf.bumpScale,
+      roughness: surf.roughness,
+      metalness: surf.metalness,
+    });
+    disposables.push(surfaceGeo, surfaceMat);
+    const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
+    surfaceMesh.rotation.x = -Math.PI / 2;
+    surfaceMesh.position.y = 0;
+    root.add(surfaceMesh);
+
+    const markingsGroup = buildCrispSportMarkings(sportId, halfL, halfW, club, disposables);
+    root.add(markingsGroup);
+  }
 
   // Dark stadium apron surround so there is never an empty void beyond the pitch
   const apronGeo = new THREE.PlaneGeometry(140, 140);
   const apronMat = new THREE.MeshStandardMaterial({
-    color: isPool ? '#334155' : isIndoor ? '#070C17' : '#08180E',
-    roughness: isPool ? 0.28 : 0.84,
+    color: isPool ? '#1E293B' : isIndoor ? '#070C17' : '#08180E',
+    roughness: isPool ? 0.34 : 0.84,
     metalness: isPool ? 0.12 : 0.05,
   });
   disposables.push(apronGeo, apronMat);
   const apron = new THREE.Mesh(apronGeo, apronMat);
   apron.rotation.x = -Math.PI / 2;
-  apron.position.y = isPool ? -0.18 : -0.025;
+  apron.position.y = isPool ? -1.78 : -0.025;
   root.add(apron);
 
   // 2. Dynamic Club LED Perimeter Boards (UV-flipped for BackSide cylinder so text ALWAYS reads forward!)
@@ -748,11 +765,12 @@ export function createFull3DVenueEnvironment(params: {
     update: (sec: number, dt: number) => {
       // Negative offset scroll matches UV-flipped BackSide cylinder so text scrolls smoothly right-to-left
       ledTex.offset.x = (ledTex.offset.x - dt * (0.14 + reactionBoost * 0.12) + 1) % 1;
-      if (surf.animateDrift) {
+      if (surf?.animateDrift) {
         surf.map.offset.x = (surf.map.offset.x + dt * 0.04) % 1;
         surf.map.offset.y = (surf.map.offset.y + dt * 0.025) % 1;
         surf.bumpMap.offset.copy(surf.map.offset);
       }
+      waterPool?.update(sec, dt);
 
       crowd3D.update(sec, dt);
 
@@ -780,6 +798,7 @@ export function createFull3DVenueEnvironment(params: {
     },
     dispose: () => {
       cancelled = true;
+      waterPool?.dispose();
       grandstands.dispose();
       crowd3D.dispose();
       for (const d of disposables) d.dispose();
