@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import type { ClubIdentity, SportId } from '../types/game';
-import { BAKED_SET_PATHS, loadCachedGLB } from './playerAssetManager';
+import { getVenueStandsTexture } from '../utils/venueArt';
+import { createVolumetricLightCone, resolveAssetUrl } from './renderCore';
 
 export interface Full3DVenueHandle {
   root: THREE.Group;
   update: (sec: number, dt: number) => void;
+  triggerCrowdReaction: (intensity?: number) => void;
   dispose: () => void;
 }
 
 /**
- * Deterministic PRNG for consistent procedural grass blades, hardwood grain, and crowd silhouettes.
+ * Deterministic PRNG for consistent procedural grass blades, hardwood grain, and bokeh flashes.
  */
 function seededRand(seed: number): () => number {
   let s = seed | 0;
@@ -29,8 +31,6 @@ function seededRand(seed: number): () => number {
 function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
-  repeatX: number;
-  repeatY: number;
   roughness: number;
   metalness: number;
   bumpScale: number;
@@ -58,7 +58,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
   let animateDrift = false;
 
   if (sportId === 'football' || sportId === 'womens_football') {
-    // Rich stadium turf with fine multi-tone grass blades
     ctx.fillStyle = '#185C32';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 6500; i++) {
@@ -85,7 +84,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
     metalness = 0.03;
     bumpScale = 0.045;
   } else if (sportId === 'basketball') {
-    // Varnished maple hardwood planks with staggered joints and wood-grain fibers
     const rows = 12;
     const rowH = size / rows;
     for (let r = 0; r < rows; r++) {
@@ -99,7 +97,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
         ctx.fillStyle = `rgb(${lum}, ${Math.round(lum * 0.65)}, ${Math.round(lum * 0.31)})`;
         ctx.fillRect(px, y, pw, rowH);
 
-        // Subtle fine wood grain lines
         ctx.strokeStyle = 'rgba(72, 34, 8, 0.14)';
         ctx.lineWidth = 1;
         for (let g = 0; g < 6; g++) {
@@ -110,7 +107,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
           ctx.stroke();
         }
 
-        // Plank seams
         ctx.strokeStyle = 'rgba(42, 20, 6, 0.42)';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(px, y, pw, rowH);
@@ -125,7 +121,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
     metalness = 0.1;
     bumpScale = 0.022;
   } else if (sportId === 'ice_hockey') {
-    // Cool scuffed rink ice with skate blade marks
     ctx.fillStyle = '#D5E1EE';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 900; i++) {
@@ -151,10 +146,8 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
     metalness = 0.22;
     bumpScale = 0.015;
   } else if (sportId === 'water_polo') {
-    // Shimmering Olympic turquoise pool water with caustic light rings
     ctx.fillStyle = '#0369A1';
     ctx.fillRect(0, 0, size, size);
-    // Subtle underwater ceramic pool tile grid
     ctx.strokeStyle = 'rgba(12, 74, 110, 0.35)';
     ctx.lineWidth = 2;
     for (let t = 0; t <= size; t += 64) {
@@ -165,7 +158,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
       ctx.lineTo(size, t);
       ctx.stroke();
     }
-    // Bright caustic ripples
     for (let i = 0; i < 160; i++) {
       const x = rand() * size;
       const y = rand() * size;
@@ -179,7 +171,7 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
       bctx.strokeStyle = 'rgba(215, 215, 215, 0.4)';
       bctx.lineWidth = 3;
       bctx.beginPath();
-      bctx.ellipse(x, y, r, r * 0.55, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.ellipse(x, y, r, r * 0.55, rand() * Math.PI, 0, Math.PI * 2);
       bctx.stroke();
     }
     repeatX = 8;
@@ -189,7 +181,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
     bumpScale = 0.05;
     animateDrift = true;
   } else if (sportId === 'tennis') {
-    // Grand Slam textured midnight-blue acrylic hardcourt micro-grit
     ctx.fillStyle = '#1E40AF';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 4800; i++) {
@@ -208,7 +199,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
     metalness = 0.06;
     bumpScale = 0.03;
   } else if (sportId === 'handball' || sportId === 'volleyball') {
-    // European championship Taraflex synthetic blue court with fine matte grain
     ctx.fillStyle = '#1D4ED8';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 4200; i++) {
@@ -227,7 +217,6 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
     metalness = 0.1;
     bumpScale = 0.02;
   } else {
-    // Legends PvP veined dark obsidian marble
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 45; i++) {
@@ -264,7 +253,7 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
   bumpMap.repeat.set(repeatX, repeatY);
   bumpMap.anisotropy = 4;
 
-  return { map, bumpMap, repeatX, repeatY, roughness, metalness, bumpScale, animateDrift };
+  return { map, bumpMap, roughness, metalness, bumpScale, animateDrift };
 }
 
 /**
@@ -302,7 +291,15 @@ function buildCrispSportMarkings(
     g.add(mesh);
   };
 
-  const addRing = (rIn: number, rOut: number, x: number, z: number, mat: THREE.Material, thetaStart = 0, thetaLen = Math.PI * 2) => {
+  const addRing = (
+    rIn: number,
+    rOut: number,
+    x: number,
+    z: number,
+    mat: THREE.Material,
+    thetaStart = 0,
+    thetaLen = Math.PI * 2
+  ) => {
     const geo = new THREE.RingGeometry(rIn, rOut, 64, 1, thetaStart, thetaLen);
     disposables.push(geo);
     const mesh = new THREE.Mesh(geo, mat);
@@ -314,7 +311,6 @@ function buildCrispSportMarkings(
   const white = makeLineMat('#F8FAFC', 0.92);
 
   if (sportId === 'football' || sportId === 'womens_football') {
-    // Crisp mowed grass contrast stripes
     const darkStripe = makeLineMat('#0B351B', 0.24);
     const stripeCount = 12;
     const sw = (halfL * 2) / stripeCount;
@@ -360,7 +356,7 @@ function buildCrispSportMarkings(
     addBar(0.22, halfW * 2 - 1.2, halfL * 0.34, 0, blue);
     addRing(2.45, 2.58, 0, 0, blue);
 
-    // 3D Ice Hockey Dasher Boards + Red Top Rail + Translucent Plexiglass Shield along far & side walls
+    // 3D Ice Hockey Dasher Boards + Red Top Rail + Translucent Plexiglass Shield
     const boardMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.4, metalness: 0.1 });
     const railMat = new THREE.MeshStandardMaterial({ color: '#DC2626', roughness: 0.35 });
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -385,7 +381,6 @@ function buildCrispSportMarkings(
     farGlass.position.set(0, 1.85, -(halfW + 0.6));
     g.add(farBoard, farRail, farGlass);
   } else if (sportId === 'water_polo') {
-    // 3D Floating Olympic Lane Lines across the shimmering pool
     const ropeMat = new THREE.MeshStandardMaterial({ color: '#38BDF8', roughness: 0.35 });
     const redMat = new THREE.MeshStandardMaterial({ color: '#EF4444', roughness: 0.35 });
     disposables.push(ropeMat, redMat);
@@ -401,7 +396,6 @@ function buildCrispSportMarkings(
     const outerApron = makeLineMat('#0F4C5C', 0.92);
     const fl = halfL - 1.4;
     const fw = halfW - 1.3;
-    // Contrasting teal outer surround strips around the blue court
     addBar(halfL * 2 + 2.4, 1.6, 0, -(fw + 0.8), outerApron, 0.004);
     addBar(halfL * 2 + 2.4, 1.6, 0, fw + 0.8, outerApron, 0.004);
     addBar(1.8, halfW * 2 + 2.4, -(fl + 0.9), 0, outerApron, 0.004);
@@ -446,134 +440,6 @@ function buildCrispSportMarkings(
   }
 
   return g;
-}
-
-/**
- * Generates an alpha-cutout painted crowd-row strip texture depicting 44 dense overlapping
- * night-lit stadium spectators (varied heights, heads, shoulders, cheering raised arms,
- * darkened club jerseys/scarves, and cool stadium floodlight rim highlights — ZERO pill capsules!).
- */
-function createCrowdStripTexture(club: ClubIdentity): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, w, h);
-
-  const rand = seededRand(8821);
-  const clubColor = new THREE.Color(club.primaryColor);
-  const secColor = new THREE.Color(club.secondaryColor);
-
-  const darkHex = (c: THREE.Color, mult: number) => {
-    const r = Math.round(Math.min(255, c.r * 255 * mult));
-    const g = Math.round(Math.min(255, c.g * 255 * mult));
-    const b = Math.round(Math.min(255, c.b * 255 * mult));
-    return `rgb(${r},${g},${b})`;
-  };
-
-  const jerseyPalette = [
-    darkHex(clubColor, 0.48),
-    darkHex(clubColor, 0.34),
-    darkHex(secColor, 0.4),
-    '#141C2B',
-    '#1E293B',
-    '#111827',
-    '#283548',
-    '#0F172A',
-  ];
-
-  // Draw two slightly staggered dense sub-rows for natural stadium crowd depth
-  for (let pass = 0; pass < 2; pass++) {
-    const count = 42;
-    const yBase = pass === 0 ? 228 : 254;
-    const scaleMult = pass === 0 ? 0.88 : 1.0;
-
-    for (let i = 0; i < count; i++) {
-      const cx = (i / count) * w + (pass === 1 ? 11 : 0) + (rand() - 0.5) * 9;
-      const heightVar = (0.86 + rand() * 0.28) * scaleMult;
-      const shoulderW = (17 + rand() * 5) * scaleMult;
-      const torsoH = 96 * heightVar;
-      const headR = (10.5 + rand() * 2.2) * scaleMult;
-      const headY = yBase - torsoH - headR * 0.9;
-      const outfit = jerseyPalette[Math.floor(rand() * jerseyPalette.length)];
-      const cheering = rand() < 0.34;
-
-      // Cheering raised arms behind head
-      if (cheering) {
-        ctx.strokeStyle = outfit;
-        ctx.lineWidth = 6.5 * scaleMult;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(cx - shoulderW * 0.7, yBase - torsoH * 0.72);
-        ctx.lineTo(cx - shoulderW * (0.95 + rand() * 0.35), headY - (18 + rand() * 20));
-        ctx.moveTo(cx + shoulderW * 0.7, yBase - torsoH * 0.72);
-        ctx.lineTo(cx + shoulderW * (0.95 + rand() * 0.35), headY - (18 + rand() * 20));
-        ctx.stroke();
-
-        // Occasional scarf held overhead in darkened club accent
-        if (rand() < 0.28) {
-          ctx.strokeStyle = darkHex(clubColor, 0.65);
-          ctx.lineWidth = 5 * scaleMult;
-          ctx.beginPath();
-          ctx.moveTo(cx - shoulderW * 1.05, headY - 24);
-          ctx.quadraticCurveTo(cx, headY - 14, cx + shoulderW * 1.05, headY - 24);
-          ctx.stroke();
-        }
-      }
-
-      // Rounded human torso + shoulders
-      ctx.fillStyle = outfit;
-      ctx.beginPath();
-      ctx.moveTo(cx - shoulderW * 1.05, yBase);
-      ctx.lineTo(cx - shoulderW, yBase - torsoH * 0.78);
-      ctx.quadraticCurveTo(cx - shoulderW, yBase - torsoH, cx, yBase - torsoH);
-      ctx.quadraticCurveTo(cx + shoulderW, yBase - torsoH, cx + shoulderW, yBase - torsoH * 0.78);
-      ctx.lineTo(cx + shoulderW * 1.05, yBase);
-      ctx.closePath();
-      ctx.fill();
-
-      // Subtle stadium floodlight rim along shoulder top
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.22)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, yBase - torsoH + shoulderW * 0.4, shoulderW * 0.9, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-
-      // Head silhouette with subtle top rim highlight
-      const skinDark = rand() > 0.5 ? '#3E2F28' : '#584439';
-      ctx.fillStyle = skinDark;
-      ctx.beginPath();
-      ctx.ellipse(cx, headY, headR * 0.88, headR * 1.08, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Hair crown + soft floodlight backlight halo
-      ctx.fillStyle = '#0F1522';
-      ctx.beginPath();
-      ctx.arc(cx, headY - headR * 0.22, headR * 0.9, Math.PI, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(cx, headY - headR * 0.15, headR * 0.92, Math.PI * 1.12, Math.PI * 1.88);
-      ctx.stroke();
-    }
-  }
-
-  // Darken bottom 20% softly so crowd rows seat naturally into the dark concrete risers
-  const fade = ctx.createLinearGradient(0, h * 0.65, 0, h);
-  fade.addColorStop(0, 'rgba(6, 10, 20, 0)');
-  fade.addColorStop(1, 'rgba(6, 10, 20, 0.78)');
-  ctx.fillStyle = fade;
-  ctx.fillRect(0, h * 0.65, w, h * 0.35);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  return tex;
 }
 
 /**
@@ -628,11 +494,12 @@ function createFlashBokehTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Builds a complete, moody Champions League / NBA Finals Night Full-3D Sport Venue:
- *  - High-frequency tiled PBR surface (grass blades, hardwood planks, ice, shimmering pool)
- *  - Mathematically razor-sharp 3D vector pitch/court markings (+ Hockey plexiglass / Pool lane ropes)
- *  - Cycles-baked Blender venue shell (with auto-dimming guard for legacy bright bakes!) OR dark 3D fallback
- *  - Dense alpha-cutout multi-row silhouetted stadium crowd strips + sparkling camera-flash bokeh
+ * Builds a complete, seamless Full-3D Sport Ceremony Environment:
+ *  - Crisp high-frequency tiled PBR playing surface + mathematically sharp 3D vector markings
+ *  - 3D scrolling club LED perimeter boards & sport fixtures (Hockey glass, Water Polo lane ropes & coping)
+ *  - Flared curved 3D photorealistic stadium/arena seating bowl rising directly behind the 3D LED boards
+ *    (strictly horizon-cropped `stands_<sport>.jpg` — ZERO cartoon blobs, ZERO capsule pills, ZERO floor seam!)
+ *  - 150 twinkling camera-flash bokeh sparkles across the packed stands + `triggerCrowdReaction()` burst hook
  */
 export function createFull3DVenueEnvironment(params: {
   sportId: SportId | 'pvp';
@@ -676,7 +543,7 @@ export function createFull3DVenueEnvironment(params: {
   const markingsGroup = buildCrispSportMarkings(sportId, halfL, halfW, club, disposables);
   root.add(markingsGroup);
 
-  // Dark stadium apron surround so there is never an empty void beyond the court/pitch
+  // Dark stadium apron surround so there is never an empty void beyond the pitch
   const apronGeo = new THREE.PlaneGeometry(140, 140);
   const apronMat = new THREE.MeshStandardMaterial({
     color: isPool ? '#334155' : isIndoor ? '#070C17' : '#08180E',
@@ -689,7 +556,7 @@ export function createFull3DVenueEnvironment(params: {
   apron.position.y = isPool ? -0.18 : -0.025;
   root.add(apron);
 
-  // 2. Dynamic Club LED Perimeter Boards Texture (calibrated emissive so Bloom never blows out)
+  // 2. Dynamic Club LED Perimeter Boards (clean physical divider between 3D floor & rising photorealistic stands)
   const ledTex = createPerimeterLedTexture(club, headline);
   disposables.push(ledTex);
   const ledMat = new THREE.MeshStandardMaterial({
@@ -701,230 +568,126 @@ export function createFull3DVenueEnvironment(params: {
   });
   disposables.push(ledMat);
 
-  // 3. Dark Night-Lit Multi-Tier 3D Venue Shell Fallback
-  const fallbackShell = new THREE.Group();
-  const concreteMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.88, metalness: 0.08 });
-  const seatTierMat = new THREE.MeshStandardMaterial({ color: '#091122', roughness: 0.82, metalness: 0.06 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.42, metalness: 0.68 });
-  const suiteGlassMat = new THREE.MeshStandardMaterial({
-    color: '#FDE68A',
-    emissive: new THREE.Color('#D97706'),
-    emissiveIntensity: 0.65,
-    roughness: 0.2,
-    metalness: 0.35,
+  // Curved glowing LED fascia hugging the foot of the flared stadium bowl (radius = bowlRadius - 0.18)
+  const bowlRadius = Math.max(halfW + 1.5, 11.4);
+  const bowlHeight = 13.6;
+  const rAvg = bowlRadius + 3.2;
+  const arcLen = bowlHeight * 2.5; // Exact 2.5:1 match to 1280x512 stands_*.jpg -> zero stretching!
+  const thetaLength = Math.min(Math.PI * 1.18, arcLen / rAvg);
+  const thetaStart = Math.PI - thetaLength / 2;
+
+  // Curved 3D LED perimeter ribbon along the foot of the stands (y = 0..0.96m)
+  const curvedLedGeo = new THREE.CylinderGeometry(
+    bowlRadius - 0.18,
+    bowlRadius - 0.18,
+    0.96,
+    64,
+    1,
+    true,
+    thetaStart - 0.12,
+    thetaLength + 0.24
+  );
+  const curvedLedMat = new THREE.MeshStandardMaterial({
+    map: ledTex,
+    emissive: new THREE.Color('#FFFFFF'),
+    emissiveMap: ledTex,
+    emissiveIntensity: 0.78,
+    roughness: 0.26,
+    side: THREE.BackSide,
   });
-  const floodMat = new THREE.MeshStandardMaterial({
-    color: '#FFFBEB',
-    emissive: new THREE.Color('#FEF3C7'),
-    emissiveIntensity: 2.2,
-    roughness: 0.18,
-  });
-  disposables.push(concreteMat, seatTierMat, roofMat, suiteGlassMat, floodMat);
+  disposables.push(curvedLedGeo, curvedLedMat);
+  const curvedLedMesh = new THREE.Mesh(curvedLedGeo, curvedLedMat);
+  curvedLedMesh.position.y = 0.48;
+  root.add(curvedLedMesh);
 
-  const farLed = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 2, 0.92, 0.18), ledMat);
-  farLed.position.set(0, 0.46, -(halfW + 1.4));
-  fallbackShell.add(farLed);
-  for (const side of [-1, 1]) {
-    const sideLed = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.92, halfW * 2 + 2), ledMat);
-    sideLed.position.set(side * (halfL + 1.4), 0.46, 0);
-    fallbackShell.add(sideLed);
-  }
+  // Thin dark metallic front-edge safety railing capping the LED fascia
+  const railGeo = new THREE.TorusGeometry(bowlRadius - 0.22, 0.035, 8, 64, thetaLength + 0.2);
+  const railMat = new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.3, metalness: 0.85 });
+  disposables.push(railGeo, railMat);
+  const frontRail = new THREE.Mesh(railGeo, railMat);
+  frontRail.rotation.x = Math.PI / 2;
+  frontRail.rotation.z = -(Math.PI / 2 + thetaLength / 2 + 0.1);
+  frontRail.position.y = 1.02;
+  root.add(frontRail);
 
-  for (let tier = 0; tier < 5; tier++) {
-    const y = 0.65 + tier * 1.15;
-    const zFar = -(halfW + 2.5 + tier * 1.45);
-    const mat = tier % 2 === 0 ? concreteMat : seatTierMat;
-    const farStep = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 12, 1.12, 1.5), mat);
-    farStep.position.set(0, y, zFar);
-    fallbackShell.add(farStep);
-
-    const xSide = halfL + 2.5 + tier * 1.45;
-    for (const side of [-1, 1]) {
-      const sideStep = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.12, halfW * 2 + 10), mat);
-      sideStep.position.set(side * xSide, y, -1.5);
-      fallbackShell.add(sideStep);
-    }
-  }
-
-  const vipFar = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 14, 1.35, 0.9), suiteGlassMat);
-  vipFar.position.set(0, 6.65, -(halfW + 9.8));
-  fallbackShell.add(vipFar);
-  for (const side of [-1, 1]) {
-    const vipS = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.35, halfW * 2 + 12), suiteGlassMat);
-    vipS.position.set(side * (halfL + 9.8), 6.65, -1.5);
-    fallbackShell.add(vipS);
-  }
-
-  for (let tier = 0; tier < 3; tier++) {
-    const y = 8.15 + tier * 1.35;
-    const zFar = -(halfW + 10.6 + tier * 1.45);
-    const farUpper = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 18, 1.3, 1.5), seatTierMat);
-    farUpper.position.set(0, y, zFar);
-    fallbackShell.add(farUpper);
-
-    const xSide = halfL + 10.6 + tier * 1.45;
-    for (const side of [-1, 1]) {
-      const sideUpper = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.3, halfW * 2 + 14), seatTierMat);
-      sideUpper.position.set(side * xSide, y, -1.5);
-      fallbackShell.add(sideUpper);
-    }
-  }
-
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 30, 14.5, 0.8), seatTierMat);
-  backWall.position.set(0, 7.2, -(halfW + 15.2));
-  fallbackShell.add(backWall);
-
-  const farRoof = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 22, 0.55, 12.5), roofMat);
-  farRoof.position.set(0, 14.2, -(halfW + 9.8));
-  farRoof.rotation.x = 0.12;
-  fallbackShell.add(farRoof);
-
-  const roofLightStrip = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 12, 0.32, 0.42), floodMat);
-  roofLightStrip.position.set(0, 13.3, -(halfW + 4.4));
-  fallbackShell.add(roofLightStrip);
-
-  if (isIndoor) {
-    const jumbo = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.2, 3.2), roofMat);
-    jumbo.position.set(0, 10.8, 0);
-    fallbackShell.add(jumbo);
-    const jumboScreen = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.6), ledMat);
-    jumboScreen.position.set(0, 10.8, 1.62);
-    fallbackShell.add(jumboScreen);
-  } else if (isPool) {
+  if (isPool) {
+    // Pool wet deck coping & 6 Olympic starting blocks right in front of the curved LED fascia
     const deckMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.28, metalness: 0.1 });
-    disposables.push(deckMat);
-    const coping = new THREE.Mesh(new THREE.BoxGeometry(halfL * 2 + 3, 0.22, 2.6), deckMat);
-    coping.position.set(0, -0.02, -(halfW + 1.2));
-    fallbackShell.add(coping);
+    const blkMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.38, metalness: 0.55 });
+    disposables.push(deckMat, blkMat);
+    const copingGeo = new THREE.BoxGeometry(halfL * 1.8, 0.24, 2.2);
+    disposables.push(copingGeo);
+    const coping = new THREE.Mesh(copingGeo, deckMat);
+    coping.position.set(0, -0.02, -(bowlRadius - 1.2));
+    root.add(coping);
+    const blkGeo = new THREE.BoxGeometry(0.54, 0.54, 0.64);
+    disposables.push(blkGeo);
     for (let i = 0; i < 6; i++) {
-      const bx = -halfL * 0.72 + (i / 5) * halfL * 1.44;
-      const blk = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.65), roofMat);
-      blk.position.set(bx, 0.32, -(halfW + 0.65));
-      fallbackShell.add(blk);
-    }
-  } else {
-    for (const sx of [-1, 1]) {
-      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 22, 12), roofMat);
-      pylon.position.set(sx * (halfL + 11.5), 11, -(halfW + 10.5));
-      fallbackShell.add(pylon);
-      const lightBank = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.0, 0.8), floodMat);
-      lightBank.position.set(sx * (halfL + 10.6), 21.2, -(halfW + 9.6));
-      lightBank.rotation.y = -sx * 0.55;
-      lightBank.rotation.x = 0.35;
-      fallbackShell.add(lightBank);
+      const bx = -7.5 + i * 3.0;
+      const blk = new THREE.Mesh(blkGeo, blkMat);
+      blk.position.set(bx, 0.32, -(bowlRadius - 0.85));
+      root.add(blk);
     }
   }
 
-  root.add(fallbackShell);
+  // 3. Flared Curved 3D Photorealistic Stadium Bowl rising seamlessly behind the LED boards!
+  const bowlGeo = new THREE.CylinderGeometry(
+    bowlRadius + 6.4,
+    bowlRadius,
+    bowlHeight,
+    64,
+    1,
+    true,
+    thetaStart,
+    thetaLength
+  );
+  const baseStandsColor = new THREE.Color('#D4DCE8');
+  const standsMat = new THREE.MeshBasicMaterial({
+    color: baseStandsColor.clone(),
+    side: THREE.BackSide,
+    toneMapped: false,
+    fog: false,
+  });
+  disposables.push(bowlGeo, standsMat);
+  const bowlMesh = new THREE.Mesh(bowlGeo, standsMat);
+  bowlMesh.position.y = 0.88 + bowlHeight / 2;
+  root.add(bowlMesh);
 
-  // 4. Auto-load Cycles-Baked Blender 3D Venue GLB (with auto night-grade guard for pre-fix overexposed bakes!)
   let cancelled = false;
-  const bakedPath = isPool
-    ? BAKED_SET_PATHS.matchAquatic
-    : isIndoor
-      ? BAKED_SET_PATHS.matchIndoor
-      : BAKED_SET_PATHS.matchOutdoor;
-
-  void loadCachedGLB(bakedPath).then((bakedVenue) => {
-    if (cancelled || !bakedVenue) return;
-    const shell = bakedVenue.scene.clone(true);
-    shell.scale.setScalar(scaleFactor);
-    shell.traverse((obj) => {
-      const m = obj as THREE.Mesh;
-      if (!m.isMesh) return;
-      const nameLower = m.name.toLowerCase();
-      if (nameLower.includes('arenaribbon')) {
-        m.material = ledMat;
-      } else if (!nameLower.includes('_night')) {
-        // Legacy bright-baked GLB guard: dim overexposed white walls immediately into rich night-bowl lighting
-        const srcMat = Array.isArray(m.material) ? m.material[0] : m.material;
-        if (srcMat instanceof THREE.MeshStandardMaterial) {
-          const dimmed = srcMat.clone();
-          dimmed.color.set('#2A364B');
-          dimmed.roughness = 0.88;
-          dimmed.metalness = 0.08;
-          m.material = dimmed;
-          disposables.push(dimmed);
-        }
-      }
-    });
-    fallbackShell.visible = false;
-    root.add(shell);
+  const loader = new THREE.TextureLoader();
+  loader.load(resolveAssetUrl(getVenueStandsTexture(sportId)), (tex) => {
+    if (cancelled) {
+      tex.dispose();
+      return;
+    }
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.x = -1;
+    tex.offset.x = 1;
+    tex.anisotropy = 4;
+    disposables.push(tex);
+    standsMat.map = tex;
+    standsMat.needsUpdate = true;
     onBakedLoaded?.();
   });
 
-  // 5. Dense Alpha-Cutout Night-Lit Multi-Row Stadium Crowd Strips (replaces capsule pills!)
-  const crowdTex = createCrowdStripTexture(club);
-  disposables.push(crowdTex);
-
-  const crowdStrips: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
-  const addCrowdStrip = (
-    width: number,
-    height: number,
-    x: number,
-    y: number,
-    z: number,
-    rotY: number,
-    rowIdx: number
-  ) => {
-    const rowTex = crowdTex.clone();
-    rowTex.needsUpdate = true;
-    rowTex.repeat.set(Math.max(2, Math.round(width / 11)), 1);
-    rowTex.offset.x = (rowIdx * 0.37) % 1;
-    const mat = new THREE.MeshStandardMaterial({
-      map: rowTex,
-      transparent: true,
-      alphaTest: 0.32,
-      roughness: 0.88,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
-    });
-    const geo = new THREE.PlaneGeometry(width, height);
-    disposables.push(rowTex, mat, geo);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rotY;
-    root.add(mesh);
-    crowdStrips.push({ mesh, baseY: y, phase: rowIdx * 1.15 });
-  };
-
-  // Lower Bowl dense crowd strips (5 staggered rows on Far + Left + Right)
-  for (let tier = 0; tier < 5; tier++) {
-    const y = 1.62 + tier * 1.15;
-    const zFar = -(halfW + 2.05 + tier * 1.45);
-    addCrowdStrip(halfL * 2 + 10, 1.38, 0, y, zFar, 0, tier);
-
-    const xSide = halfL + 2.05 + tier * 1.45;
-    addCrowdStrip(halfW * 2 + 8, 1.38, -xSide, y, -1.2, Math.PI / 2, tier + 5);
-    addCrowdStrip(halfW * 2 + 8, 1.38, xSide, y, -1.2, -Math.PI / 2, tier + 10);
-  }
-  // Upper Bowl crowd strips (3 rows on Far stand)
-  for (let tier = 0; tier < 3; tier++) {
-    const y = 9.25 + tier * 1.35;
-    const zFar = -(halfW + 10.1 + tier * 1.45);
-    addCrowdStrip(halfL * 2 + 16, 1.55, 0, y, zFar, 0, tier + 15);
-  }
-
-  // 6. Sparkling Stadium Camera-Flash Bokeh Points scattered across the dark tiers
+  // 4. 150 Sparkling Stadium Camera-Flash Bokeh Points hugging the curved photorealistic stands
   const flashCount = 150;
   const flashPositions = new Float32Array(flashCount * 3);
-  const flashMeta: { baseX: number; baseY: number; baseZ: number; freq: number; phase: number }[] = [];
+  const flashMeta: { baseY: number; freq: number; phase: number }[] = [];
   const fRand = seededRand(4099);
   for (let i = 0; i < flashCount; i++) {
-    const upper = i > 105;
-    const tier = upper ? Math.floor(fRand() * 3) : Math.floor(fRand() * 5);
-    const fx = (fRand() - 0.5) * (halfL * 2 + 10);
-    const fy = upper ? 8.9 + tier * 1.35 + fRand() * 0.9 : 1.4 + tier * 1.15 + fRand() * 0.8;
-    const fz = upper
-      ? -(halfW + 9.9 + tier * 1.45)
-      : -(halfW + 1.85 + tier * 1.45);
+    const hFrac = 0.08 + fRand() * 0.62;
+    const ang = thetaStart + 0.08 + fRand() * (thetaLength - 0.16);
+    const r = bowlRadius + hFrac * 6.0 - 0.35;
+    const fx = Math.sin(ang) * r;
+    const fz = Math.cos(ang) * r;
+    const fy = 1.0 + hFrac * bowlHeight;
     flashPositions[i * 3] = fx;
     flashPositions[i * 3 + 1] = fy;
     flashPositions[i * 3 + 2] = fz;
     flashMeta.push({
-      baseX: fx,
       baseY: fy,
-      baseZ: fz,
       freq: 2.2 + fRand() * 5.0,
       phase: fRand() * Math.PI * 2,
     });
@@ -944,28 +707,42 @@ export function createFull3DVenueEnvironment(params: {
   const flashPoints = new THREE.Points(flashGeo, flashMat);
   root.add(flashPoints);
 
+  let reactionBoost = 0;
+
   return {
     root,
+    triggerCrowdReaction: (intensity = 1.0) => {
+      reactionBoost = Math.min(1.5, Math.max(reactionBoost, intensity));
+    },
     update: (sec: number, dt: number) => {
-      ledTex.offset.x = (ledTex.offset.x + dt * 0.14) % 1;
+      ledTex.offset.x = (ledTex.offset.x + dt * (0.14 + reactionBoost * 0.12)) % 1;
       if (surf.animateDrift) {
         surf.map.offset.x = (surf.map.offset.x + dt * 0.04) % 1;
         surf.map.offset.y = (surf.map.offset.y + dt * 0.025) % 1;
         surf.bumpMap.offset.copy(surf.map.offset);
       }
-      // Subtle celebratory stadium crowd wave across rows
-      for (let i = 0; i < crowdStrips.length; i++) {
-        const cs = crowdStrips[i];
-        cs.mesh.position.y = cs.baseY + Math.max(0, Math.sin(sec * 4.5 + cs.phase)) * 0.07;
+
+      if (reactionBoost > 0.001) {
+        reactionBoost = Math.max(0, reactionBoost - dt * 0.65);
       }
-      // Twinkling stadium camera flashes (hide inactive points below floor cheaply)
+
+      // Twinkling camera flashes across the real packed stands (more intense during reactions!)
+      const threshold = 0.78 - reactionBoost * 0.24;
       const posAttr = flashGeo.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < flashCount; i++) {
         const fm = flashMeta[i];
         const pulse = Math.sin(sec * fm.freq + fm.phase) * Math.sin(sec * (fm.freq * 1.73) + fm.phase);
-        posAttr.setY(i, pulse > 0.78 ? fm.baseY : -50);
+        posAttr.setY(i, pulse > threshold ? fm.baseY : -50);
       }
       posAttr.needsUpdate = true;
+
+      // Subtle stadium brightness swell on reaction spikes
+      const glowMult = 1 + reactionBoost * 0.12;
+      standsMat.color.setRGB(
+        Math.min(1, baseStandsColor.r * glowMult),
+        Math.min(1, baseStandsColor.g * glowMult),
+        Math.min(1, baseStandsColor.b * glowMult)
+      );
     },
     dispose: () => {
       cancelled = true;
@@ -975,10 +752,11 @@ export function createFull3DVenueEnvironment(params: {
 }
 
 /**
- * Builds the Sculpted Architectural Championship Stage fallback matching our upgraded
- * `trophy-podium-baked.glb` 1:1 (flanking staircases, radial brushed-chrome ribs,
- * fluted trophy plinth, glowing `StageLED` front banner, and soaring overhead curved
- * championship truss arch with 7 spotlight cans).
+ * Builds the Sculpted Architectural Championship Stage fallback matching `trophy-podium-baked.glb` 1:1:
+ *  - Lower glossy dark slate floor roughness (0.28) so gold rings & players reflect softly
+ *  - 16 radial brushed-chrome ribs, flanking 2-step staircases, fluted titanium trophy plinth
+ *  - Scrolling `StageLED` front banner + soaring curved overhead championship truss arch
+ *  - 7 spotlight cans with soft low-opacity descending GLSL volumetric spotlight cones
  */
 export function buildArchitecturalTrophyStage(
   club: ClubIdentity,
@@ -987,18 +765,18 @@ export function buildArchitecturalTrophyStage(
   const group = new THREE.Group();
   const darkMetal = new THREE.MeshStandardMaterial({
     color: '#0F172A',
-    roughness: 0.34,
-    metalness: 0.76,
+    roughness: 0.3,
+    metalness: 0.78,
   });
   const slateTop = new THREE.MeshStandardMaterial({
     color: '#0A101D',
-    roughness: 0.42,
-    metalness: 0.32,
+    roughness: 0.28,
+    metalness: 0.36,
   });
   const chrome = new THREE.MeshStandardMaterial({
     color: '#94A3B8',
-    roughness: 0.22,
-    metalness: 0.88,
+    roughness: 0.2,
+    metalness: 0.9,
   });
   const housing = new THREE.MeshStandardMaterial({
     color: '#0B1120',
@@ -1146,4 +924,35 @@ export function buildArchitecturalTrophyStage(
   }
 
   return group;
+}
+
+/**
+ * Adds 5 soft, low-opacity descending GLSL volumetric spotlight cones aimed from the
+ * overhead championship truss arch lamps down onto the trophy pedestal & celebrating squad.
+ * Works identically on BOTH the Blender-baked `trophy-podium-baked.glb` and procedural stage!
+ */
+export function buildArchSpotlightCones(clubPrimary: string): THREE.Group {
+  const cones = new THREE.Group();
+  const archZ = -2.25;
+  const target = new THREE.Vector3(0, 0.95, 0);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 1; i <= 5; i++) {
+    const ang = Math.PI * 0.16 + (i / 6) * (Math.PI * 0.68);
+    const origin = new THREE.Vector3(Math.cos(ang) * 3.95, 0.22 + Math.sin(ang) * 3.82, archZ);
+    const dist = origin.distanceTo(target);
+    const cone = createVolumetricLightCone({
+      color: i === 3 ? '#FDE68A' : i % 2 === 0 ? clubPrimary : '#FEF3C7',
+      height: dist,
+      topRadius: 0.12,
+      bottomRadius: 1.25,
+      opacity: i === 3 ? 0.14 : 0.09,
+    });
+    const mid = origin.clone().add(target).multiplyScalar(0.5);
+    cone.position.copy(mid);
+    const dir = origin.clone().sub(target).normalize();
+    cone.quaternion.setFromUnitVectors(up, dir);
+    cones.add(cone);
+  }
+  return cones;
 }

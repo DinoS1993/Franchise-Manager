@@ -5,16 +5,15 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
 import {
-  BAKED_SET_PATHS,
   bindClipToSkeleton,
   findBestClip,
   instantiateNormalizedPlayer,
-  loadCachedGLB,
   loadSharedAnimationClips,
   pickSquadModelEntries,
 } from '../../three/playerAssetManager';
-import { getGraphicsQuality, makeContactShadow } from '../../three/renderCore';
+import { getGraphicsQuality, makeContactShadow, resolveAssetUrl } from '../../three/renderCore';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
+import { getVenueStandsTexture } from '../../utils/venueArt';
 
 export type CameraMode = 'broadcast' | 'tactical' | 'endzone';
 
@@ -722,117 +721,240 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     surface.receiveShadow = isHighQuality;
     scene.add(surface);
 
-    // Multi-Tiered Stadium Architecture + Cantilevered Roof (swapped cleanly if Blender-baked venue GLB exists)
-    const proceduralShellGroup = new THREE.Group();
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.4 });
+    // Unobstructed Angled 3D Photorealistic Stadium Grandstands (ZERO blocking ceiling beams, ZERO capsule pills!)
+    const standDisposables: (THREE.Texture | THREE.Material | THREE.BufferGeometry)[] = [];
+    const standsGroup = new THREE.Group();
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88, metalness: 0.08 });
+    const stairMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 });
+    const vomitoryMat = new THREE.MeshStandardMaterial({ color: 0x050914, roughness: 0.95 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.28, metalness: 0.85 });
+    const midRibbonMat = new THREE.MeshStandardMaterial({
+      color: homeColor,
+      emissive: new THREE.Color(homeColor),
+      emissiveIntensity: 1.05,
+      roughness: 0.24,
+    });
+    const baseStandsColor = new THREE.Color('#CFD8E6');
+    const standsPhotoMat = new THREE.MeshStandardMaterial({
+      color: baseStandsColor.clone(),
+      roughness: 0.85,
+      metalness: 0.04,
+      side: THREE.FrontSide,
+    });
+    standDisposables.push(concreteMat, stairMat, vomitoryMat, railMat, midRibbonMat, standsPhotoMat);
 
-    for (let tier = 0; tier < 4; tier++) {
-      const y = 0.8 + tier * 1.45;
-      const zBack = -(halfWid + 3.4 + tier * 1.6);
-      const stepFar = new THREE.Mesh(new THREE.BoxGeometry(dims.length + 10, 1.4, 1.7), concreteMat);
-      stepFar.position.set(0, y, zBack);
-      proceduralShellGroup.add(stepFar);
-
-      const xSide = halfLen + 3.4 + tier * 1.6;
-      const stepL = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.4, dims.width + 8), concreteMat);
-      stepL.position.set(-xSide, y, 0);
-      const stepR = stepL.clone();
-      stepR.position.x = xSide;
-      proceduralShellGroup.add(stepL, stepR);
-    }
-
-    // Cantilevered Far Roof Canopy & Truss Glow
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(dims.length + 14, 0.5, 9), roofMat);
-    roof.position.set(0, 10.6, -(halfWid + 6.5));
-    roof.rotation.x = 0.14;
-    proceduralShellGroup.add(roof);
-    scene.add(proceduralShellGroup);
-
-    // Auto-mount optional Blender-baked venue shell if generated in `public/models/baked/`
-    const bakedVenuePath = dims.isPool
-      ? BAKED_SET_PATHS.matchAquatic
-      : dims.isIndoor
-        ? BAKED_SET_PATHS.matchIndoor
-        : BAKED_SET_PATHS.matchOutdoor;
-    void loadCachedGLB(bakedVenuePath).then((bakedVenue) => {
-      if (disposed || !bakedVenue) return;
-      const shell = bakedVenue.scene.clone(true);
-      // Scale smoothly to match the active sport's venue footprint
-      const refLength = dims.isPool ? 30 : dims.isIndoor ? 34 : 56;
-      const refWidth = dims.isPool ? 20 : dims.isIndoor ? 20 : 36;
-      shell.scale.set(dims.length / refLength, 1, dims.width / refWidth);
-      shell.traverse((obj) => {
-        const m = obj as THREE.Mesh;
-        if (!m.isMesh) return;
-        const n = m.name.toLowerCase();
-        if (n.includes('arenaribbon')) {
-          m.material = new THREE.MeshStandardMaterial({
-            color: homeColor,
-            emissive: new THREE.Color(homeColor),
-            emissiveIntensity: 1.25,
-            roughness: 0.25,
-          });
-        } else if (!n.includes('_night')) {
-          const srcMat = Array.isArray(m.material) ? m.material[0] : m.material;
-          if (srcMat instanceof THREE.MeshStandardMaterial) {
-            const dimmed = srcMat.clone();
-            dimmed.color.set('#334155');
-            dimmed.roughness = 0.86;
-            m.material = dimmed;
-          }
-        }
-      });
-      proceduralShellGroup.visible = false;
-      scene.add(shell);
+    // Load sport-specific horizon-cropped photorealistic packed stands texture (lower/mid crowd rows v=0..0.72)
+    const standsLoader = new THREE.TextureLoader();
+    standsLoader.load(resolveAssetUrl(getVenueStandsTexture(sportId)), (tex) => {
+      if (disposed) {
+        tex.dispose();
+        return;
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(1.6, 0.72);
+      tex.anisotropy = 4;
+      standDisposables.push(tex);
+      standsPhotoMat.map = tex;
+      standsPhotoMat.needsUpdate = true;
     });
 
-    // Realistic Night-Lit Stadium Spectators (dark silhouette crowd with subtle club scarf accents)
-    const fanCount = 960;
-    const fanGeo = new THREE.CapsuleGeometry(0.18, 0.34, 4, 8);
-    const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.05 });
-    const fanMesh = new THREE.InstancedMesh(fanGeo, fanMat, fanCount);
-    const fanMeta: { x: number; y: number; z: number; phase: number }[] = [];
-    const dummy = new THREE.Object3D();
-    const fanPalette = [
-      new THREE.Color('#1E293B'),
-      new THREE.Color('#334155'),
-      new THREE.Color(homeColor).multiplyScalar(0.55),
-      new THREE.Color('#1E293B'),
-      new THREE.Color(awayColor).multiplyScalar(0.45),
-      new THREE.Color('#475569'),
-    ];
+    // Sloped 3D Grandstand Ramps (Far touchline + Left & Right ends — 100% open on camera nearside!)
+    const standSlopeH = 11.5;
+    const standTilt = 0.54; // ~31° classic stadium rake angled cleanly toward broadcast camera
+    const farStandGeo = new THREE.PlaneGeometry(dims.length + 14, standSlopeH);
+    const sideStandGeo = new THREE.PlaneGeometry(dims.width + 10, standSlopeH);
+    standDisposables.push(farStandGeo, sideStandGeo);
 
-    let fi = 0;
-    for (let tier = 0; tier < 4 && fi < fanCount; tier++) {
-      const y = 1.85 + tier * 1.45;
-      const zFar = -(halfWid + 3.4 + tier * 1.6);
-      // Far stand crowd
-      for (let x = -halfLen - 2; x <= halfLen + 2 && fi < fanCount; x += 0.95) {
-        dummy.position.set(x, y, zFar);
-        dummy.updateMatrix();
-        fanMesh.setMatrixAt(fi, dummy.matrix);
-        fanMesh.setColorAt(fi, fanPalette[fi % fanPalette.length]);
-        fanMeta.push({ x, y, z: zFar, phase: fi * 0.37 });
-        fi++;
-      }
-      // Left & Right end stands
-      for (const side of [-1, 1]) {
-        const xEnd = side * (halfLen + 3.4 + tier * 1.6);
-        for (let z = -halfWid; z <= halfWid && fi < fanCount; z += 1.15) {
-          dummy.position.set(xEnd, y, z);
-          dummy.updateMatrix();
-          fanMesh.setMatrixAt(fi, dummy.matrix);
-          fanMesh.setColorAt(fi, fanPalette[(fi + (side > 0 ? 2 : 0)) % fanPalette.length]);
-          fanMeta.push({ x: xEnd, y, z, phase: fi * 0.41 });
-          fi++;
-        }
+    const farStand = new THREE.Mesh(farStandGeo, standsPhotoMat);
+    farStand.position.set(0, 0.9 + (standSlopeH * Math.cos(standTilt)) / 2, -(halfWid + 2.7 + (standSlopeH * Math.sin(standTilt)) / 2));
+    farStand.rotation.x = -standTilt;
+    standsGroup.add(farStand);
+
+    for (const side of [-1, 1]) {
+      const sideStand = new THREE.Mesh(sideStandGeo, standsPhotoMat);
+      sideStand.position.set(
+        side * (halfLen + 2.7 + (standSlopeH * Math.sin(standTilt)) / 2),
+        0.9 + (standSlopeH * Math.cos(standTilt)) / 2,
+        -1.0
+      );
+      sideStand.rotation.order = 'YXZ';
+      sideStand.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+      sideStand.rotation.x = -standTilt;
+      standsGroup.add(sideStand);
+    }
+
+    // Architectural Breakup: Vertical Concrete Stair Aisles (every ~11m), Recessed Vomitories, Front Railings & Mid-Tier LED Ribbon
+    const aisleSpacing = Math.max(9.5, dims.length / 4.2);
+    const aisleGeo = new THREE.BoxGeometry(0.95, standSlopeH * 0.96, 0.14);
+    const vomGeo = new THREE.BoxGeometry(2.3, 1.85, 0.45);
+    standDisposables.push(aisleGeo, vomGeo);
+
+    for (let ax = -halfLen; ax <= halfLen + 0.1; ax += aisleSpacing) {
+      const aisle = new THREE.Mesh(aisleGeo, stairMat);
+      aisle.position.set(ax, 0.92 + (standSlopeH * Math.cos(standTilt)) / 2, -(halfWid + 2.62 + (standSlopeH * Math.sin(standTilt)) / 2));
+      aisle.rotation.x = -standTilt;
+      standsGroup.add(aisle);
+
+      if (Math.abs(ax) < halfLen - 2) {
+        const vom = new THREE.Mesh(vomGeo, vomitoryMat);
+        vom.position.set(ax, 4.4, -(halfWid + 4.9));
+        standsGroup.add(vom);
       }
     }
-    fanMesh.count = fi;
-    fanMesh.instanceMatrix.needsUpdate = true;
-    if (fanMesh.instanceColor) fanMesh.instanceColor.needsUpdate = true;
-    scene.add(fanMesh);
+
+    // Thin front-edge tier railing + glowing mid-tier club LED fascia ribbon
+    const frontRailGeo = new THREE.BoxGeometry(dims.length + 12, 0.08, 0.08);
+    const midRibbonGeo = new THREE.BoxGeometry(dims.length + 14, 0.42, 0.14);
+    standDisposables.push(frontRailGeo, midRibbonGeo);
+
+    const frontRail = new THREE.Mesh(frontRailGeo, railMat);
+    frontRail.position.set(0, 1.15, -(halfWid + 2.65));
+    standsGroup.add(frontRail);
+
+    const midRibbon = new THREE.Mesh(midRibbonGeo, midRibbonMat);
+    midRibbon.position.set(0, 5.85, -(halfWid + 5.7));
+    standsGroup.add(midRibbon);
+
+    // Dark rear concourse wall capping the top of the far stand cleanly (no sky leak)
+    const rearWallGeo = new THREE.BoxGeometry(dims.length + 22, 12.0, 0.6);
+    standDisposables.push(rearWallGeo);
+    const rearWall = new THREE.Mesh(rearWallGeo, concreteMat);
+    rearWall.position.set(0, 6.0, -(halfWid + 9.2));
+    standsGroup.add(rearWall);
+
+    scene.add(standsGroup);
+
+    // Optional 1-Draw-Call Vertex-Shader InstancedMesh Front-Row Crowd (auto-loads if `crowd_atlas.png` is rendered via Blender)
+    const crowdUniforms = {
+      uTime: { value: 0 },
+      uReaction: { value: 0 },
+    };
+    let crowdReactionLevel = 0;
+    const triggerCrowdReaction = (intensity = 1.0) => {
+      crowdReactionLevel = Math.min(1.5, Math.max(crowdReactionLevel, intensity));
+    };
+
+    standsLoader.load(
+      resolveAssetUrl('assets/venues/crowd_atlas.png'),
+      (atlasTex) => {
+        if (disposed) {
+          atlasTex.dispose();
+          return;
+        }
+        atlasTex.colorSpace = THREE.SRGBColorSpace;
+        standDisposables.push(atlasTex);
+
+        const rowSpecs: { x: number; y: number; z: number; rotY: number; scale: number; phase: number; tile: number; color: THREE.Color }[] = [];
+        const homeCol = new THREE.Color(homeColor);
+        const awayCol = new THREE.Color(awayColor);
+        const neutralCols = [new THREE.Color('#334155'), new THREE.Color('#475569'), new THREE.Color('#1E293B')];
+
+        let idx = 0;
+        for (let row = 0; row < 3; row++) {
+          const ry = 1.45 + row * 1.18;
+          const rz = -(halfWid + 3.05 + row * 0.72);
+          for (let x = -halfLen - 2; x <= halfLen + 2; x += 0.92) {
+            // Leave gaps cleanly over vertical concrete stair aisles
+            const aisleDist = Math.abs((((x + halfLen) % aisleSpacing) + aisleSpacing) % aisleSpacing);
+            if (aisleDist < 0.7 || aisleDist > aisleSpacing - 0.7) continue;
+            const rPick = ((idx * 37) % 100) / 100;
+            const tint =
+              rPick < 0.65
+                ? homeCol
+                : rPick < 0.8
+                  ? awayCol
+                  : neutralCols[idx % neutralCols.length];
+            rowSpecs.push({
+              x: x + (((idx * 19) % 11) - 5) * 0.04,
+              y: ry,
+              z: rz + (((idx * 23) % 7) - 3) * 0.03,
+              rotY: (((idx * 13) % 9) - 4) * 0.04,
+              scale: 0.92 + ((idx * 29) % 17) * 0.01,
+              phase: idx * 0.63,
+              tile: idx % 8,
+              color: tint,
+            });
+            idx++;
+          }
+        }
+
+        if (rowSpecs.length === 0) return;
+        const quadGeo = new THREE.PlaneGeometry(0.85, 1.35);
+        const tileOffsets = new Float32Array(rowSpecs.length * 2);
+        const phases = new Float32Array(rowSpecs.length);
+        for (let i = 0; i < rowSpecs.length; i++) {
+          const t = rowSpecs[i].tile;
+          tileOffsets[i * 2] = (t % 4) * 0.25;
+          tileOffsets[i * 2 + 1] = Math.floor(t / 4) * 0.5;
+          phases[i] = rowSpecs[i].phase;
+        }
+        quadGeo.setAttribute('aTileOffset', new THREE.InstancedBufferAttribute(tileOffsets, 2));
+        quadGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+
+        const atlasMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uMap: { value: atlasTex },
+            uTime: crowdUniforms.uTime,
+            uReaction: crowdUniforms.uReaction,
+          },
+          vertexShader: `
+            attribute vec2 aTileOffset;
+            attribute float aPhase;
+            uniform float uTime;
+            uniform float uReaction;
+            varying vec2 vUv;
+            varying vec3 vColor;
+            void main() {
+              vUv = vec2(uv.x * 0.25 + aTileOffset.x, uv.y * 0.5 + aTileOffset.y);
+              vColor = instanceColor;
+              vec3 pos = position;
+              float swaySpeed = 2.6 + uReaction * 6.5;
+              float swayAmp = 0.035 + uReaction * 0.24;
+              float wave = sin(uTime * swaySpeed + aPhase);
+              pos.y += max(0.0, wave) * swayAmp * uv.y;
+              pos.x += cos(uTime * 1.9 + aPhase) * 0.025 * uv.y;
+              vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(pos, 1.0);
+              gl_Position = projectionMatrix * mvPosition;
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uMap;
+            varying vec2 vUv;
+            varying vec3 vColor;
+            void main() {
+              vec4 tex = texture2D(uMap, vUv);
+              if (tex.a < 0.35) discard;
+              vec3 tinted = tex.rgb * mix(vec3(0.85), vColor * 1.15, 0.55);
+              gl_FragColor = vec4(tinted * 0.86, tex.a);
+            }
+          `,
+          transparent: true,
+          side: THREE.DoubleSide,
+        });
+        standDisposables.push(quadGeo, atlasMat);
+
+        const crowdQuadMesh = new THREE.InstancedMesh(quadGeo, atlasMat, rowSpecs.length);
+        const cDummy = new THREE.Object3D();
+        for (let i = 0; i < rowSpecs.length; i++) {
+          const sp = rowSpecs[i];
+          cDummy.position.set(sp.x, sp.y, sp.z);
+          cDummy.rotation.set(0, sp.rotY, 0);
+          cDummy.scale.setScalar(sp.scale);
+          cDummy.updateMatrix();
+          crowdQuadMesh.setMatrixAt(i, cDummy.matrix);
+          crowdQuadMesh.setColorAt(i, sp.color);
+        }
+        crowdQuadMesh.instanceMatrix.needsUpdate = true;
+        if (crowdQuadMesh.instanceColor) crowdQuadMesh.instanceColor.needsUpdate = true;
+        scene.add(crowdQuadMesh);
+      },
+      undefined,
+      () => {
+        // Optional crowd_atlas.png not generated yet — photorealistic stands render cleanly on their own
+      }
+    );
 
     // Team Dugouts / Technical Benches on Far Touchline
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 });
@@ -1877,14 +1999,17 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         carrierRing.position.z = carrier.root.position.z;
 
         if (isScorePulse) {
-          for (let i = 0; i < fanMeta.length; i++) {
-            const fm = fanMeta[i];
-            dummy.position.set(fm.x, fm.y + Math.abs(Math.sin(t * 10 + fm.phase)) * 0.55, fm.z);
-            dummy.updateMatrix();
-            fanMesh.setMatrixAt(i, dummy.matrix);
-          }
-          fanMesh.instanceMatrix.needsUpdate = true;
+          triggerCrowdReaction(1.25);
         }
+        crowdReactionLevel = Math.max(0, crowdReactionLevel - dt * 0.85);
+        crowdUniforms.uTime.value = t;
+        crowdUniforms.uReaction.value = crowdReactionLevel;
+        const glow = 1 + crowdReactionLevel * 0.16;
+        standsPhotoMat.color.setRGB(
+          Math.min(1, baseStandsColor.r * glow),
+          Math.min(1, baseStandsColor.g * glow),
+          Math.min(1, baseStandsColor.b * glow)
+        );
       }
 
       // Smooth dt-independent camera tracking (works cleanly even while paused if switching camera mode)
@@ -1929,6 +2054,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       trailGeo.dispose();
       trailMat.dispose();
       impactRingMat.dispose();
+      for (const d of standDisposables) d.dispose();
       renderer.dispose();
     };
   }, [sportId, homeColor, awayColor, userIsHome, userFormation, theme, modelUrl]);

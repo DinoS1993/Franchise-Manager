@@ -557,6 +557,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         // Act 3: Standing atop the sculpted 3D unveiling dais (y = 0.18m) inside the real 3D stadium
         athleteRig.container.position.set(0, 0.18, 0);
         standingShadow.visible = false;
+        venueHandle.triggerCrowdReaction(1.0);
         activeAction = crossFadeAction(activeAction, debutAction ?? photoAction, 0.22);
       }
     };

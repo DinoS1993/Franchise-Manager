@@ -280,8 +280,8 @@ def build():
         unbaked,
         os.path.join(BAKED_DIR, "trophy-podium-baked.glb"),
         tex_size=2048,
-        baked_roughness=0.44,
-        baked_metallic=0.28,
+        baked_roughness=0.28,
+        baked_metallic=0.30,
         mesh_name="BakedArchitecture_Night",
     )
 

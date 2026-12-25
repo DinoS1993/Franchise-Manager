@@ -40,6 +40,45 @@ from bake_utils import (
 )
 
 
+def add_stands_architectural_breakup(baked, half_l, half_w, num_tiers, tier_h, tier_d, y_start, z_base):
+    """Adds vertical concrete stair aisles (~12m), recessed dark vomitory portals & front tier railing."""
+    mat_stair = make_pbr_mat("ConcreteAisle", (0.12, 0.14, 0.18), roughness=0.80, noise_scale=5.0, noise_color_var=0.14)
+    mat_vom = make_pbr_mat("VomitoryVoid", (0.012, 0.016, 0.026), roughness=0.95)
+    mat_rail = make_pbr_mat("TierRailing", (0.35, 0.40, 0.48), roughness=0.28, metallic=0.88)
+
+    aisle_step = max(10.0, (half_l * 2) / 4.5)
+    x = -half_l
+    while x <= half_l + 0.1:
+        for tier in range(num_tiers):
+            bpy.ops.mesh.primitive_cube_add(
+                size=1,
+                location=(x, y_start + tier * tier_d - 0.12, z_base + tier * tier_h + 0.08),
+            )
+            st = bpy.context.active_object
+            st.scale = (1.15, tier_d * 0.96, tier_h * 0.94)
+            st.data.materials.append(mat_stair)
+            baked.append(st)
+
+        # Dark recessed vomitory entrance mid-stand
+        if abs(x) < half_l - 2.0:
+            bpy.ops.mesh.primitive_cube_add(
+                size=1,
+                location=(x, y_start + 2.2 * tier_d, z_base + 2.5 * tier_h),
+            )
+            vom = bpy.context.active_object
+            vom.scale = (2.2, 1.4, 2.0)
+            vom.data.materials.append(mat_vom)
+            baked.append(vom)
+        x += aisle_step
+
+    # Front-edge metallic safety railing along the lower stand lip
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y_start - 0.78, z_base + 0.45))
+    rail = bpy.context.active_object
+    rail.scale = (half_l * 2 + 8, 0.06, 0.08)
+    rail.data.materials.append(mat_rail)
+    baked.append(rail)
+
+
 def build_outdoor_stadium():
     reset_scene()
     bg = bpy.context.scene.world.node_tree.nodes.get("Background")
@@ -91,6 +130,8 @@ def build_outdoor_stadium():
             ss.scale = (1.56, half_w * 2 + 6, 1.14)
             ss.data.materials.append(mat_seat if tier % 2 else mat_concrete)
             baked.append(ss)
+
+    add_stands_architectural_breakup(baked, half_l, half_w, 5, 1.18, 1.48, half_w + 3.0, 0.70)
 
     # Illuminated VIP Executive Suite Concourse Ring separating Lower & Upper Bowls
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 10.6, 6.9))
@@ -264,6 +305,8 @@ def build_indoor_arena():
             ss.data.materials.append(mat_bowl if tier % 2 else mat_concrete)
             baked.append(ss)
 
+    add_stands_architectural_breakup(baked, half_l, half_w, 5, 1.10, 1.35, half_w + 2.5, 0.62)
+
     # Luxury glass suite level
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 9.4, 6.4))
     sf = bpy.context.active_object
@@ -294,38 +337,28 @@ def build_indoor_arena():
             us.data.materials.append(mat_bowl)
             baked.append(us)
 
-    # Ceiling steel rafters + glowing arena light bays (z=16.2m clears match camera cleanly)
-    for rx in (-16, -8, 0, 8, 16):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(rx, 2.0, 16.5))
-        beam = bpy.context.active_object
-        beam.scale = (0.48, half_w * 2 + 18, 0.58)
-        beam.data.materials.append(mat_rafter)
-        baked.append(beam)
+    # Far-side upper roof beams ONLY (strictly behind far bowl so broadcast match camera NEVER clips!)
+    bpy.ops.mesh.primitive_cube_add(
+        size=1, location=(0, half_w + 9.5, 13.8), rotation=(math.radians(-6), 0, 0)
+    )
+    far_canopy = bpy.context.active_object
+    far_canopy.scale = (half_l * 2 + 18, 9.5, 0.5)
+    far_canopy.data.materials.append(mat_rafter)
+    baked.append(far_canopy)
 
-        for ly in (-4.0, 4.0):
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(rx, ly, 16.1))
-            lb = bpy.context.active_object
-            lb.scale = (1.8, 0.75, 0.14)
-            lb.data.materials.append(mat_ceil_light)
-            baked.append(lb)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 5.2, 13.1))
+    lb = bpy.context.active_object
+    lb.scale = (half_l * 2 + 10, 0.45, 0.25)
+    lb.data.materials.append(mat_ceil_light)
+    baked.append(lb)
 
-    # Suspended 4-sided Center-Hung Jumbotron housing (z=12.4m — visible in Trophy Lift & Signing Act 3!)
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 12.6))
-    jumbo = bpy.context.active_object
-    jumbo.scale = (5.4, 3.6, 2.4)
-    add_bevel(jumbo, 0.12, 2)
-    jumbo.data.materials.append(mat_rafter)
-    baked.append(jumbo)
-
-    # Dynamic glowing LED ribbons (`ArenaRibbon`) at court perimeter, suite fascia, and Jumbotron rim
+    # Dynamic glowing LED ribbons (`ArenaRibbon`) at court perimeter & suite fascia
     mat_ribbon = make_pbr_mat(
         "ArenaRibbonMat", (0.2, 0.72, 1.0), emission=(0.2, 0.72, 1.0), emission_strength=1.8
     )
     for idx, (loc, scl) in enumerate([
         ((0, half_w + 1.85, 0.75), (half_l * 2 + 3, 0.14, 0.65)),
         ((0, half_w + 8.8, 5.55), (half_l * 2 + 12, 0.14, 0.45)),
-        ((0, -1.85, 12.6), (4.8, 0.08, 1.8)),
-        ((0, 1.85, 12.6), (4.8, 0.08, 1.8)),
     ]):
         bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
         rib = bpy.context.active_object
@@ -429,20 +462,21 @@ def build_aquatic_hall():
             gs.data.materials.append(mat_balcony)
             baked.append(gs)
 
-    # Soaring overhead natatorium architectural ribs + skylight LED bays
-    for ax in (-14, -7, 0, 7, 14):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(ax, 1.5, 14.8))
-        rib = bpy.context.active_object
-        rib.scale = (0.55, half_w * 2 + 18, 0.70)
-        add_bevel(rib, 0.04, 2)
-        rib.data.materials.append(mat_arch)
-        baked.append(rib)
+    add_stands_architectural_breakup(baked, half_l, half_w, 4, 1.18, 1.40, half_w + 4.8, 1.15)
 
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(ax, 1.5, 14.35))
-        lt = bpy.context.active_object
-        lt.scale = (0.32, half_w * 2 + 10, 0.14)
-        lt.data.materials.append(mat_sky_led)
-        baked.append(lt)
+    # Far-side roof overhang ONLY (never crosses over the pool between broadcast camera and water!)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 8.5, 12.2))
+    rib = bpy.context.active_object
+    rib.scale = (half_l * 2 + 12, 8.5, 0.60)
+    add_bevel(rib, 0.04, 2)
+    rib.data.materials.append(mat_arch)
+    baked.append(rib)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 5.0, 11.7))
+    lt = bpy.context.active_object
+    lt.scale = (half_l * 2 + 10, 0.35, 0.16)
+    lt.data.materials.append(mat_sky_led)
+    baked.append(lt)
 
     # Dynamic aquatic scoreboard ribbon (`ArenaRibbon`)
     mat_ribbon = make_pbr_mat(

@@ -33,6 +33,32 @@ export function getCeremonyVenueBackdrop(sportId: SportId | 'pvp'): string {
 }
 
 /**
+ * Returns the horizon-cropped photorealistic stadium/arena stands & crowd texture
+ * (strictly above the playing-surface horizon) mounted behind 3D LED ad-boards in
+ * Trophy Lift, Signing Act 3, and Live 3D Match Engine.
+ */
+export function getVenueStandsTexture(sportId: SportId | 'pvp'): string {
+  switch (sportId) {
+    case 'football':
+    case 'womens_football':
+      return '/assets/venues/stands_football.jpg';
+    case 'basketball':
+      return '/assets/venues/stands_basketball.jpg';
+    case 'ice_hockey':
+      return '/assets/venues/stands_hockey.jpg';
+    case 'water_polo':
+      return '/assets/venues/stands_waterpolo.jpg';
+    case 'handball':
+    case 'volleyball':
+      return '/assets/venues/stands_indoor_court.jpg';
+    case 'tennis':
+      return '/assets/venues/stands_tennis.jpg';
+    case 'pvp':
+      return '/assets/venues/stands_legend.jpg';
+  }
+}
+
+/**
  * Returns the architectural progression image for a facility based on its visual tier
  * (Early Tier 0-II vs. Elite/Iconic Tier III-IV).
  */

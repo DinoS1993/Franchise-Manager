@@ -24,6 +24,7 @@ import {
 } from '../../three/playerAssetManager';
 import {
   buildArchitecturalTrophyStage,
+  buildArchSpotlightCones,
   createFull3DVenueEnvironment,
   createPerimeterLedTexture,
 } from '../../three/venue3DBuilder';
@@ -172,6 +173,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const podiumHolder = new THREE.Group();
     scene.add(podiumHolder);
     podiumHolder.add(buildArchitecturalTrophyStage(club, stageLedTex));
+    scene.add(buildArchSpotlightCones(club.primaryColor));
+    venueHandle.triggerCrowdReaction(0.85);
 
     let usedBakedPodium = false;
     void loadCachedGLB(BAKED_SET_PATHS.trophyPodium).then((baked) => {
@@ -201,12 +204,11 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         } else if (n.includes('stageled')) {
           mesh.material = stageLedMat;
         } else if (!n.includes('_night')) {
-          // Guard against bright center-spot glare on legacy trophy-podium bakes before re-running Blender
           const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
           if (srcMat instanceof THREE.MeshStandardMaterial) {
             const toned = srcMat.clone();
             toned.color.set('#7A879C');
-            toned.roughness = Math.max(0.5, toned.roughness);
+            toned.roughness = 0.3;
             mesh.material = toned;
           }
         }
