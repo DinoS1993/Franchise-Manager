@@ -442,7 +442,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               ? 'Press Conference · Official Contract'
               : act === 2
                 ? 'Official Club Photo-Op'
-                : `${sportConfig.shortName} Arena Gear Debut`}
+                : `${sportConfig.shortName} Stadium Unveiling`}
           </span>
         </div>
       </div>

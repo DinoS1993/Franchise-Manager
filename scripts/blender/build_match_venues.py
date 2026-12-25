@@ -1,10 +1,19 @@
 """
-Builds & Cycles-bakes all 3 Live 3D Match Venue shells matched 1:1 to `Match3DScene.tsx` bounds:
+Builds & Cycles-bakes all 3 Full-3D Sport Venue shells (2K WebP lightmaps) matched 1:1
+to `Match3DScene.tsx`, `TrophyCeremony3DStage.tsx`, and `StarSigning3DStage.tsx` (Act 3):
+
   1. `public/models/baked/match-stadium-outdoor.glb` (ref footprint 56x36 — Football, Women's Football, Tennis)
-     * Nearside roof cutaway verified from High Sideline Broadcast camera so pitch is NEVER blocked!
-  2. `public/models/baked/match-arena-indoor.glb` (ref footprint 34x20 — Basketball, Handball, Volleyball, Ice Hockey)
-     * Includes unbaked `ArenaRibbon` LED perimeter strip for dynamic club tinting.
+     * 2-tier concrete/seating grandstands + illuminated VIP executive suite concourse + cantilevered
+       ribbed steel roof canopy + 4 towering corner LED floodlight banks + dynamic `ArenaRibbon`.
+     * Nearside roof stays cutaway so High Sideline Broadcast camera NEVER clips the pitch!
+
+  2. `public/models/baked/match-arena-indoor.glb` (ref footprint 34x20 — Basketball, Handball, Volleyball, Hockey)
+     * Enclosed 2-tier NBA/EuroLeague seating bowl + glass suite fascia + steel ceiling trusses +
+       4-sided hanging Jumbotron + dynamic `ArenaRibbon` LED perimeter & suite fascia.
+
   3. `public/models/baked/match-aquatic-hall.glb` (ref footprint 30x20 — Water Polo)
+     * Ceramic-tiled wet pool deck + beveled pool coping + 8 Olympic starting blocks + elevated
+       spectator gallery + soaring arched steel natatorium roof ribs + overhead LED light banks.
 
 Run locally:
   blender --background --python scripts/blender/build_match_venues.py
@@ -37,58 +46,174 @@ def build_outdoor_stadium():
     unbaked = []
 
     half_l, half_w = 28.0, 18.0  # 56 x 36 reference footprint
-    mat_concrete = make_pbr_mat("Concrete", (0.14, 0.17, 0.23), roughness=0.86)
-    mat_seat = make_pbr_mat("SeatTier", (0.09, 0.14, 0.24), roughness=0.72)
-    mat_roof = make_pbr_mat("RoofSteel", (0.20, 0.25, 0.34), roughness=0.38, metallic=0.65)
-    mat_pylon = make_pbr_mat("FloodlightPylon", (0.25, 0.28, 0.34), roughness=0.35, metallic=0.75)
+    mat_concrete = make_pbr_mat(
+        "StadiumConcrete", (0.14, 0.17, 0.22), roughness=0.82,
+        noise_scale=2.5, noise_color_var=0.14, bump_strength=0.05
+    )
+    mat_seat = make_pbr_mat(
+        "StadiumSeats", (0.07, 0.12, 0.23), roughness=0.68,
+        noise_scale=9.0, noise_color_var=0.18, bump_strength=0.04
+    )
+    mat_suite_glass = make_pbr_mat(
+        "SuiteGlass", (0.95, 0.85, 0.62), roughness=0.14, metallic=0.35,
+        emission=(0.95, 0.82, 0.55), emission_strength=1.5
+    )
+    mat_roof = make_pbr_mat(
+        "RoofSteel", (0.20, 0.25, 0.34), roughness=0.34, metallic=0.72,
+        noise_scale=5.0, noise_color_var=0.10, pattern="BRUSHED"
+    )
+    mat_pylon = make_pbr_mat(
+        "FloodlightPylon", (0.24, 0.28, 0.35), roughness=0.30, metallic=0.80
+    )
+    mat_flood_emit = make_pbr_mat(
+        "FloodlightBank", (1.0, 0.98, 0.92), emission=(1.0, 0.98, 0.92), emission_strength=10.0
+    )
+    mat_wall_dark = make_pbr_mat("ConcourseDark", (0.04, 0.06, 0.10), roughness=0.88)
 
-    # 4 tiered grandstands on Far (+Y in Blender = -Z in Three.js), Left (-X), Right (+X)
-    # Nearside (-Y in Blender = +Z broadcast camera side) stays low & open so camera NEVER clips!
+    # Lower Bowl (5 tiers) + Upper Bowl (4 tiers) on Far (+Y), Left (-X), Right (+X)
     for tier in range(5):
-        z_h = 0.75 + tier * 1.35
-        y_far = half_w + 3.2 + tier * 1.55
+        z_h = 0.70 + tier * 1.18
+        y_far = half_w + 3.0 + tier * 1.48
         bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y_far, z_h))
-        far_step = bpy.context.active_object
-        far_step.scale = (half_l * 2 + 12, 1.65, 1.30)
-        far_step.data.materials.append(mat_seat if tier % 2 else mat_concrete)
-        baked.append(far_step)
+        s = bpy.context.active_object
+        s.scale = (half_l * 2 + 12, 1.56, 1.14)
+        s.data.materials.append(mat_seat if tier % 2 else mat_concrete)
+        baked.append(s)
 
-        x_side = half_l + 3.2 + tier * 1.55
+        x_side = half_l + 3.0 + tier * 1.48
         for side in (-1, 1):
             bpy.ops.mesh.primitive_cube_add(size=1, location=(side * x_side, 1.5, z_h))
-            side_step = bpy.context.active_object
-            side_step.scale = (1.65, half_w * 2 + 6, 1.30)
-            side_step.data.materials.append(mat_seat if tier % 2 else mat_concrete)
-            baked.append(side_step)
+            ss = bpy.context.active_object
+            ss.scale = (1.56, half_w * 2 + 6, 1.14)
+            ss.data.materials.append(mat_seat if tier % 2 else mat_concrete)
+            baked.append(ss)
 
-    # Cantilevered roof canopy ONLY on far stand + end stands (nearside kept open for broadcast camera)
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 7.5, 11.4), rotation=(math.radians(-8), 0, 0))
+    # Illuminated VIP Executive Suite Concourse Ring separating Lower & Upper Bowls
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 10.6, 6.9))
+    vip_far = bpy.context.active_object
+    vip_far.scale = (half_l * 2 + 14, 1.2, 1.5)
+    vip_far.data.materials.append(mat_suite_glass)
+    baked.append(vip_far)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 10.6), 1.5, 6.9))
+        vip_s = bpy.context.active_object
+        vip_s.scale = (1.2, half_w * 2 + 8, 1.5)
+        vip_s.data.materials.append(mat_suite_glass)
+        baked.append(vip_s)
+
+    # Upper Bowl (4 steep tiers)
+    for tier in range(4):
+        z_h = 8.4 + tier * 1.42
+        y_far = half_w + 11.4 + tier * 1.50
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y_far, z_h))
+        u = bpy.context.active_object
+        u.scale = (half_l * 2 + 18, 1.58, 1.38)
+        u.data.materials.append(mat_seat if tier % 2 == 0 else mat_concrete)
+        baked.append(u)
+
+        x_side = half_l + 11.4 + tier * 1.50
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * x_side, 1.5, z_h))
+            us = bpy.context.active_object
+            us.scale = (1.58, half_w * 2 + 10, 1.38)
+            us.data.materials.append(mat_seat if tier % 2 == 0 else mat_concrete)
+            baked.append(us)
+
+    # Back stadium enclosure wall behind upper bowl so sky never leaks under stands
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 17.5, 7.6))
+    bw = bpy.context.active_object
+    bw.scale = (half_l * 2 + 34, 0.8, 15.2)
+    bw.data.materials.append(mat_wall_dark)
+    baked.append(bw)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 17.5), 1.5, 7.6))
+        sw = bpy.context.active_object
+        sw.scale = (0.8, half_w * 2 + 34, 15.2)
+        sw.data.materials.append(mat_wall_dark)
+        baked.append(sw)
+
+    # Cantilevered ribbed steel roof canopy (Far + Left + Right; nearside open for match camera)
+    bpy.ops.mesh.primitive_cube_add(
+        size=1, location=(0, half_w + 11.5, 15.6), rotation=(math.radians(-7), 0, 0)
+    )
     far_roof = bpy.context.active_object
-    far_roof.scale = (half_l * 2 + 16, 10.5, 0.45)
-    add_bevel(far_roof, 0.06, 2)
+    far_roof.scale = (half_l * 2 + 24, 13.5, 0.55)
+    add_bevel(far_roof, 0.08, 2)
     far_roof.data.materials.append(mat_roof)
     baked.append(far_roof)
 
-    # 4 corner floodlight pylons
+    # Roof underside glowing stadium light strip along far fascia
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 5.2, 14.5))
+    roof_light = bpy.context.active_object
+    roof_light.scale = (half_l * 2 + 12, 0.55, 0.35)
+    roof_light.data.materials.append(mat_flood_emit)
+    baked.append(roof_light)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(
+            size=1,
+            location=(side * (half_l + 11.5), 1.5, 15.6),
+            rotation=(0, math.radians(side * 7), 0),
+        )
+        side_roof = bpy.context.active_object
+        side_roof.scale = (13.5, half_w * 2 + 16, 0.55)
+        add_bevel(side_roof, 0.08, 2)
+        side_roof.data.materials.append(mat_roof)
+        baked.append(side_roof)
+
+    # 4 corner floodlight towers + glowing angled LED floodlight banks
     for sx in (-1, 1):
         for sy in (-1, 1):
-            bpy.ops.mesh.primitive_cylinder_add(
-                vertices=12, radius=0.45, depth=22.0,
-                location=(sx * (half_l + 10.5), sy * (half_w + 9.5), 11.0)
-            )
+            px = sx * (half_l + 14.5)
+            py = sy * (half_w + 13.5)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.52, depth=26.0, location=(px, py, 13.0))
             pylon = bpy.context.active_object
             pylon.data.materials.append(mat_pylon)
             baked.append(pylon)
 
-    add_area_light("StadiumSun", (18, -24, 38), (38, 0, 28), energy=42000, size_x=18, size_y=18)
-    add_area_light("StadiumFill", (-22, 22, 30), (-38, 0, -40), energy=18000, size_x=16, size_y=16, color=(0.75, 0.88, 1.0))
+            bpy.ops.mesh.primitive_cube_add(
+                size=1,
+                location=(px - sx * 1.1, py - sy * 1.1, 25.5),
+                rotation=(math.radians(sy * 28), math.radians(-sx * 24), 0),
+            )
+            bank = bpy.context.active_object
+            bank.scale = (4.2, 1.2, 2.4)
+            bank.data.materials.append(mat_flood_emit)
+            baked.append(bank)
+
+    # Unbaked dynamic LED perimeter ad-boards (`ArenaRibbon`)
+    mat_ribbon = make_pbr_mat(
+        "OutdoorRibbonMat", (0.18, 0.72, 1.0), emission=(0.18, 0.72, 1.0), emission_strength=2.2
+    )
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 2.0, 0.55))
+    r_far = bpy.context.active_object
+    r_far.name = "ArenaRibbon_Far"
+    r_far.scale = (half_l * 2 + 4, 0.16, 0.95)
+    r_far.data.materials.append(mat_ribbon)
+    unbaked.append(r_far)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 2.0), 1.0, 0.55))
+        r_s = bpy.context.active_object
+        r_s.name = f"ArenaRibbon_Side_{side}"
+        r_s.scale = (0.16, half_w * 2 + 2, 0.95)
+        r_s.data.materials.append(mat_ribbon)
+        unbaked.append(r_s)
+
+    add_area_light("StadiumSun", (18, -24, 38), (38, 0, 28), energy=52000, size_x=20, size_y=20)
+    add_area_light("StadiumFill", (-22, 22, 30), (-38, 0, -40), energy=26000, size_x=18, size_y=18, color=(0.74, 0.88, 1.0))
 
     mannequin = spawn_scale_mannequin(location=(0, 0, 0), seated=False)
     render_preview("CamBroadcast", (0, -44.6, 35.8), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_outdoor_broadcast.png"), lens_mm=34)
-    render_preview("CamOverview", (46, -42, 42), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_outdoor_wide.png"), lens_mm=28)
+    render_preview("CamTrophy", (0, -10.0, 2.1), (0, 6.0, 3.2), os.path.join(PREVIEW_DIR, "match_outdoor_eyelevel.png"), lens_mm=42)
     remove_objects(mannequin)
 
-    bake_and_export_glb(baked, unbaked, os.path.join(BAKED_DIR, "match-stadium-outdoor.glb"), tex_size=1024)
+    bake_and_export_glb(
+        baked, unbaked, os.path.join(BAKED_DIR, "match-stadium-outdoor.glb"),
+        tex_size=2048, baked_roughness=0.58, baked_metallic=0.14
+    )
 
 
 def build_indoor_arena():
@@ -97,48 +222,122 @@ def build_indoor_arena():
     unbaked = []
 
     half_l, half_w = 17.0, 10.0  # 34 x 20 reference footprint
-    mat_bowl = make_pbr_mat("ArenaBowl", (0.10, 0.13, 0.20), roughness=0.78)
-    mat_rafter = make_pbr_mat("SteelRafter", (0.16, 0.19, 0.26), roughness=0.40, metallic=0.72)
+    mat_bowl = make_pbr_mat(
+        "ArenaBowl", (0.08, 0.11, 0.18), roughness=0.72,
+        noise_scale=3.0, noise_color_var=0.16, bump_strength=0.04
+    )
+    mat_concrete = make_pbr_mat(
+        "ArenaConcrete", (0.13, 0.16, 0.22), roughness=0.80, noise_scale=4.0, noise_color_var=0.12
+    )
+    mat_rafter = make_pbr_mat(
+        "SteelRafter", (0.18, 0.22, 0.30), roughness=0.34, metallic=0.78
+    )
+    mat_suite = make_pbr_mat(
+        "ArenaSuiteGlass", (0.95, 0.85, 0.65), roughness=0.16, metallic=0.3,
+        emission=(0.95, 0.82, 0.58), emission_strength=1.4
+    )
+    mat_ceil_light = make_pbr_mat(
+        "ArenaSpotLight", (1.0, 0.97, 0.90), emission=(1.0, 0.96, 0.88), emission_strength=8.0
+    )
 
-    for tier in range(4):
-        z_h = 0.65 + tier * 1.25
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 2.6 + tier * 1.4, z_h))
-        far_step = bpy.context.active_object
-        far_step.scale = (half_l * 2 + 8, 1.45, 1.2)
-        far_step.data.materials.append(mat_bowl)
-        baked.append(far_step)
+    # Lower Bowl (5 tiers) + Suite Ring + Upper Bowl (3 steep tiers)
+    for tier in range(5):
+        z_h = 0.62 + tier * 1.10
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 2.5 + tier * 1.35, z_h))
+        f = bpy.context.active_object
+        f.scale = (half_l * 2 + 8, 1.42, 1.06)
+        f.data.materials.append(mat_bowl if tier % 2 else mat_concrete)
+        baked.append(f)
 
         for side in (-1, 1):
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 2.6 + tier * 1.4), 1.0, z_h))
-            side_step = bpy.context.active_object
-            side_step.scale = (1.45, half_w * 2 + 5, 1.2)
-            side_step.data.materials.append(mat_bowl)
-            baked.append(side_step)
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 2.5 + tier * 1.35), 1.0, z_h))
+            ss = bpy.context.active_object
+            ss.scale = (1.42, half_w * 2 + 5, 1.06)
+            ss.data.materials.append(mat_bowl if tier % 2 else mat_concrete)
+            baked.append(ss)
 
-    # High ceiling rafters (z=16.5m — clears high sideline broadcast camera cleanly)
-    for rx in (-14, -7, 0, 7, 14):
+    # Luxury glass suite level
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 9.4, 6.4))
+    sf = bpy.context.active_object
+    sf.scale = (half_l * 2 + 12, 1.0, 1.35)
+    sf.data.materials.append(mat_suite)
+    baked.append(sf)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 9.4), 1.0, 6.4))
+        ssu = bpy.context.active_object
+        ssu.scale = (1.0, half_w * 2 + 7, 1.35)
+        ssu.data.materials.append(mat_suite)
+        baked.append(ssu)
+
+    # Upper Bowl (3 tiers)
+    for tier in range(3):
+        z_h = 7.8 + tier * 1.30
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 10.2 + tier * 1.40, z_h))
+        u = bpy.context.active_object
+        u.scale = (half_l * 2 + 16, 1.45, 1.25)
+        u.data.materials.append(mat_bowl)
+        baked.append(u)
+
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 10.2 + tier * 1.40), 1.0, z_h))
+            us = bpy.context.active_object
+            us.scale = (1.45, half_w * 2 + 9, 1.25)
+            us.data.materials.append(mat_bowl)
+            baked.append(us)
+
+    # Ceiling steel rafters + glowing arena light bays (z=16.2m clears match camera cleanly)
+    for rx in (-16, -8, 0, 8, 16):
         bpy.ops.mesh.primitive_cube_add(size=1, location=(rx, 2.0, 16.5))
         beam = bpy.context.active_object
-        beam.scale = (0.45, half_w * 2 + 12, 0.55)
+        beam.scale = (0.48, half_w * 2 + 18, 0.58)
         beam.data.materials.append(mat_rafter)
         baked.append(beam)
 
-    # Unbaked dynamic LED perimeter ribbon (`ArenaRibbon`)
-    mat_ribbon = make_pbr_mat("ArenaRibbonMat", (0.2, 0.7, 1.0), emission=(0.2, 0.7, 1.0), emission_strength=2.0)
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 1.85, 0.95))
-    ribbon = bpy.context.active_object
-    ribbon.name = "ArenaRibbon"
-    ribbon.scale = (half_l * 2 + 2, 0.14, 0.55)
-    ribbon.data.materials.append(mat_ribbon)
-    unbaked.append(ribbon)
+        for ly in (-4.0, 4.0):
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(rx, ly, 16.1))
+            lb = bpy.context.active_object
+            lb.scale = (1.8, 0.75, 0.14)
+            lb.data.materials.append(mat_ceil_light)
+            baked.append(lb)
 
-    add_area_light("ArenaCeiling", (0, 0, 14.5), (0, 0, 0), energy=18000, size_x=22, size_y=12)
+    # Suspended 4-sided Center-Hung Jumbotron housing (z=12.4m — visible in Trophy Lift & Signing Act 3!)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 12.6))
+    jumbo = bpy.context.active_object
+    jumbo.scale = (5.4, 3.6, 2.4)
+    add_bevel(jumbo, 0.12, 2)
+    jumbo.data.materials.append(mat_rafter)
+    baked.append(jumbo)
+
+    # Dynamic glowing LED ribbons (`ArenaRibbon`) at court perimeter, suite fascia, and Jumbotron rim
+    mat_ribbon = make_pbr_mat(
+        "ArenaRibbonMat", (0.2, 0.72, 1.0), emission=(0.2, 0.72, 1.0), emission_strength=2.2
+    )
+    for idx, (loc, scl) in enumerate([
+        ((0, half_w + 1.85, 0.75), (half_l * 2 + 3, 0.14, 0.65)),
+        ((0, half_w + 8.8, 5.55), (half_l * 2 + 12, 0.14, 0.45)),
+        ((0, -1.85, 12.6), (4.8, 0.08, 1.8)),
+        ((0, 1.85, 12.6), (4.8, 0.08, 1.8)),
+    ]):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
+        rib = bpy.context.active_object
+        rib.name = f"ArenaRibbon_{idx}"
+        rib.scale = scl
+        rib.data.materials.append(mat_ribbon)
+        unbaked.append(rib)
+
+    add_area_light("ArenaCeiling", (0, 0, 14.8), (0, 0, 0), energy=24000, size_x=24, size_y=14)
+    add_area_light("ArenaBowlFill", (0, -8, 11.0), (42, 0, 0), energy=12000, size_x=18, size_y=6, color=(0.82, 0.90, 1.0))
 
     mannequin = spawn_scale_mannequin(location=(0, 0, 0), seated=False)
     render_preview("CamBroadcast", (0, -24.8, 21.8), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_indoor_broadcast.png"), lens_mm=34)
+    render_preview("CamTrophy", (0, -8.8, 1.9), (0, 4.0, 2.8), os.path.join(PREVIEW_DIR, "match_indoor_eyelevel.png"), lens_mm=40)
     remove_objects(mannequin)
 
-    bake_and_export_glb(baked, unbaked, os.path.join(BAKED_DIR, "match-arena-indoor.glb"), tex_size=1024)
+    bake_and_export_glb(
+        baked, unbaked, os.path.join(BAKED_DIR, "match-arena-indoor.glb"),
+        tex_size=2048, baked_roughness=0.50, baked_metallic=0.20
+    )
 
 
 def build_aquatic_hall():
@@ -147,40 +346,117 @@ def build_aquatic_hall():
     unbaked = []
 
     half_l, half_w = 15.0, 10.0  # 30 x 20 reference footprint
-    mat_tile = make_pbr_mat("WetTileDeck", (0.76, 0.84, 0.90), roughness=0.22, metallic=0.05)
-    mat_balcony = make_pbr_mat("NatatoriumStand", (0.12, 0.18, 0.28), roughness=0.65)
+    mat_tile = make_pbr_mat(
+        "WetTileDeck", (0.72, 0.80, 0.86), roughness=0.20, metallic=0.06,
+        noise_scale=2.5, noise_color_var=0.10, bump_strength=0.04, pattern="TILE"
+    )
+    mat_coping = make_pbr_mat("PoolCoping", (0.86, 0.90, 0.93), roughness=0.28)
+    mat_balcony = make_pbr_mat(
+        "NatatoriumStand", (0.10, 0.16, 0.26), roughness=0.65,
+        noise_scale=4.0, noise_color_var=0.14
+    )
+    mat_arch = make_pbr_mat("NatatoriumArch", (0.78, 0.84, 0.90), roughness=0.30, metallic=0.65)
+    mat_block = make_pbr_mat("StartingBlock", (0.12, 0.16, 0.22), roughness=0.35, metallic=0.55)
+    mat_sky_led = make_pbr_mat(
+        "NatatoriumLight", (0.92, 0.98, 1.0), emission=(0.90, 0.97, 1.0), emission_strength=7.5
+    )
 
-    # Wet tiled pool surround deck
+    # Ceramic-tiled wet pool surround deck + coping edge
     for loc, scl in [
-        ((0, half_w + 1.8, -0.05), (half_l * 2 + 7.2, 3.6, 0.2)),
-        ((0, -(half_w + 1.8), -0.05), (half_l * 2 + 7.2, 3.6, 0.2)),
-        ((-(half_l + 1.8), 0, -0.05), (3.6, half_w * 2, 0.2)),
-        ((half_l + 1.8, 0, -0.05), (3.6, half_w * 2, 0.2)),
+        ((0, half_w + 2.2, -0.04), (half_l * 2 + 8.8, 4.4, 0.22)),
+        ((0, -(half_w + 2.2), -0.04), (half_l * 2 + 8.8, 4.4, 0.22)),
+        ((-(half_l + 2.2), 0, -0.04), (4.4, half_w * 2, 0.22)),
+        ((half_l + 2.2, 0, -0.04), (4.4, half_w * 2, 0.22)),
     ]:
         bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
-        deck = bpy.context.active_object
-        deck.scale = scl
-        deck.data.materials.append(mat_tile)
-        baked.append(deck)
+        d = bpy.context.active_object
+        d.scale = scl
+        add_bevel(d, 0.02, 2)
+        d.data.materials.append(mat_tile)
+        baked.append(d)
 
-    # Far spectator gallery stands
-    for tier in range(3):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 4.4 + tier * 1.4, 1.0 + tier * 1.2))
-        stand = bpy.context.active_object
-        stand.scale = (half_l * 2 + 6, 1.4, 1.1)
-        stand.data.materials.append(mat_balcony)
-        baked.append(stand)
+    # White beveled pool edge coping + 6 Olympic starting blocks along far edge
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 0.18, 0.09))
+    cope = bpy.context.active_object
+    cope.scale = (half_l * 2 + 0.8, 0.36, 0.08)
+    add_bevel(cope, 0.015, 2)
+    cope.data.materials.append(mat_coping)
+    baked.append(cope)
 
-    add_area_light("AquaticDaylight", (0, 0, 14.0), (0, 0, 0), energy=16000, size_x=20, size_y=10, color=(0.82, 0.96, 1.0))
+    for bi in range(6):
+        bx = -10.0 + bi * 4.0
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(bx, half_w + 0.72, 0.36))
+        blk = bpy.context.active_object
+        blk.scale = (0.55, 0.65, 0.56)
+        add_bevel(blk, 0.02, 2)
+        blk.data.materials.append(mat_block)
+        baked.append(blk)
+
+        bpy.ops.mesh.primitive_cube_add(
+            size=1, location=(bx, half_w + 0.62, 0.68), rotation=(math.radians(10), 0, 0)
+        )
+        top = bpy.context.active_object
+        top.scale = (0.62, 0.72, 0.07)
+        add_bevel(top, 0.012, 2)
+        top.data.materials.append(mat_coping)
+        baked.append(top)
+
+    # Elevated spectator balcony gallery (Far + Left + Right)
+    for tier in range(4):
+        z_h = 1.15 + tier * 1.18
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 4.8 + tier * 1.40, z_h))
+        g = bpy.context.active_object
+        g.scale = (half_l * 2 + 10, 1.45, 1.12)
+        g.data.materials.append(mat_balcony)
+        baked.append(g)
+
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * (half_l + 4.8 + tier * 1.40), 1.0, z_h))
+            gs = bpy.context.active_object
+            gs.scale = (1.45, half_w * 2 + 8, 1.12)
+            gs.data.materials.append(mat_balcony)
+            baked.append(gs)
+
+    # Soaring overhead natatorium architectural ribs + skylight LED bays
+    for ax in (-14, -7, 0, 7, 14):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(ax, 1.5, 14.8))
+        rib = bpy.context.active_object
+        rib.scale = (0.55, half_w * 2 + 18, 0.70)
+        add_bevel(rib, 0.04, 2)
+        rib.data.materials.append(mat_arch)
+        baked.append(rib)
+
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(ax, 1.5, 14.35))
+        lt = bpy.context.active_object
+        lt.scale = (0.32, half_w * 2 + 10, 0.14)
+        lt.data.materials.append(mat_sky_led)
+        baked.append(lt)
+
+    # Dynamic aquatic scoreboard ribbon (`ArenaRibbon`)
+    mat_ribbon = make_pbr_mat(
+        "AquaticRibbonMat", (0.08, 0.78, 0.96), emission=(0.08, 0.78, 0.96), emission_strength=2.2
+    )
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, half_w + 4.0, 0.92))
+    rib_aq = bpy.context.active_object
+    rib_aq.name = "ArenaRibbon_Aquatic"
+    rib_aq.scale = (half_l * 2 + 4, 0.16, 0.58)
+    rib_aq.data.materials.append(mat_ribbon)
+    unbaked.append(rib_aq)
+
+    add_area_light("PoolSky", (0, 0, 13.5), (0, 0, 0), energy=26000, size_x=22, size_y=14, color=(0.86, 0.96, 1.0))
 
     mannequin = spawn_scale_mannequin(location=(0, 0, 0), seated=False)
-    render_preview("CamBroadcast", (0, -24.8, 19.2), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_aquatic_broadcast.png"), lens_mm=34)
+    render_preview("CamBroadcast", (0, -24.5, 20.5), (0, 0, 0), os.path.join(PREVIEW_DIR, "match_aquatic_broadcast.png"), lens_mm=34)
+    render_preview("CamTrophy", (0, -8.8, 1.9), (0, 4.0, 2.4), os.path.join(PREVIEW_DIR, "match_aquatic_eyelevel.png"), lens_mm=40)
     remove_objects(mannequin)
 
-    bake_and_export_glb(baked, unbaked, os.path.join(BAKED_DIR, "match-aquatic-hall.glb"), tex_size=1024)
+    bake_and_export_glb(
+        baked, unbaked, os.path.join(BAKED_DIR, "match-aquatic-hall.glb"),
+        tex_size=2048, baked_roughness=0.34, baked_metallic=0.14
+    )
 
 
-def build():
+def build_all():
     ensure_dirs()
     build_outdoor_stadium()
     build_indoor_arena()
@@ -188,4 +464,4 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    build_all()

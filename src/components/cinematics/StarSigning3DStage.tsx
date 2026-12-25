@@ -8,7 +8,6 @@ import {
   disposeSceneResources,
   getGraphicsQuality,
   makeContactShadow,
-  resolveAssetUrl,
   subscribeGraphicsQuality,
   type GraphicsQuality,
   type PostProcessingHandle,
@@ -22,8 +21,8 @@ import {
   loadCachedGLB,
   loadSharedAnimationClips,
 } from '../../three/playerAssetManager';
+import { createFull3DVenueEnvironment } from '../../three/venue3DBuilder';
 import type { ClubIdentity, SportId } from '../../types/game';
-import { getCeremonyVenueBackdrop } from '../../utils/venueArt';
 import {
   createSponsorWallTexture,
   resolveHomeKit,
@@ -53,11 +52,11 @@ function easeOutCubic(t: number): number {
 }
 
 /**
- * Press conferences (Acts 1 & 2) always dress the player in a clean Soccer or Basketball kit
- * so Water Polo athletes aren't shirtless and Ice Hockey players aren't in full pads at the desk.
- * Act 3 (Arena Debut) switches to the athlete's real sport gear model inside their sport's venue!
+ * Keeps ONE consistent press-safe Club Kit model across all 3 acts of a signing
+ * so the player's face, hair, and beard NEVER change mid-cutscene and water polo /
+ * hockey signings look like authentic club unveilings.
  */
-function getPressConferenceSportId(sportId: SportId): SportId {
+function getSigningKitSportId(sportId: SportId): SportId {
   switch (sportId) {
     case 'womens_football':
       return 'womens_football';
@@ -67,30 +66,6 @@ function getPressConferenceSportId(sportId: SportId): SportId {
       return 'basketball';
     default:
       return 'football';
-  }
-}
-
-function getArenaSurfaceStyle(sportId: SportId): {
-  color: string;
-  lineColor: string;
-  roughness: number;
-  metalness: number;
-} {
-  switch (sportId) {
-    case 'football':
-    case 'womens_football':
-      return { color: '#14532D', lineColor: '#E2E8F0', roughness: 0.78, metalness: 0.05 };
-    case 'basketball':
-      return { color: '#92400E', lineColor: '#FEF3C7', roughness: 0.24, metalness: 0.14 };
-    case 'ice_hockey':
-      return { color: '#CBD5E1', lineColor: '#2563EB', roughness: 0.12, metalness: 0.25 };
-    case 'water_polo':
-      return { color: '#0E7490', lineColor: '#67E8F9', roughness: 0.2, metalness: 0.26 };
-    case 'handball':
-    case 'volleyball':
-      return { color: '#1D4ED8', lineColor: '#F8FAFC', roughness: 0.42, metalness: 0.1 };
-    case 'tennis':
-      return { color: '#1E3A8A', lineColor: '#F8FAFC', roughness: 0.56, metalness: 0.08 };
   }
 }
 
@@ -122,201 +97,259 @@ function createHeaderLedTexture(club: ClubIdentity, athleteName: string): THREE.
 }
 
 /**
- * Fallback broadcast press studio when `public/models/baked/press-studio-baked.glb`
- * has not been baked on the user's PC yet. Uses named meshes matching the baked contract
- * (`SponsorWall`, `HeaderLED`, `DeskAccentStrip`) so runtime textures work identically.
+ * Luxury architectural fallback Press Studio matching `press-studio-baked.glb` 1:1
+ * (walnut desk with chrome trim, contract folder, red-ring broadcast mics, executive chair,
+ * warm vertical walnut acoustic slats, overhead truss + 6 spotlight cans).
+ * Returns separate `furnitureGroup` so Act 2 Photo-Op can hide the desk cleanly when standing!
  */
-function buildFallbackPressStudio(
+function buildLuxuryFallbackPressStudio(
   club: ClubIdentity,
   sponsorTex: THREE.CanvasTexture,
   headerLedTex: THREE.CanvasTexture
-): THREE.Group {
+): { studio: THREE.Group; furnitureGroup: THREE.Group } {
   const studio = new THREE.Group();
+  const furnitureGroup = new THREE.Group();
 
-  // Glossy dark broadcast floor
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 14),
-    new THREE.MeshStandardMaterial({ color: '#0A101D', roughness: 0.24, metalness: 0.35 })
-  );
+  const floorMat = new THREE.MeshStandardMaterial({ color: '#0A101D', roughness: 0.24, metalness: 0.3 });
+  const walnutMat = new THREE.MeshStandardMaterial({ color: '#452616', roughness: 0.38, metalness: 0.06 });
+  const deskBodyMat = new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.36, metalness: 0.32 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.2, metalness: 0.9 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.42, metalness: 0.12 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.32, metalness: 0.8 });
+  const spotLensMat = new THREE.MeshStandardMaterial({
+    color: '#FFFBEB',
+    emissive: new THREE.Color('#FDE68A'),
+    emissiveIntensity: 3.0,
+  });
+  const warmCoveMat = new THREE.MeshStandardMaterial({
+    color: '#FCD34D',
+    emissive: new THREE.Color('#F59E0B'),
+    emissiveIntensity: 1.8,
+  });
+
+  // Glossy dark broadcast floor + brushed chrome floor strips
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 14), floorMat);
   floor.rotation.x = -Math.PI / 2;
   studio.add(floor);
 
-  // Sponsor backdrop wall
+  for (const fz of [-1.55, 1.35]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.008, 0.04), chromeMat);
+    strip.position.set(0, 0.004, fz);
+    studio.add(strip);
+  }
+
+  // Sponsor backdrop wall + Header LED banner
   const sponsorWall = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.2, 3.2),
-    new THREE.MeshStandardMaterial({ map: sponsorTex, roughness: 0.55, metalness: 0.08 })
+    new THREE.PlaneGeometry(7.0, 3.16),
+    new THREE.MeshStandardMaterial({ map: sponsorTex, roughness: 0.52, metalness: 0.08 })
   );
   sponsorWall.name = 'SponsorWall';
-  sponsorWall.position.set(0, 1.7, -1.85);
+  sponsorWall.position.set(0, 1.72, -1.84);
   studio.add(sponsorWall);
 
-  // Header LED banner
   const headerLed = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.2, 0.42),
+    new THREE.PlaneGeometry(7.0, 0.36),
     new THREE.MeshStandardMaterial({
       map: headerLedTex,
       emissive: new THREE.Color('#FFFFFF'),
       emissiveMap: headerLedTex,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.9,
       roughness: 0.25,
     })
   );
   headerLed.name = 'HeaderLED';
-  headerLed.position.set(0, 3.42, -1.82);
+  headerLed.position.set(0, 3.48, -1.81);
   studio.add(headerLed);
 
-  // Acoustic flanking curtains
-  const curtainMat = new THREE.MeshStandardMaterial({ color: '#0B1324', roughness: 0.92, metalness: 0.05 });
+  // Warm vertical walnut acoustic wood slat panels flanking the SponsorWall + cove uplight strips
+  const backWall = new THREE.Mesh(
+    new THREE.BoxGeometry(14.5, 4.4, 0.18),
+    new THREE.MeshStandardMaterial({ color: '#070C17', roughness: 0.9 })
+  );
+  backWall.position.set(0, 2.15, -2.02);
+  studio.add(backWall);
+
   for (const side of [-1, 1]) {
-    const curtain = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.9, 0.3), curtainMat);
-    curtain.position.set(side * 4.75, 1.95, -1.7);
-    studio.add(curtain);
+    const cove = new THREE.Mesh(new THREE.BoxGeometry(0.04, 3.35, 0.04), warmCoveMat);
+    cove.position.set(side * 3.62, 1.82, -1.88);
+    studio.add(cove);
+    for (let s = 0; s < 12; s++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.075, 3.95, 0.09), walnutMat);
+      slat.position.set(side * (3.78 + s * 0.17), 2.0, -1.88);
+      studio.add(slat);
+    }
   }
 
-  // Beveled-look broadcast press desk (height 0.76m, depth 0.75m, modesty front hides seated knees)
-  const deskGroup = new THREE.Group();
-  deskGroup.name = 'PressDesk';
-  const deskTop = new THREE.Mesh(
-    new THREE.BoxGeometry(2.85, 0.07, 0.78),
-    new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.28, metalness: 0.35 })
-  );
-  deskTop.position.set(0, 0.76, 0.15);
-  deskGroup.add(deskTop);
+  // Overhead aluminum lighting truss + 6 spotlight cans
+  for (const ty of [3.78, 4.02]) {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 9.2, 10), chromeMat);
+    rail.rotation.z = Math.PI / 2;
+    rail.position.set(0, ty, 0.35);
+    studio.add(rail);
+  }
+  for (const sx of [-3.2, -1.9, -0.65, 0.65, 1.9, 3.2]) {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.24, 14), darkMetal);
+    can.position.set(sx, 3.6, 0.35);
+    can.rotation.x = 0.45;
+    studio.add(can);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.07, 14), spotLensMat);
+    lens.position.set(sx, 3.49, 0.26);
+    lens.rotation.x = 0.45 + Math.PI / 2;
+    studio.add(lens);
+  }
 
-  const deskFront = new THREE.Mesh(
-    new THREE.BoxGeometry(2.75, 0.73, 0.12),
-    new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.4, metalness: 0.25 })
-  );
-  deskFront.position.set(0, 0.365, 0.48);
-  deskGroup.add(deskFront);
+  // Furniture Group (Luxury Press Desk + Executive Chair — hidden cleanly during Act 2 Photo-Op!)
+  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.95, 0.055, 0.8), walnutMat);
+  deskTop.position.set(0, 0.745, 0.15);
+  furnitureGroup.add(deskTop);
+
+  const deskTrim = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.018, 0.76), chromeMat);
+  deskTrim.position.set(0, 0.708, 0.15);
+  furnitureGroup.add(deskTrim);
+
+  const deskFront = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.7, 0.11), deskBodyMat);
+  deskFront.position.set(0, 0.37, 0.45);
+  deskFront.rotation.x = 0.1;
+  furnitureGroup.add(deskFront);
+
+  for (const sx of [-1.36, 1.36]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.7, 0.72), deskBodyMat);
+    leg.position.set(sx, 0.37, 0.15);
+    furnitureGroup.add(leg);
+  }
 
   const accentStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(2.78, 0.055, 0.04),
+    new THREE.BoxGeometry(2.74, 0.052, 0.032),
     new THREE.MeshStandardMaterial({
       color: club.primaryColor,
       emissive: new THREE.Color(club.primaryColor),
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 1.65,
       roughness: 0.2,
     })
   );
   accentStrip.name = 'DeskAccentStrip';
-  accentStrip.position.set(0, 0.64, 0.55);
-  deskGroup.add(accentStrip);
+  accentStrip.position.set(0, 0.63, 0.52);
+  furnitureGroup.add(accentStrip);
 
-  // Dual curved broadcast mics
-  const micMat = new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.35, metalness: 0.75 });
-  for (const mx of [-0.26, 0.26]) {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.025, 16), micMat);
-    base.position.set(mx, 0.805, 0.25);
-    deskGroup.add(base);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 10), micMat);
-    stem.position.set(mx, 0.91, 0.21);
+  // Contract folder & paper on desk
+  const folder = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.012, 0.3), leatherMat);
+  folder.position.set(0.02, 0.78, 0.02);
+  furnitureGroup.add(folder);
+  const paper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.38, 0.004, 0.25),
+    new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.75 })
+  );
+  paper.position.set(0.02, 0.788, 0.02);
+  furnitureGroup.add(paper);
+
+  // Dual broadcast mics with red live-LED rings
+  const redLedMat = new THREE.MeshStandardMaterial({
+    color: '#EF4444',
+    emissive: new THREE.Color('#EF4444'),
+    emissiveIntensity: 3.0,
+  });
+  for (const mx of [-0.3, 0.3]) {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.054, 0.022, 16), darkMetal);
+    base.position.set(mx, 0.784, 0.26);
+    furnitureGroup.add(base);
+    const liveRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.004, 8, 18), redLedMat);
+    liveRing.rotation.x = Math.PI / 2;
+    liveRing.position.set(mx, 0.797, 0.26);
+    furnitureGroup.add(liveRing);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.24, 10), darkMetal);
+    stem.position.set(mx * 0.94, 0.9, 0.21);
     stem.rotation.x = -0.35;
-    deskGroup.add(stem);
+    furnitureGroup.add(stem);
     const foam = new THREE.Mesh(
-      new THREE.SphereGeometry(0.026, 12, 12),
-      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.9 })
+      new THREE.SphereGeometry(0.024, 12, 12),
+      new THREE.MeshStandardMaterial({ color: '#0B0F19', roughness: 0.95 })
     );
-    foam.position.set(mx, 1.02, 0.17);
-    deskGroup.add(foam);
+    foam.position.set(mx * 0.86, 1.01, 0.16);
+    furnitureGroup.add(foam);
   }
-  studio.add(deskGroup);
 
-  // Sleek leather chair behind desk
-  const chairMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.45, metalness: 0.18 });
-  const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.08), chairMat);
-  chairBack.position.set(0, 0.88, -0.78);
-  studio.add(chairBack);
-  const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.48), chairMat);
-  chairSeat.position.set(0, 0.46, -0.52);
-  studio.add(chairSeat);
+  // Executive leather chair
+  const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.5), leatherMat);
+  chairSeat.position.set(0, 0.45, -0.52);
+  furnitureGroup.add(chairSeat);
+  const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.82, 0.1), leatherMat);
+  chairBack.position.set(0, 0.9, -0.77);
+  chairBack.rotation.x = -0.12;
+  furnitureGroup.add(chairBack);
 
-  return studio;
+  studio.add(furnitureGroup);
+  return { studio, furnitureGroup };
 }
 
 /**
- * Act 3 Sport-Specific Arena Debut Stage:
- * Curved panoramic arena backdrop (exact 16:9 aspect ratio, works in BOTH High Bloom & Performance modes)
- * + sport-matched 3D playing surface disc + glowing club presentation ring + floodlight cones.
+ * Sculpted 3D Presentation Dais for Act 3 Stadium/Arena Unveiling so the athlete stands
+ * cleanly grounded inside the real 3D stadium, arena, or aquatic hall (zero flat sticker floor!).
  */
-function buildArenaDebutStage(
-  sportId: SportId,
-  clubPrimary: string,
-  backdropMat: THREE.MeshBasicMaterial
-): THREE.Group {
-  const arena = new THREE.Group();
-  const surface = getArenaSurfaceStyle(sportId);
+function buildUnveilingDais(sportId: SportId, clubPrimary: string): THREE.Group {
+  const dais = new THREE.Group();
+  const darkMetal = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.28, metalness: 0.78 });
+  const chrome = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.2, metalness: 0.9 });
 
-  // Curved 16:9 arena backdrop wall right behind the athlete (radius 9.0m, height 9.6m, arc 17.1m)
-  const backdrop = new THREE.Mesh(
-    new THREE.CylinderGeometry(9.0, 9.0, 9.6, 48, 1, true, Math.PI - 0.95, 1.9),
-    backdropMat
-  );
-  backdrop.position.set(0, 3.35, 0);
-  arena.add(backdrop);
+  if (sportId === 'water_polo') {
+    // Architectural floating tiled poolside presentation pier over the 3D pool
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.24, 3.2),
+      new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.24, metalness: 0.12 })
+    );
+    deck.position.y = 0.06;
+    dais.add(deck);
+  }
 
-  // Sport-matched playing surface floor
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(9.2, 48),
-    new THREE.MeshStandardMaterial({
-      color: surface.color,
-      roughness: surface.roughness,
-      metalness: surface.metalness,
-    })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  arena.add(floor);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.7, 0.18, 48), darkMetal);
+  base.position.y = 0.09;
+  dais.add(base);
 
-  // Subtle sport center-circle / presentation court ring
-  const outerLine = new THREE.Mesh(
-    new THREE.RingGeometry(1.75, 1.83, 48),
-    new THREE.MeshBasicMaterial({ color: surface.lineColor, transparent: true, opacity: 0.55 })
-  );
-  outerLine.rotation.x = -Math.PI / 2;
-  outerLine.position.y = 0.008;
-  arena.add(outerLine);
-
-  const clubRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.05, 1.12, 48),
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(1.56, 0.03, 12, 48),
     new THREE.MeshStandardMaterial({
       color: clubPrimary,
       emissive: new THREE.Color(clubPrimary),
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 1.85,
       roughness: 0.2,
     })
   );
-  clubRing.rotation.x = -Math.PI / 2;
-  clubRing.position.y = 0.012;
-  arena.add(clubRing);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.18;
+  dais.add(rim);
 
-  const arenaShadow = makeContactShadow(0.75, 0.72);
-  arenaShadow.position.set(0, 0.015, 0);
-  arena.add(arenaShadow);
+  const innerTrim = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.018, 10, 48), chrome);
+  innerTrim.rotation.x = Math.PI / 2;
+  innerTrim.position.y = 0.185;
+  dais.add(innerTrim);
 
-  // Dramatic stadium floodlight cones
+  const shadow = makeContactShadow(0.75, 0.72);
+  shadow.position.set(0, 0.192, 0);
+  dais.add(shadow);
+
+  // Stadium floodlight volumetric cones framing the unveiling dais
   const beamL = createVolumetricLightCone({
     color: clubPrimary,
-    height: 7.5,
+    height: 8.5,
     topRadius: 0.32,
     bottomRadius: 2.4,
-    opacity: 0.2,
+    opacity: 0.18,
   });
-  beamL.position.set(-2.5, 3.6, -2.2);
+  beamL.position.set(-2.6, 4.1, -2.0);
   beamL.rotation.z = -0.22;
-  arena.add(beamL);
+  dais.add(beamL);
 
   const beamR = createVolumetricLightCone({
     color: '#FBBF24',
-    height: 7.5,
+    height: 8.5,
     topRadius: 0.32,
     bottomRadius: 2.4,
-    opacity: 0.16,
+    opacity: 0.15,
   });
-  beamR.position.set(2.5, 3.6, -2.2);
+  beamR.position.set(2.6, 4.1, -2.0);
   beamR.rotation.z = 0.22;
-  arena.add(beamR);
+  dais.add(beamR);
 
-  return arena;
+  return dais;
 }
 
 export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
@@ -353,15 +386,16 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     const height = Math.max(200, container.clientHeight);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#060B16');
-    const studioFog = new THREE.FogExp2('#060B16', 0.032);
+    scene.background = new THREE.Color('#050A15');
+    const studioFog = new THREE.FogExp2('#050A15', 0.028);
+    const arenaFog = new THREE.FogExp2('#040814', 0.011);
     scene.fog = studioFog;
 
-    const camera = new THREE.PerspectiveCamera(35, width / height, 0.15, 80);
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.15, 160);
     camera.position.set(0.35, 1.48, 3.65);
 
-    const renderer = createMobileRenderer(container, { exposure: 1.06 });
-    const envRT = createStudioEnvironment(renderer, scene, 0.95);
+    const renderer = createMobileRenderer(container, { exposure: 1.08 });
+    const envRT = createStudioEnvironment(renderer, scene, 1.05);
     const activeQuality = quality ?? getGraphicsQuality();
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -370,14 +404,14 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       post.setQuality(nextQ);
     });
 
-    // Soft studio + arena lighting & photographer flashes
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#0B1222', 0.78));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.72);
-    keyLight.position.set(2.5, 4.5, 4.2);
+    // Studio & stadium broadcast lights + camera flashes
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#0B1222', 0.85));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.8);
+    keyLight.position.set(3.2, 6.5, 5.2);
     scene.add(keyLight);
 
-    const clubRim = new THREE.PointLight(club.primaryColor, 5.8, 12);
-    clubRim.position.set(-2.8, 2.5, -1.1);
+    const clubRim = new THREE.PointLight(club.primaryColor, 6.5, 14);
+    clubRim.position.set(-2.8, 2.6, -1.2);
     scene.add(clubRim);
 
     const flashLeft = new THREE.PointLight('#FFFFFF', 0, 14);
@@ -387,7 +421,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     flashRight.position.set(2.8, 2.0, 3.0);
     scene.add(flashRight);
 
-    // Acts 1 & 2 container (Press Studio)
+    // Acts 1 & 2 Container: Luxury Broadcast Press Studio
     const pressRoot = new THREE.Group();
     scene.add(pressRoot);
 
@@ -396,7 +430,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       height: 5.5,
       topRadius: 0.25,
       bottomRadius: 1.9,
-      opacity: 0.14,
+      opacity: 0.13,
     });
     leftBeam.position.set(-2.1, 2.7, -1.2);
     leftBeam.rotation.z = -0.18;
@@ -407,13 +441,12 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       height: 5.5,
       topRadius: 0.25,
       bottomRadius: 1.9,
-      opacity: 0.12,
+      opacity: 0.11,
     });
     rightBeam.position.set(2.1, 2.7, -1.2);
     rightBeam.rotation.z = 0.18;
     pressRoot.add(rightBeam);
 
-    // Dynamic club textures swapped onto SponsorWall & HeaderLED
     const sponsorTex = createSponsorWallTexture(
       club.name,
       club.shortCode,
@@ -425,9 +458,14 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
 
     const studioHolder = new THREE.Group();
     pressRoot.add(studioHolder);
-    studioHolder.add(buildFallbackPressStudio(club, sponsorTex, headerLedTex));
+    const { studio: fallbackStudio, furnitureGroup } = buildLuxuryFallbackPressStudio(
+      club,
+      sponsorTex,
+      headerLedTex
+    );
+    studioHolder.add(fallbackStudio);
 
-    // Try loading Blender-baked `press-studio-baked.glb`; swap dynamically if present
+    // Auto-load Cycles-baked `press-studio-baked.glb` if generated locally via Blender
     let usedBakedStudio = false;
     void loadCachedGLB(BAKED_SET_PATHS.pressStudio).then((baked) => {
       if (disposed || !baked) return;
@@ -441,7 +479,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         if (nameLower.includes('sponsorwall')) {
           mesh.material = new THREE.MeshStandardMaterial({
             map: sponsorTex,
-            roughness: 0.55,
+            roughness: 0.52,
             metalness: 0.08,
           });
         } else if (nameLower.includes('headerled')) {
@@ -465,168 +503,116 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     });
 
     const standingShadow = makeContactShadow(0.68, 0.72);
-    standingShadow.position.set(0, 0.015, 0.92);
+    standingShadow.position.set(0, 0.015, 0.35);
     standingShadow.visible = false;
     pressRoot.add(standingShadow);
 
-    // Act 3 container (Sport-Specific Arena Debut Stage)
-    const arenaBackdropMat = new THREE.MeshBasicMaterial({
-      color: '#FFFFFF',
-      side: THREE.BackSide,
-      toneMapped: false,
-      fog: false,
-    });
-    let arenaBackdropTex: THREE.Texture | null = null;
-    const texLoader = new THREE.TextureLoader();
-    texLoader.load(
-      resolveAssetUrl(getCeremonyVenueBackdrop(payload.athlete.sportId)),
-      (tex) => {
-        if (disposed) {
-          tex.dispose();
-          return;
-        }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.repeat.x = -1;
-        tex.offset.x = 1;
-        arenaBackdropTex = tex;
-        arenaBackdropMat.map = tex;
-        arenaBackdropMat.needsUpdate = true;
-      }
-    );
-
-    const arenaRoot = buildArenaDebutStage(
-      payload.athlete.sportId,
-      club.primaryColor,
-      arenaBackdropMat
-    );
+    // Act 3 Container: Full-3D Sport Venue (Unified with Live Match & Trophy Lift — ZERO 2D photo!)
+    const arenaRoot = new THREE.Group();
     arenaRoot.visible = false;
     scene.add(arenaRoot);
 
-    const mixers: THREE.AnimationMixer[] = [];
-    const pressSportId = getPressConferenceSportId(payload.athlete.sportId);
-    const sameModelForArena = pressSportId === payload.athlete.sportId;
+    const venueHandle = createFull3DVenueEnvironment({
+      sportId: payload.athlete.sportId,
+      club,
+      headline: payload.athlete.name,
+      compactForCeremony: true,
+    });
+    arenaRoot.add(venueHandle.root);
+    arenaRoot.add(buildUnveilingDais(payload.athlete.sportId, club.primaryColor));
 
-    let pressRig: Awaited<ReturnType<typeof instantiateNormalizedPlayer>> = null;
-    let arenaRig: Awaited<ReturnType<typeof instantiateNormalizedPlayer>> = null;
+    // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
+    const mixers: THREE.AnimationMixer[] = [];
+    const signingSportId = getSigningKitSportId(payload.athlete.sportId);
+
+    let athleteRig: Awaited<ReturnType<typeof instantiateNormalizedPlayer>> = null;
     let sitAction: THREE.AnimationAction | null = null;
-    let standAction: THREE.AnimationAction | null = null;
-    let pressArenaAction: THREE.AnimationAction | null = null;
-    let activePressAction: THREE.AnimationAction | null = null;
+    let photoAction: THREE.AnimationAction | null = null;
+    let debutAction: THREE.AnimationAction | null = null;
+    let activeAction: THREE.AnimationAction | null = null;
     let currentAct: 1 | 2 | 3 = 1;
+
+    const syncRigToAct = (actNum: 1 | 2 | 3) => {
+      const inArena = actNum === 3;
+      pressRoot.visible = !inArena;
+      arenaRoot.visible = inArena;
+      scene.fog = inArena ? arenaFog : studioFog;
+
+      // Hide fallback desk/chair cleanly during Act 2 Photo-Op so nothing slices behind the player
+      furnitureGroup.visible = actNum === 1;
+
+      if (!athleteRig) return;
+      if (actNum === 1) {
+        athleteRig.container.position.set(0, -0.34, -0.44);
+        standingShadow.visible = false;
+        activeAction = crossFadeAction(activeAction, sitAction ?? photoAction, 0.22);
+      } else if (actNum === 2) {
+        // Stand cleanly in front of SponsorWall (or in front of desk if baked studio is active)
+        const zPos = usedBakedStudio ? 1.05 : 0.35;
+        athleteRig.container.position.set(0, 0, zPos);
+        standingShadow.position.z = zPos;
+        standingShadow.visible = true;
+        activeAction = crossFadeAction(activeAction, photoAction ?? sitAction, 0.22);
+      } else {
+        // Act 3: Standing atop the sculpted 3D unveiling dais (y = 0.18m) inside the real 3D stadium
+        athleteRig.container.position.set(0, 0.18, 0);
+        standingShadow.visible = false;
+        activeAction = crossFadeAction(activeAction, debutAction ?? photoAction, 0.22);
+      }
+    };
 
     void (async () => {
       const seed = `${payload.athlete.id}_${payload.athlete.name}`;
-      const [loadedPressRig, loadedArenaRig, clips] = await Promise.all([
+      const [rig, clips] = await Promise.all([
         instantiateNormalizedPlayer({
-          sportId: pressSportId,
+          sportId: signingSportId,
           seed,
           nationality: payload.athlete.nationality,
           primaryColor: kit.primary,
           secondaryColor: kit.secondary,
           targetHeight: 1.8,
         }),
-        sameModelForArena
-          ? Promise.resolve(null)
-          : instantiateNormalizedPlayer({
-              sportId: payload.athlete.sportId,
-              seed,
-              nationality: payload.athlete.nationality,
-              primaryColor: kit.primary,
-              secondaryColor: kit.secondary,
-              targetHeight: 1.8,
-            }),
         loadSharedAnimationClips(),
       ]);
 
-      if (disposed || !loadedPressRig) {
-        onAssetStatusRef.current?.('Studio Preview');
+      if (disposed || !rig) {
+        onAssetStatusRef.current?.('3D Studio Preview');
         return;
       }
 
-      pressRig = loadedPressRig;
-      arenaRig = loadedArenaRig ?? loadedPressRig;
-      mixers.push(loadedPressRig.mixer);
-
-      // Act 1 seated behind press desk (knees cleanly below 0.76m desk top)
-      loadedPressRig.container.position.set(0, -0.34, -0.44);
-      scene.add(loadedPressRig.container);
+      athleteRig = rig;
+      mixers.push(rig.mixer);
+      scene.add(rig.container);
 
       const sitRaw = findBestClip(clips, 'sitting_talking', 0);
-      const standRaw =
+      const photoRaw =
         findBestClip(clips, 'waving', 1) ??
         findBestClip(clips, 'clapping', 1) ??
-        findBestClip(clips, 'cheering', 0);
-      const arenaRaw =
+        findBestClip(clips, 'idle', 0);
+      const debutRaw =
         findBestClip(clips, 'cheering', 0) ??
         findBestClip(clips, 'victory', 0) ??
-        standRaw;
+        photoRaw;
 
       if (sitRaw) {
-        const bound = bindClipToSkeleton(sitRaw, loadedPressRig.modelRoot, { stripAllPosition: true });
-        sitAction = loadedPressRig.mixer.clipAction(bound);
+        const bound = bindClipToSkeleton(sitRaw, rig.modelRoot, { stripAllPosition: true });
+        sitAction = rig.mixer.clipAction(bound);
         sitAction.setLoop(THREE.LoopRepeat, Infinity);
       }
-      if (standRaw) {
-        const bound = bindClipToSkeleton(standRaw, loadedPressRig.modelRoot, { stripAllPosition: true });
-        standAction = loadedPressRig.mixer.clipAction(bound);
-        standAction.setLoop(THREE.LoopRepeat, Infinity);
+      if (photoRaw) {
+        const bound = bindClipToSkeleton(photoRaw, rig.modelRoot, { stripAllPosition: true });
+        photoAction = rig.mixer.clipAction(bound);
+        photoAction.setLoop(THREE.LoopRepeat, Infinity);
       }
-      if (sameModelForArena && arenaRaw) {
-        const bound = bindClipToSkeleton(arenaRaw, loadedPressRig.modelRoot, { stripAllPosition: true });
-        pressArenaAction = loadedPressRig.mixer.clipAction(bound);
-        pressArenaAction.setLoop(THREE.LoopRepeat, Infinity);
-      }
-
-      if (loadedArenaRig) {
-        mixers.push(loadedArenaRig.mixer);
-        loadedArenaRig.container.position.set(0, 0, 0);
-        loadedArenaRig.container.visible = false;
-        scene.add(loadedArenaRig.container);
-
-        if (arenaRaw) {
-          const bound = bindClipToSkeleton(arenaRaw, loadedArenaRig.modelRoot, { stripAllPosition: true });
-          const act3Action = loadedArenaRig.mixer.clipAction(bound);
-          act3Action.setLoop(THREE.LoopRepeat, Infinity);
-          act3Action.play();
-        }
+      if (debutRaw) {
+        const bound = bindClipToSkeleton(debutRaw, rig.modelRoot, { stripAllPosition: true });
+        debutAction = rig.mixer.clipAction(bound);
+        debutAction.setLoop(THREE.LoopRepeat, Infinity);
       }
 
-      const syncRigsToAct = (actNum: 1 | 2 | 3) => {
-        if (!pressRig) return;
-        if (actNum === 1) {
-          pressRig.container.visible = true;
-          pressRig.container.position.set(0, -0.34, -0.44);
-          standingShadow.visible = false;
-          if (arenaRig && arenaRig !== pressRig) arenaRig.container.visible = false;
-          activePressAction = crossFadeAction(activePressAction, sitAction ?? standAction, 0.2);
-        } else if (actNum === 2) {
-          pressRig.container.visible = true;
-          pressRig.container.position.set(0, 0, 0.92);
-          standingShadow.visible = true;
-          if (arenaRig && arenaRig !== pressRig) arenaRig.container.visible = false;
-          activePressAction = crossFadeAction(activePressAction, standAction ?? sitAction, 0.2);
-        } else {
-          standingShadow.visible = false;
-          if (arenaRig && arenaRig !== pressRig) {
-            pressRig.container.visible = false;
-            arenaRig.container.visible = true;
-            arenaRig.container.position.set(0, 0, 0);
-          } else {
-            pressRig.container.visible = true;
-            pressRig.container.position.set(0, 0, 0);
-            activePressAction = crossFadeAction(
-              activePressAction,
-              pressArenaAction ?? standAction,
-              0.2
-            );
-          }
-        }
-      };
-
-      syncRigsToAct(currentAct);
+      syncRigToAct(currentAct);
       onAssetStatusRef.current?.(
-        usedBakedStudio ? 'Baked Studio · Arena Debut' : 'Press Studio · Arena Debut'
+        usedBakedStudio ? 'Baked 3D Studio · Full 3D Venue' : 'Full 3D Studio · 3D Venue'
       );
     })();
 
@@ -656,45 +642,14 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
 
       if (nextAct !== currentAct) {
         currentAct = nextAct;
-        const inArena = nextAct === 3;
-        pressRoot.visible = !inArena;
-        arenaRoot.visible = inArena;
-        scene.fog = inArena ? null : studioFog;
-
-        if (pressRig) {
-          if (nextAct === 1) {
-            pressRig.container.visible = true;
-            pressRig.container.position.set(0, -0.34, -0.44);
-            standingShadow.visible = false;
-            if (arenaRig && arenaRig !== pressRig) arenaRig.container.visible = false;
-            activePressAction = crossFadeAction(activePressAction, sitAction ?? standAction, 0.22);
-          } else if (nextAct === 2) {
-            pressRig.container.visible = true;
-            pressRig.container.position.set(0, 0, 0.92);
-            standingShadow.visible = true;
-            if (arenaRig && arenaRig !== pressRig) arenaRig.container.visible = false;
-            activePressAction = crossFadeAction(activePressAction, standAction ?? sitAction, 0.22);
-          } else {
-            standingShadow.visible = false;
-            if (arenaRig && arenaRig !== pressRig) {
-              pressRig.container.visible = false;
-              arenaRig.container.visible = true;
-              arenaRig.container.position.set(0, 0, 0);
-            } else {
-              pressRig.container.visible = true;
-              pressRig.container.position.set(0, 0, 0);
-              activePressAction = crossFadeAction(
-                activePressAction,
-                pressArenaAction ?? standAction,
-                0.22
-              );
-            }
-          }
-        }
+        syncRigToAct(nextAct);
       }
 
       if (!isPaused) {
         for (const m of mixers) m.update(dt);
+        if (nextAct === 3) {
+          venueHandle.update(sec, dt);
+        }
       }
 
       // Pulsing photographer camera flashes
@@ -714,23 +669,24 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         lookTarget.set(0, 1.12, -0.4);
       } else if (nextAct === 2) {
         const p = easeOutCubic(clamp01((ms - ACT2_START_MS) / (ACT3_START_MS - ACT2_START_MS)));
+        const zPos = usedBakedStudio ? 1.05 : 0.35;
         camera.position.set(
-          Math.sin(p * 0.65 - 0.32) * 0.85 - 0.3,
+          Math.sin(p * 0.65 - 0.32) * 0.75 - 0.25,
           1.34 + Math.sin(sec * 0.7) * 0.03,
-          3.72 - p * 0.32
+          zPos + 2.75 - p * 0.32
         );
-        lookTarget.set(0.28, 1.14, 0.92);
+        lookTarget.set(0.24, 1.15, zPos);
       } else {
-        // Act 3: Heroic low-angle orbit inside the sport's dedicated arena with full gear
+        // Act 3: Heroic low-angle orbit inside the real Full-3D Stadium / Arena / Natatorium
         const p = easeOutCubic(clamp01((ms - ACT3_START_MS) / 4000));
-        const sweep = -0.34 + p * 0.64;
-        const dist = 4.35 - p * 0.45;
+        const sweep = -0.38 + p * 0.76;
+        const dist = 4.65 - p * 0.55;
         camera.position.set(
-          Math.sin(sweep) * dist - 0.25,
-          1.28 + Math.sin(sec * 0.8) * 0.04,
+          Math.sin(sweep) * dist - 0.28,
+          1.42 + Math.sin(sec * 0.8) * 0.04,
           Math.cos(sweep) * dist
         );
-        lookTarget.set(0.32, 1.08, 0);
+        lookTarget.set(0.32, 1.24, -0.4);
       }
       camera.lookAt(lookTarget);
 
@@ -745,8 +701,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       postRef.current = null;
       sponsorTex.dispose();
       headerLedTex.dispose();
-      arenaBackdropTex?.dispose();
-      arenaBackdropMat.dispose();
+      venueHandle.dispose();
       disposeSceneResources({ renderer, scene, post, envRT, mixers, rafId });
     };
   }, [payload.athlete.id, payload.athlete.name, payload.athlete.sportId, payload.athlete.nationality, club, runKey]);
