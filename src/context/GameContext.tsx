@@ -60,6 +60,7 @@ import {
   startNextSeason,
 } from '../engine/league';
 import {
+  buildFacilityRevealPayload,
   buildTrophyCeremonyPayload,
   shouldTriggerStarSigningCinematic,
   type ActiveCinematic,
@@ -597,8 +598,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const tokenCost = getInstantFinishTokenCost(rem);
       const res = speedUpFacilityUpgrade(current, facilityId, rem + 5000, tokenCost, ts);
       if (!res.ok) return pushToast(res.reason ?? 'Could not finish construction.', 'error');
+      const prevLevel = current.facilities[facilityId]?.level ?? 0;
+      const newLevel = res.state.facilities[facilityId]?.level ?? prevLevel;
       commitFranchise(res.state);
       pushToast(`${FACILITY_SPECS[facilityId].shortName} finished instantly! (-${tokenCost} Tokens)`, 'success');
+      if (newLevel > prevLevel) {
+        setActiveCinematic(
+          buildFacilityRevealPayload({
+            facilityId,
+            newLevel,
+            prestigeGained: Math.max(0, res.state.prestige - current.prestige) || 25,
+          })
+        );
+      }
     },
     [commitFranchise, pushToast]
   );

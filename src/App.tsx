@@ -3,6 +3,7 @@ import { BottomNav, type NavTab } from './components/layout/BottomNav';
 import { LandscapeGuard } from './components/layout/LandscapeGuard';
 import { TopHeader } from './components/layout/TopHeader';
 import { MatchCenterModal } from './components/match/MatchCenterModal';
+import { FacilityRevealOverlay } from './components/cinematics/FacilityRevealOverlay';
 import { StarSigningCinematic } from './components/cinematics/StarSigningCinematic';
 import { TrophyCelebrationCinematic } from './components/cinematics/TrophyCelebrationCinematic';
 import { RewardedAdModal } from './components/monetization/MonetizationUi';
@@ -158,6 +159,13 @@ export const App: React.FC = () => {
       )}
       {activeCinematic?.kind === 'signing' && (
         <StarSigningCinematic
+          payload={activeCinematic}
+          club={franchise.club}
+          onClose={dismissCinematic}
+        />
+      )}
+      {activeCinematic?.kind === 'facility' && (
+        <FacilityRevealOverlay
           payload={activeCinematic}
           club={franchise.club}
           onClose={dismissCinematic}

@@ -18,6 +18,11 @@ import {
   getSigningVideoCandidates,
   probeFirstAvailableVideo,
 } from './cinematicAssetLoader';
+import {
+  getGraphicsQuality,
+  setGraphicsQuality,
+  type GraphicsQuality,
+} from '../../three/renderCore';
 
 interface StarSigningCinematicProps {
   payload: StarSigningPayload;
@@ -43,8 +48,15 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   const [runKey, setRunKey] = useState(0);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [assetStatus, setAssetStatus] = useState<string>('');
+  const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
+
+  const toggleQuality = () => {
+    const next: GraphicsQuality = quality === 'high' ? 'performance' : 'high';
+    setQuality(next);
+    setGraphicsQuality(next);
+  };
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -71,21 +83,21 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     return () => ctrl.abort();
   }, [athlete.sportId]);
 
-  // Synchronized broadcast audio across all 3 presentation acts
+  // Synchronized broadcast audio across both presentation phases
   useEffect(() => {
     soundEngine.play('derby_hype');
-    const jerseyTimer = window.setTimeout(() => {
+    const presentTimer = window.setTimeout(() => {
       soundEngine.play('walkout_reveal');
-    }, 3400);
-    const pitchTimer = window.setTimeout(() => {
+    }, 4600);
+    const cheerTimer = window.setTimeout(() => {
       soundEngine.play('crowd_cheer');
-    }, 6600);
+    }, 6400);
     const finishTimer = window.setTimeout(() => {
       soundEngine.play('ui_reward');
     }, 8900);
     return () => {
-      window.clearTimeout(jerseyTimer);
-      window.clearTimeout(pitchTimer);
+      window.clearTimeout(presentTimer);
+      window.clearTimeout(cheerTimer);
       window.clearTimeout(finishTimer);
     };
   }, [runKey]);
@@ -106,7 +118,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [runKey]);
 
-  const act: 1 | 2 | 3 = elapsedMs < 3400 ? 1 : elapsedMs < 6600 ? 2 : 3;
+  const act: 1 | 2 = elapsedMs < 4600 ? 1 : 2;
   const progressPct = Math.min(100, (elapsedMs / DURATION_MS) * 100);
   const currentSec = Math.floor(elapsedMs / 1000);
   const totalSec = Math.floor(DURATION_MS / 1000);
@@ -124,10 +136,9 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   ];
   const peakStatValue = Math.max(...statRows.map((s) => s.value));
 
-  const actItems: { id: 1 | 2 | 3; label: string; startMs: number }[] = [
-    { id: 1, label: '1. Contract Signing', startMs: 0 },
-    { id: 2, label: '2. Jersey Reveal', startMs: 3450 },
-    { id: 3, label: '3. Pitch Skills', startMs: 6650 },
+  const actItems: { id: 1 | 2; label: string; startMs: number }[] = [
+    { id: 1, label: '1. Press Conference', startMs: 0 },
+    { id: 2, label: '2. Official Presentation', startMs: 4650 },
   ];
 
   const handleJumpToAct = (startMs: number) => {
@@ -137,8 +148,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     if (vid && Number.isFinite(vid.duration) && vid.duration > 0) {
       vid.currentTime = Math.min(vid.duration - 0.1, (startMs / DURATION_MS) * vid.duration);
     }
-    if (startMs >= 6600) soundEngine.play('crowd_cheer');
-    else if (startMs >= 3400) soundEngine.play('walkout_reveal');
+    if (startMs >= 4600) soundEngine.play('walkout_reveal');
     else soundEngine.play('ui_tab');
   };
 
@@ -162,7 +172,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
       aria-modal="true"
       aria-label={`Star Signing Presentation — ${athlete.name}`}
     >
-      {/* Option 3: Play HD Video from /videos/ if present, otherwise Real-Time Mixamo GLB 3-Act Cutscene */}
+      {/* Option 3: Play HD Video from /videos/ if present, otherwise Real-Time GLB 2-Phase Cutscene */}
       {videoUrl ? (
         <video
           ref={videoRef}
@@ -181,6 +191,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           elapsedMs={elapsedMs}
           paused={paused}
           runKey={runKey}
+          quality={quality}
           onAssetStatus={setAssetStatus}
         />
       )}
@@ -188,8 +199,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
       {/* Subtle directional vignette keeping 3D action crisp and stats legible */}
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(4,7,18,0.4)_0%,rgba(4,7,18,0.08)_45%,rgba(4,7,18,0.78)_100%)] sm:bg-[linear-gradient(90deg,rgba(4,7,18,0.12)_0%,rgba(4,7,18,0.08)_55%,rgba(4,7,18,0.74)_100%)]" />
 
-      {/* Top Broadcast Letterbox Bar + Act Switcher */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-b from-black/85 via-black/55 to-transparent px-3 py-2.5 sm:px-6 sm:py-3">
+      {/* Top Broadcast Letterbox Bar + Act Switcher (Zero backdrop-blur over WebGL!) */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-b from-black/90 via-black/65 to-transparent px-3 py-2 sm:px-6 sm:py-2.5">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span
             className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] text-slate-950 shadow-sm"
@@ -200,7 +211,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           </span>
 
           {!videoUrl && (
-            <div className="flex items-center gap-0.5 rounded-full border border-white/15 bg-black/55 p-0.5 backdrop-blur-md">
+            <div className="flex items-center gap-0.5 rounded-full border border-white/15 bg-[#070d1b]/90 p-0.5">
               {actItems.map((item) => {
                 const active = act === item.id;
                 return (
@@ -208,7 +219,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleJumpToAct(item.startMs)}
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
                       active
                         ? 'bg-white text-slate-950 shadow-sm'
                         : 'text-slate-300 hover:bg-white/10 hover:text-white'
@@ -222,26 +233,41 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           )}
 
           {assetStatus && (
-            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 md:inline-flex">
+            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 md:inline-flex">
               {assetStatus}
             </span>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/55 px-2.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition hover:bg-white/15"
-        >
-          <span>Skip</span>
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {!videoUrl && (
+            <button
+              type="button"
+              onClick={toggleQuality}
+              className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold uppercase transition ${
+                quality === 'high'
+                  ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                  : 'border-white/15 bg-[#070d1b]/90 text-slate-300 hover:text-white'
+              }`}
+            >
+              {quality === 'high' ? 'Bloom: High' : 'Bloom: Off'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-[#070d1b]/90 px-2.5 py-1.5 text-xs font-bold text-slate-100 transition hover:bg-slate-800"
+          >
+            <span>Skip</span>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
-      {/* Live Floating Broadcast Scouting & Stats Overlay (mobile-compact bottom card, desktop right card) */}
+      {/* Live Floating Broadcast Scouting & Stats Overlay (No backdrop-filter blur over WebGL) */}
       <div className="pointer-events-none relative z-10 flex flex-1 items-end justify-center px-3 py-2 sm:items-center sm:justify-end sm:px-6 sm:py-3">
         <aside
-          className={`pointer-events-auto w-full max-w-[360px] rounded-2xl border ${tier.borderColor} bg-slate-950/80 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.72)] backdrop-blur-md sm:max-w-[330px] sm:p-4`}
+          className={`pointer-events-auto w-full max-w-[350px] rounded-2xl border ${tier.borderColor} bg-gradient-to-b from-[#081020]/94 to-[#050a16]/96 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.82)] sm:max-w-[320px] sm:p-3.5`}
         >
           {/* Club + Signing Headline Header */}
           <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
@@ -359,7 +385,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             </span>
           </div>
 
-          {act === 3 && (
+          {act === 2 && (
             <button
               type="button"
               onClick={onClose}
@@ -372,8 +398,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
         </aside>
       </div>
 
-      {/* Bottom Broadcast Timeline & Playback Controls */}
-      <div className="relative z-10 border-t border-white/10 bg-black/80 px-3 py-2.5 backdrop-blur-md sm:px-6 sm:py-3">
+      {/* Bottom Broadcast Timeline & Playback Controls (Zero backdrop-blur over WebGL!) */}
+      <div className="relative z-10 border-t border-white/10 bg-[#050914]/94 px-3 py-2 sm:px-6 sm:py-2.5">
         <div className="mx-auto flex max-w-5xl items-center gap-2.5 text-xs text-slate-300 sm:gap-3">
           <button
             type="button"
@@ -401,8 +427,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                   background: `linear-gradient(90deg, ${tier.accentFrom}, ${tier.accentTo})`,
                 }}
               />
-              <span className="absolute top-0 left-[34%] h-full w-0.5 bg-black/70" />
-              <span className="absolute top-0 left-[66%] h-full w-0.5 bg-black/70" />
+              <span className="absolute top-0 left-[46%] h-full w-0.5 bg-black/70" />
             </div>
             <span className="w-16 text-right font-mono text-[11px] text-slate-300">
               00:{String(currentSec).padStart(2, '0')} / 00:{String(totalSec).padStart(2, '0')}
@@ -411,10 +436,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
 
           <span className="hidden text-[11px] font-semibold text-cyan-300 sm:inline">
             {act === 1
-              ? 'Press Conference · Contract Signed'
-              : act === 2
-                ? 'Official Club Jersey Photo-Op'
-                : 'Stadium Pitch Skills Debut'}
+              ? 'Press Conference · Official Contract'
+              : 'Official Club Presentation'}
           </span>
         </div>
       </div>

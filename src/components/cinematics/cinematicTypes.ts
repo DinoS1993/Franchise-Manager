@@ -1,6 +1,8 @@
 import { getSportConfig } from '../../data/sports';
+import { FACILITY_SPECS } from '../../engine/facilities';
+import { getFacilityStageMeta } from '../../engine/facilityVisuals';
 import { LEGEND_TROPHY_SPEC, TROPHY_MUSEUM_CATALOG, type TrophyCategory } from '../../engine/trophies';
-import type { Athlete, SportId } from '../../types/game';
+import type { Athlete, FacilityId, SportId } from '../../types/game';
 
 export interface TrophyCeremonyPayload {
   kind: 'trophy';
@@ -23,7 +25,56 @@ export interface StarSigningPayload {
   feeLabel?: string;
 }
 
-export type ActiveCinematic = TrophyCeremonyPayload | StarSigningPayload;
+export interface FacilityRevealPayload {
+  kind: 'facility';
+  facilityId: FacilityId;
+  facilityName: string;
+  newLevel: number;
+  maxLevel: number;
+  stageTitle: string;
+  effectSummary: string;
+  prestigeGained: number;
+  imageUrl: string;
+  fallbackImageUrl: string;
+}
+
+export type ActiveCinematic =
+  | TrophyCeremonyPayload
+  | StarSigningPayload
+  | FacilityRevealPayload;
+
+export function buildFacilityRevealPayload(params: {
+  facilityId: FacilityId;
+  newLevel: number;
+  prestigeGained?: number;
+}): FacilityRevealPayload {
+  const spec = FACILITY_SPECS[params.facilityId];
+  const stage = getFacilityStageMeta(params.facilityId, params.newLevel);
+
+  const venueFallbackMap: Record<FacilityId, string> = {
+    stadium: '/assets/venues/stadium.jpg',
+    arena: '/assets/venues/arena.jpg',
+    aquatic_center: '/assets/venues/pool.jpg',
+    tennis_center: '/assets/venues/tennis.jpg',
+    youth_academy: '/assets/campus_stage2.jpg',
+    medical_lab: '/assets/campus_stage2.jpg',
+    commercial_plaza: '/assets/campus_stage4.jpg',
+    analytics_hub: '/assets/campus_aerial.jpg',
+  };
+
+  return {
+    kind: 'facility',
+    facilityId: params.facilityId,
+    facilityName: spec.name,
+    newLevel: params.newLevel,
+    maxLevel: spec.maxLevel,
+    stageTitle: stage.title,
+    effectSummary: spec.effectSummary,
+    prestigeGained: params.prestigeGained ?? 25,
+    imageUrl: `/media/facilities/${params.facilityId}.jpg`,
+    fallbackImageUrl: venueFallbackMap[params.facilityId] ?? '/assets/campus_aerial.jpg',
+  };
+}
 
 /**
  * Determines whether a newly acquired player warrants the full-screen Star Signing / Wonderkid

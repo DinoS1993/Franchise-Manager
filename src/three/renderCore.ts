@@ -1,0 +1,404 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+
+export type GraphicsQuality = 'performance' | 'high';
+
+const QUALITY_STORAGE_KEY = 'fm_graphics_quality_v1';
+const QUALITY_CHANGE_EVENT = 'fm-graphics-quality-change';
+
+/**
+ * Resolves a public asset path using Vite's BASE_URL so paths work identically in
+ * local dev, GitHub Pages / subpath hosting, and Capacitor Android WebView.
+ */
+export function resolveAssetUrl(relativePath: string): string {
+  const base = (import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '');
+  const clean = relativePath.replace(/^\/+/, '');
+  return `${base}/${clean}`;
+}
+
+export function isLikelyMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const touch = (navigator.maxTouchPoints ?? 0) > 0;
+  return coarse || touch || window.innerWidth <= 1024;
+}
+
+/**
+ * Returns persisted Graphics Quality. Defaults to `'performance'` (Bloom OFF) on
+ * mobile/touch devices for smooth Android WebView framerates, and `'high'` on desktop.
+ */
+export function getGraphicsQuality(): GraphicsQuality {
+  try {
+    const stored = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+    if (stored === 'high' || stored === 'performance') return stored;
+  } catch {
+    // ignore storage errors
+  }
+  return isLikelyMobileDevice() ? 'performance' : 'high';
+}
+
+export function setGraphicsQuality(quality: GraphicsQuality): void {
+  try {
+    window.localStorage.setItem(QUALITY_STORAGE_KEY, quality);
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<GraphicsQuality>(QUALITY_CHANGE_EVENT, { detail: quality }));
+  }
+}
+
+export function subscribeGraphicsQuality(cb: (quality: GraphicsQuality) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: Event) => {
+    const detail = (e as CustomEvent<GraphicsQuality>).detail;
+    if (detail === 'high' || detail === 'performance') cb(detail);
+  };
+  window.addEventListener(QUALITY_CHANGE_EVENT, handler);
+  return () => window.removeEventListener(QUALITY_CHANGE_EVENT, handler);
+}
+
+/**
+ * Shared mobile-optimized WebGLRenderer factory:
+ * - Caps pixelRatio at 1.5
+ * - Uses ACESFilmicToneMapping (exposure 1.05)
+ * - Disables expensive real-time shadow maps by default (relies on baked lightmaps + contact shadows)
+ */
+export function createMobileRenderer(
+  container: HTMLElement,
+  opts?: { exposure?: number; alpha?: boolean; antialias?: boolean }
+): THREE.WebGLRenderer {
+  const width = Math.max(300, container.clientWidth);
+  const height = Math.max(200, container.clientHeight);
+  const renderer = new THREE.WebGLRenderer({
+    antialias: opts?.antialias ?? true,
+    alpha: opts?.alpha ?? false,
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(width, height);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = opts?.exposure ?? 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = false;
+  container.innerHTML = '';
+  container.appendChild(renderer.domElement);
+  return renderer;
+}
+
+/**
+ * Generates a bright PMREM RoomEnvironment so metallic trophies, glass, hardwood,
+ * and chrome podium trims always reflect crisp highlights instead of rendering black.
+ */
+export function createStudioEnvironment(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  intensity = 0.85
+): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const roomEnv = new RoomEnvironment();
+  const envRT = pmrem.fromScene(roomEnv, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = intensity;
+  roomEnv.dispose();
+  pmrem.dispose();
+  return envRT;
+}
+
+/**
+ * Attempts to load an equirectangular 360° stadium panorama for both sky backdrop
+ * and PMREM metallic reflections, falling back cleanly to a procedural night-stadium dome.
+ */
+export function loadOptionalPanoramaEnvironment(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  candidatePaths: string[],
+  intensity = 1.25
+): {
+  dispose: () => void;
+} {
+  let disposed = false;
+  let envRT: THREE.WebGLRenderTarget | null = null;
+  let loadedTex: THREE.Texture | null = null;
+  const loader = new THREE.TextureLoader();
+
+  const tryNext = (index: number) => {
+    if (disposed || index >= candidatePaths.length) return;
+    const url = resolveAssetUrl(candidatePaths[index]);
+    loader.load(
+      url,
+      (tex) => {
+        if (disposed) {
+          tex.dispose();
+          return;
+        }
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const rt = pmrem.fromEquirectangular(tex);
+        pmrem.dispose();
+        if (envRT) envRT.dispose();
+        if (loadedTex) loadedTex.dispose();
+        envRT = rt;
+        loadedTex = tex;
+        scene.environment = rt.texture;
+        scene.environmentIntensity = intensity;
+        scene.background = tex;
+      },
+      undefined,
+      () => {
+        tryNext(index + 1);
+      }
+    );
+  };
+
+  tryNext(0);
+
+  return {
+    dispose: () => {
+      disposed = true;
+      if (envRT) envRT.dispose();
+      if (loadedTex) loadedTex.dispose();
+    },
+  };
+}
+
+export interface PostProcessingHandle {
+  composer: EffectComposer | null;
+  bloomPass: UnrealBloomPass | null;
+  render: () => void;
+  resize: (width: number, height: number) => void;
+  setQuality: (quality: GraphicsQuality) => void;
+  dispose: () => void;
+}
+
+/**
+ * Half-resolution UnrealBloomPass pipeline with instant High / Performance switching.
+ * In `'performance'` mode, renders directly to the framebuffer with zero post-processing cost.
+ */
+export function createPostProcessingPipeline(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  initialQuality: GraphicsQuality = getGraphicsQuality()
+): PostProcessingHandle {
+  let quality: GraphicsQuality = initialQuality;
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+
+  const ensureComposer = (w: number, h: number) => {
+    if (composer) return;
+    composer = new EffectComposer(renderer);
+    composer.setSize(w, h);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(64, Math.floor(w / 2)), Math.max(64, Math.floor(h / 2))),
+      0.34,
+      0.55,
+      0.86
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  };
+
+  if (quality === 'high') {
+    ensureComposer(width, height);
+  }
+
+  return {
+    get composer() {
+      return composer;
+    },
+    get bloomPass() {
+      return bloomPass;
+    },
+    render() {
+      if (quality === 'high' && composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    },
+    resize(w: number, h: number) {
+      if (composer) {
+        composer.setSize(w, h);
+      }
+      if (bloomPass) {
+        bloomPass.setSize(Math.max(64, Math.floor(w / 2)), Math.max(64, Math.floor(h / 2)));
+      }
+    },
+    setQuality(nextQuality: GraphicsQuality) {
+      quality = nextQuality;
+      if (quality === 'high') {
+        const size = renderer.getSize(new THREE.Vector2());
+        ensureComposer(size.x, size.y);
+      }
+    },
+    dispose() {
+      if (bloomPass) {
+        bloomPass.dispose();
+        bloomPass = null;
+      }
+      if (composer) {
+        composer.dispose();
+        composer = null;
+      }
+    },
+  };
+}
+
+/**
+ * Custom GLSL Volumetric Fresnel Light Cone shader:
+ * Softly fades alpha to 0 along grazing cylinder edges AND top/bottom ends (no harsh geometry seams).
+ */
+export function createVolumetricLightCone(opts: {
+  color: string | number;
+  height?: number;
+  topRadius?: number;
+  bottomRadius?: number;
+  opacity?: number;
+}): THREE.Mesh {
+  const height = opts.height ?? 11;
+  const topRadius = opts.topRadius ?? 0.35;
+  const bottomRadius = opts.bottomRadius ?? 2.9;
+  const opacity = opts.opacity ?? 0.24;
+
+  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, height, 28, 1, true);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(opts.color) },
+      uOpacity: { value: opacity },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float facing = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+        float edgeFade = pow(facing, 1.85);
+        float bottomFade = smoothstep(0.0, 0.22, vUv.y);
+        float topFade = smoothstep(1.0, 0.72, vUv.y);
+        float verticalGradient = mix(0.35, 1.0, vUv.y);
+        float alpha = edgeFade * bottomFade * topFade * verticalGradient * uOpacity;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+
+function getContactShadowTexture(): THREE.CanvasTexture {
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.68)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedContactShadowTex = tex;
+  return tex;
+}
+
+/**
+ * Lightweight circular radial-gradient contact shadow replacing expensive mobile shadow maps.
+ */
+export function makeContactShadow(radius = 0.65, opacity = 0.72): THREE.Mesh {
+  const mat = new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    transparent: true,
+    opacity,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.015;
+  return mesh;
+}
+
+/**
+ * Strict WebGL resource disposal to prevent Android WebView memory leaks when switching scenes.
+ */
+export function disposeSceneResources(params: {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  post?: PostProcessingHandle | null;
+  envRT?: THREE.WebGLRenderTarget | null;
+  mixers?: THREE.AnimationMixer[];
+  rafId?: number;
+}): void {
+  if (params.rafId) {
+    window.cancelAnimationFrame(params.rafId);
+  }
+  if (params.mixers) {
+    for (const mixer of params.mixers) {
+      mixer.stopAllAction();
+    }
+  }
+  if (params.post) {
+    params.post.dispose();
+  }
+  if (params.envRT) {
+    params.envRT.dispose();
+  }
+
+  params.scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.map && std.map !== cachedContactShadowTex) std.map.dispose();
+        if (std.normalMap) std.normalMap.dispose();
+        if (std.roughnessMap) std.roughnessMap.dispose();
+        if (std.metalnessMap) std.metalnessMap.dispose();
+        if (std.emissiveMap) std.emissiveMap.dispose();
+        if (std.aoMap) std.aoMap.dispose();
+        m.dispose();
+      }
+    }
+  });
+
+  params.renderer.dispose();
+  if (params.renderer.domElement.parentNode) {
+    params.renderer.domElement.parentNode.removeChild(params.renderer.domElement);
+  }
+}

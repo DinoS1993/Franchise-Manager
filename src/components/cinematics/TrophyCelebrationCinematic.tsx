@@ -9,6 +9,11 @@ import {
   getTrophyVideoCandidates,
   probeFirstAvailableVideo,
 } from './cinematicAssetLoader';
+import {
+  getGraphicsQuality,
+  setGraphicsQuality,
+  type GraphicsQuality,
+} from '../../three/renderCore';
 
 interface TrophyCelebrationCinematicProps {
   payload: TrophyCeremonyPayload;
@@ -28,8 +33,15 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   const [runKey, setRunKey] = useState(0);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [assetStatus, setAssetStatus] = useState<string>('');
+  const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
+
+  const toggleQuality = () => {
+    const next: GraphicsQuality = quality === 'high' ? 'performance' : 'high';
+    setQuality(next);
+    setGraphicsQuality(next);
+  };
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -121,7 +133,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
       aria-modal="true"
       aria-label={`Trophy Celebration Ceremony — ${payload.title}`}
     >
-      {/* Option 3: Play HD Video if dropped into /videos/, else Real-Time Mixamo GLB + trophy.glb 3D Ceremony */}
+      {/* Option 3: Play HD Video if dropped into /videos/, else Real-Time GLB + trophy.glb 3D Ceremony */}
       {videoUrl ? (
         <video
           ref={videoRef}
@@ -140,6 +152,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
           elapsedMs={elapsedMs}
           paused={paused}
           runKey={runKey}
+          quality={quality}
           onAssetStatus={setAssetStatus}
         />
       )}
@@ -147,38 +160,53 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
       {/* Subtle cinematic vignette keeping center stage crystal-clear */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_48%,rgba(3,7,18,0.68)_100%)]" />
 
-      {/* Top Cinematic Letterbox Bar + Broadcast Bug */}
-      <div className="relative z-10 flex items-center justify-between gap-2 border-b border-amber-400/20 bg-gradient-to-b from-black/85 via-black/55 to-transparent px-3 py-2.5 sm:px-6 sm:py-3">
+      {/* Top Cinematic Letterbox Bar + Broadcast Bug (Zero backdrop-blur over WebGL!) */}
+      <div className="relative z-10 flex items-center justify-between gap-2 border-b border-amber-400/20 bg-gradient-to-b from-black/90 via-black/65 to-transparent px-3 py-2 sm:px-6 sm:py-2.5">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-[#1a1305]/90 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200">
             <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
             LIVE CEREMONY
           </span>
-          <span className="rounded-full border border-white/15 bg-black/45 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-200 backdrop-blur-md">
+          <span className="rounded-full border border-white/15 bg-[#070d1b]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-200">
             {actLabel}
           </span>
           {assetStatus && (
-            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 sm:inline-flex">
+            <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 sm:inline-flex">
               {assetStatus}
             </span>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/55 px-2.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition hover:bg-white/15"
-        >
-          <span>Skip</span>
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {!videoUrl && (
+            <button
+              type="button"
+              onClick={toggleQuality}
+              className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold uppercase transition ${
+                quality === 'high'
+                  ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                  : 'border-white/15 bg-[#070d1b]/90 text-slate-300 hover:text-white'
+              }`}
+            >
+              {quality === 'high' ? 'Bloom: High' : 'Bloom: Off'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-[#070d1b]/90 px-2.5 py-1.5 text-xs font-bold text-slate-100 transition hover:bg-slate-800"
+          >
+            <span>Skip</span>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Bottom Broadcast Lower-Third Overlay (never blocks the players hoisting the trophy!) */}
       <div className="relative z-10 mt-auto bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-3 pt-8 sm:px-6 sm:pb-4 sm:pt-10">
         <div className="mx-auto flex max-w-5xl flex-col gap-2.5 sm:gap-3">
           {/* TV Lower-Third Championship Banner */}
-          <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-amber-400/35 bg-slate-950/75 p-3 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-md sm:flex-row sm:items-center sm:px-5 sm:py-3.5">
+          <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-amber-400/35 bg-gradient-to-b from-[#081020]/94 to-[#050a16]/96 p-3 shadow-[0_12px_40px_rgba(0,0,0,0.75)] sm:flex-row sm:items-center sm:px-5 sm:py-3.5">
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-amber-300/60 bg-slate-900 shadow-[0_0_24px_rgba(251,191,36,0.35)] sm:h-16 sm:w-16">
                 <img

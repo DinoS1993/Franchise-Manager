@@ -2,19 +2,25 @@ import React, { useEffect, useState } from 'react';
 import {
   Award,
   BatteryCharging,
+  Building2,
   Cloud,
   CloudOff,
   Coins,
   Crown,
   Gauge,
+  Play,
   Plus,
   RotateCcw,
   Settings,
+  Sparkles,
+  Trophy,
+  UserCheck,
   Volume2,
   VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
+import { getSportConfig, SPORT_ORDER } from '../../data/sports';
 import { useGame } from '../../context/GameContext';
 import { getDynastyRank } from '../../engine/clubOps';
 import { getNextEnergyMs } from '../../engine/retention';
@@ -24,7 +30,18 @@ import {
   type AudioSettings,
   type SoundEffectId,
 } from '../../services/soundEngine';
+import {
+  getGraphicsQuality,
+  setGraphicsQuality,
+  subscribeGraphicsQuality,
+  type GraphicsQuality,
+} from '../../three/renderCore';
+import type { SportId } from '../../types/game';
 import { formatCountdown, formatCurrency } from '../../utils/format';
+import {
+  buildFacilityRevealPayload,
+  buildTrophyCeremonyPayload,
+} from '../cinematics/cinematicTypes';
 import { ClubShield } from '../shared/ClubShield';
 import { LanguageSwitcher } from '../shared/LanguageSwitcher';
 
@@ -53,15 +70,26 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
     signInGoogle,
     toggleDevFastMode,
     triggerRewardedAd,
+    triggerCinematic,
+    playScrimmage,
   } = useGame();
   const { t, tt } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
     soundEngine.getSettings()
   );
+  const [graphicsQuality, setLocalGraphicsQuality] = useState<GraphicsQuality>(() =>
+    getGraphicsQuality()
+  );
+  const [showcaseSport, setShowcaseSport] = useState<SportId>('football');
 
   useEffect(() => {
-    return soundEngine.subscribe(setAudioSettings);
+    const unsubAudio = soundEngine.subscribe(setAudioSettings);
+    const unsubGfx = subscribeGraphicsQuality(setLocalGraphicsQuality);
+    return () => {
+      unsubAudio();
+      unsubGfx();
+    };
   }, []);
 
   if (!franchise) return null;
@@ -407,8 +435,153 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                 </div>
               </div>
 
-              {/* RIGHT COLUMN: Dev Fast Mode + Cloud Sync + Reset Club */}
+              {/* RIGHT COLUMN: 3D Graphics Quality + Dev 3D Showcase + Dev Fast Mode + Cloud Sync + Reset Club */}
               <div className="space-y-2.5">
+                {/* 3D Graphics Quality (Bloom High vs Performance) */}
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/25 bg-slate-950/75 p-3">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-100">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                      <span>3D Graphics &amp; Bloom</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {graphicsQuality === 'high'
+                        ? 'High: Half-res Bloom & shadow maps active'
+                        : 'Performance: Crisp mobile WebGL (Bloom off)'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next: GraphicsQuality =
+                        graphicsQuality === 'high' ? 'performance' : 'high';
+                      setLocalGraphicsQuality(next);
+                      setGraphicsQuality(next);
+                    }}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      graphicsQuality === 'high'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'border border-sky-400/40 bg-sky-500/15 text-sky-200'
+                    }`}
+                  >
+                    {graphicsQuality === 'high' ? 'High' : 'Performance'}
+                  </button>
+                </div>
+
+                {/* Dev 3D Showcase Tester (visible in DEV or when Dev Fast Mode is ON) */}
+                {(import.meta.env.DEV || franchise.devFastMode) && (
+                  <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-950/15 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-amber-300">
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>3D Showcase Tester</span>
+                      </p>
+                      <span className="text-[10px] text-slate-300">All 8 Sports</span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {SPORT_ORDER.map((sid) => {
+                        const cfg = getSportConfig(sid);
+                        const active = showcaseSport === sid;
+                        return (
+                          <button
+                            key={sid}
+                            type="button"
+                            onClick={() => setShowcaseSport(sid)}
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                              active
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400'
+                            }`}
+                          >
+                            {cfg.shortName}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const div = franchise.sports[showcaseSport];
+                          const sampleAthlete =
+                            div?.roster[0] ??
+                            franchise.sports[franchise.activeSportId]!.roster[0];
+                          setMenuOpen(false);
+                          triggerCinematic({
+                            kind: 'signing',
+                            athlete: {
+                              ...sampleAthlete,
+                              sportId: showcaseSport,
+                              overall: Math.max(82, sampleAthlete.overall),
+                              potential: Math.max(90, sampleAthlete.potential),
+                            },
+                            sourceLabel: '3D Showcase Transfer',
+                            feeLabel: '€18.5M',
+                          });
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 px-2 py-1.5 text-[10px] font-extrabold text-sky-200 hover:bg-sky-500/30"
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        <span>Signing 3D</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          triggerCinematic(
+                            buildTrophyCeremonyPayload({
+                              category: 'league',
+                              sportId: showcaseSport,
+                              season: franchise.sports[showcaseSport]?.season ?? 1,
+                              tier: franchise.sports[showcaseSport]?.divisionTier ?? 1,
+                            })
+                          );
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/20 px-2 py-1.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/30"
+                      >
+                        <Trophy className="h-3 w-3" />
+                        <span>Trophy Lift</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          triggerCinematic(
+                            buildFacilityRevealPayload({
+                              facilityId: 'stadium',
+                              newLevel: Math.max(2, (franchise.facilities.stadium?.level ?? 1) + 1),
+                              prestigeGained: 35,
+                            })
+                          );
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-1.5 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/30"
+                      >
+                        <Building2 className="h-3 w-3" />
+                        <span>2.5D Facility</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetSport = franchise.unlockedSports.includes(showcaseSport)
+                            ? showcaseSport
+                            : franchise.activeSportId;
+                          setMenuOpen(false);
+                          playScrimmage(targetSport);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/20 px-2 py-1.5 text-[10px] font-extrabold text-violet-200 hover:bg-violet-500/30"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        <span>Live 3D Match</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 font-semibold text-slate-100">

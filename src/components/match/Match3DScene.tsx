@@ -4,6 +4,16 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
+import {
+  BAKED_SET_PATHS,
+  bindClipToSkeleton,
+  findBestClip,
+  instantiateNormalizedPlayer,
+  loadCachedGLB,
+  loadSharedAnimationClips,
+  pickSquadModelEntries,
+} from '../../three/playerAssetManager';
+import { getGraphicsQuality, makeContactShadow } from '../../three/renderCore';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
 
 export type CameraMode = 'broadcast' | 'tactical' | 'endzone';
@@ -646,13 +656,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 280);
     camera.position.set(0, dims.length * 0.64, dims.width * 1.24);
 
+    const isHighQuality = getGraphicsQuality() === 'high';
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = isHighQuality;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.88;
+    renderer.toneMappingExposure = 0.94;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -667,7 +678,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const hemi = new THREE.HemisphereLight(
       theme === 'champions_gold' ? 0xfef3c7 : theme === 'cyber_arena' ? 0xbae6fd : 0xcbd5e1,
       0x020617,
-      0.36
+      0.42
     );
     scene.add(hemi);
 
@@ -676,7 +687,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       1.05
     );
     sunLight.position.set(18, 42, 24);
-    sunLight.castShadow = true;
+    sunLight.castShadow = isHighQuality;
     sunLight.shadow.mapSize.width = 1024;
     sunLight.shadow.mapSize.height = 1024;
     sunLight.shadow.camera.left = -halfLen - 8;
@@ -695,7 +706,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 })
     );
     apron.position.y = -0.42;
-    apron.receiveShadow = true;
+    apron.receiveShadow = isHighQuality;
     scene.add(apron);
 
     const courtTex = createHighResSurfaceTexture(sportId, homeColor);
@@ -708,10 +719,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       })
     );
     surface.rotation.x = -Math.PI / 2;
-    surface.receiveShadow = true;
+    surface.receiveShadow = isHighQuality;
     scene.add(surface);
 
-    // Multi-Tiered Stadium Architecture + Cantilevered Roof
+    // Multi-Tiered Stadium Architecture + Cantilevered Roof (swapped cleanly if Blender-baked venue GLB exists)
+    const proceduralShellGroup = new THREE.Group();
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.4 });
 
@@ -720,21 +732,51 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const zBack = -(halfWid + 3.4 + tier * 1.6);
       const stepFar = new THREE.Mesh(new THREE.BoxGeometry(dims.length + 10, 1.4, 1.7), concreteMat);
       stepFar.position.set(0, y, zBack);
-      scene.add(stepFar);
+      proceduralShellGroup.add(stepFar);
 
       const xSide = halfLen + 3.4 + tier * 1.6;
       const stepL = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.4, dims.width + 8), concreteMat);
       stepL.position.set(-xSide, y, 0);
       const stepR = stepL.clone();
       stepR.position.x = xSide;
-      scene.add(stepL, stepR);
+      proceduralShellGroup.add(stepL, stepR);
     }
 
     // Cantilevered Far Roof Canopy & Truss Glow
     const roof = new THREE.Mesh(new THREE.BoxGeometry(dims.length + 14, 0.5, 9), roofMat);
     roof.position.set(0, 10.6, -(halfWid + 6.5));
     roof.rotation.x = 0.14;
-    scene.add(roof);
+    proceduralShellGroup.add(roof);
+    scene.add(proceduralShellGroup);
+
+    // Auto-mount optional Blender-baked venue shell if generated in `public/models/baked/`
+    const bakedVenuePath = dims.isPool
+      ? BAKED_SET_PATHS.matchAquatic
+      : dims.isIndoor
+        ? BAKED_SET_PATHS.matchIndoor
+        : BAKED_SET_PATHS.matchOutdoor;
+    void loadCachedGLB(bakedVenuePath).then((bakedVenue) => {
+      if (disposed || !bakedVenue) return;
+      const shell = bakedVenue.scene.clone(true);
+      // Scale smoothly to match the active sport's venue footprint
+      const refLength = dims.isPool ? 30 : dims.isIndoor ? 34 : 56;
+      const refWidth = dims.isPool ? 20 : dims.isIndoor ? 20 : 36;
+      shell.scale.set(dims.length / refLength, 1, dims.width / refWidth);
+      shell.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (!m.isMesh) return;
+        if (m.name.toLowerCase().includes('arenaribbon')) {
+          m.material = new THREE.MeshStandardMaterial({
+            color: homeColor,
+            emissive: new THREE.Color(homeColor),
+            emissiveIntensity: 1.4,
+            roughness: 0.25,
+          });
+        }
+      });
+      proceduralShellGroup.visible = false;
+      scene.add(shell);
+    });
 
     // Realistic Night-Lit Stadium Spectators (dark silhouette crowd with subtle club scarf accents)
     const fanCount = 960;
@@ -1207,9 +1249,92 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     };
 
     void (async () => {
-      // Auto-load chain: persisted custom GLB (if user picked one) -> preferred sport GLB -> athlete.glb -> animation pack
+      // Auto-load chain:
+      // 1. User-selected custom GLB override (session or IndexedDB)
+      // 2. Diverse 24-model sport pool in `public/models/players/` + `animations.glb`
+      // 3. Legacy `/models/athlete.glb` / `/models/athlete_women.glb` fallback
       const persistedCustom = await getPersistedCustomGlbUrl();
       if (disposed) return;
+
+      const hasExplicitCustom = modelUrl !== '/models/athlete.glb' || Boolean(persistedCustom);
+
+      if (!hasExplicitCustom) {
+        const [sharedClips] = await Promise.all([loadSharedAnimationClips()]);
+        if (disposed) return;
+        const squadEntries = pickSquadModelEntries(sportId, allPlayers.length, `${sportId}_match`);
+        const rigs = await Promise.all(
+          allPlayers.map((p, idx) => {
+            const kitHex = p.isGk
+              ? p.isHome
+                ? '#84CC16'
+                : '#F59E0B'
+              : p.isHome
+                ? homeColor
+                : awayColor;
+            const secHex = p.isHome ? '#0F172A' : '#F8FAFC';
+            return instantiateNormalizedPlayer({
+              sportId,
+              seed: `${squadEntries[idx]?.key ?? 'p'}_${p.isHome ? 'H' : 'A'}_${p.playerIdx}`,
+              primaryColor: kitHex,
+              secondaryColor: secHex,
+              heightVariance: 0.94 + ((p.playerIdx * 17) % 13) * 0.01,
+              targetHeight: isFemaleSport ? 1.78 : 1.88,
+            });
+          })
+        );
+
+        if (disposed) return;
+        const loadedAny = rigs.some(Boolean);
+        if (loadedAny) {
+          const locoRole = dims.isPool ? 'swimming' : 'run';
+          const runRaw =
+            findBestClip(sharedClips, locoRole, 0) ??
+            findBestClip(sharedClips, 'jog', 0) ??
+            findBestClip(sharedClips, 'walk', 0) ??
+            sharedClips[0] ??
+            null;
+          const kickRaw = findBestClip(sharedClips, 'kick', 0);
+
+          allPlayers.forEach((p, idx) => {
+            const rig = rigs[idx];
+            if (!rig) return;
+            if (dims.isPool) rig.container.position.y = -0.82;
+
+            // Lightweight radial contact shadow under each athlete (zero shadow-map GPU overhead)
+            if (!dims.isPool) {
+              const footShadow = makeContactShadow(0.58, 0.62);
+              p.root.add(footShadow);
+            }
+
+            p.fallbackGroup.visible = false;
+            p.modelRoot = rig.container;
+            p.root.add(rig.container);
+            p.mixer = rig.mixer;
+
+            if (runRaw) {
+              const boundRun = bindClipToSkeleton(runRaw, rig.modelRoot, { stripAllPosition: true });
+              const runAct = rig.mixer.clipAction(boundRun);
+              runAct.setLoop(THREE.LoopRepeat, Infinity);
+              p.actionPools.run = [runAct];
+              switchPlayerAnim(p, 'run', 1);
+              rig.mixer.update(0.016);
+            }
+            if (kickRaw) {
+              const boundKick = bindClipToSkeleton(kickRaw, rig.modelRoot, { stripAllPosition: true });
+              const kickAct = rig.mixer.clipAction(boundKick);
+              kickAct.setLoop(THREE.LoopOnce, 1);
+              kickAct.clampWhenFinished = false;
+              p.actionPools.tackle = [kickAct];
+            }
+          });
+
+          setTotalClipCount(sharedClips.length);
+          setLoadedAnims(sharedClips.slice(0, 6).map((c) => c.name || 'Anim'));
+          setGlbStatus('loaded');
+          return;
+        }
+      }
+
       const candidates = [
         ...(modelUrl !== '/models/athlete.glb' ? [modelUrl] : []),
         ...(persistedCustom ? [persistedCustom] : []),
@@ -1824,7 +1949,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         className="hidden"
       />
       {glbStatus === 'fallback' ? (
-        <div className="absolute bottom-2 left-2 z-10 flex items-center gap-2 rounded-lg border border-sky-400/40 bg-slate-950/88 px-2.5 py-1 text-[10px] font-semibold text-slate-200 backdrop-blur-md">
+        <div className="absolute bottom-2 left-2 z-10 flex items-center gap-2 rounded-lg border border-sky-400/40 bg-[#070d1b]/92 px-2.5 py-1 text-[10px] font-semibold text-slate-200">
           <span>PBR 3D Engine</span>
           <button
             type="button"
@@ -1839,7 +1964,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           title={`3D Rigged GLB · ${totalClipCount} Clip${totalClipCount === 1 ? '' : 's'} (${loadedAnims.slice(0, 6).join(' · ') || 'Active'}) — Click to swap model`}
-          className="absolute right-2 top-2 z-10 rounded-md border border-emerald-400/40 bg-slate-950/75 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-300 backdrop-blur-md hover:border-sky-400 hover:text-white"
+          className="absolute right-2 top-2 z-10 rounded-md border border-emerald-400/40 bg-[#070d1b]/88 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-300 hover:border-sky-400 hover:text-white"
         >
           3D GLB Ready
         </button>
