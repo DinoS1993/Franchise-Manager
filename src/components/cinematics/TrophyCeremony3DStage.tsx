@@ -194,11 +194,22 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
     const renderer = createMobileRenderer(container, { exposure: 1.08 });
     const envRT = createStudioEnvironment(renderer, scene, 1.15);
+    // Ground plane (automatically hidden once the 360° stadium panorama loads so podium sits cleanly on grass)
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(28, 48),
+      new THREE.MeshStandardMaterial({ color: '#07131E', roughness: 0.78, metalness: 0.15 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
     const panoramaHandle = loadOptionalPanoramaEnvironment(
       renderer,
       scene,
       ['textures/panoramas/stadium_360.webp', 'textures/panoramas/stadium_360.jpg'],
-      1.35
+      1.35,
+      () => {
+        ground.visible = false;
+      }
     );
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -221,15 +232,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     clubAccent.position.set(0, 3.2, -3.4);
     scene.add(clubAccent);
 
-    // Ground plane + soft wide contact shadow under podium
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(28, 48),
-      new THREE.MeshStandardMaterial({ color: '#07131E', roughness: 0.78, metalness: 0.15 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
-
-    const podiumShadow = makeContactShadow(4.5, 0.8);
+    const podiumShadow = makeContactShadow(4.6, 0.85);
     podiumShadow.position.y = 0.01;
     scene.add(podiumShadow);
 
@@ -296,7 +299,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const trophyMount = new THREE.Group();
     trophyMount.position.set(0, 1.02, 0);
     scene.add(trophyMount);
-    const fallbackTrophy = create3DTrophyMesh(payload.category, payload.accentColor);
+    const fallbackTrophy = create3DTrophyMesh(payload.category);
     fallbackTrophy.scale.setScalar(0.85);
     trophyMount.add(fallbackTrophy);
 
@@ -348,7 +351,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     if (confettiMesh.instanceColor) confettiMesh.instanceColor.needsUpdate = true;
     scene.add(confettiMesh);
 
-    // Spawn sport-accurate diverse squad in a tight 2-row semi-circle arc
+    // Spawn sport-accurate diverse squad in a symmetric 2-row semi-circle arc centered behind the trophy
     const mixers: THREE.AnimationMixer[] = [];
     const squadCount = getCelebrationSquadCount(payload.sportId, activeQuality);
 
@@ -363,27 +366,26 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         `${club.shortCode}_${payload.sportId}_${payload.season}`
       );
 
-      // Arrange front row on upper tier (y = 0.40, r = 1.95m) and back row on lower tier (y = 0.22, r = 3.15m)
+      // Symmetric arc around x=0:
+      // - Front row strictly inside upper tier (r <= 2.15m < 2.70m, y = 0.40m)
+      // - Back row strictly on lower tier (2.85m <= r <= 3.50m < 3.85m, y = 0.22m)
       const frontCount = Math.min(squadCount, squadCount <= 2 ? squadCount : Math.ceil(squadCount * 0.48));
       const backCount = Math.max(0, squadCount - frontCount);
 
       const placements: { x: number; y: number; z: number; yaw: number }[] = [];
       for (let i = 0; i < frontCount; i++) {
         const t = frontCount === 1 ? 0.5 : i / (frontCount - 1);
-        // Semi-circle behind and flanking the central trophy pedestal
-        const angle = -Math.PI * 0.78 + t * (Math.PI * 0.56) + Math.PI;
-        const r = 1.82;
-        const x = Math.sin(angle) * r;
-        const z = -Math.cos(angle) * r * 0.75 - 0.35;
-        placements.push({ x, y: 0.4, z, yaw: Math.atan2(-x * 0.28, 3.2 - z) });
+        const angle = -Math.PI * 0.42 + t * (Math.PI * 0.84);
+        const x = Math.sin(angle) * 1.95;
+        const z = -Math.cos(angle) * 1.15 - 0.65;
+        placements.push({ x, y: 0.4, z, yaw: Math.atan2(-x * 0.22, 4.5 - z) });
       }
       for (let i = 0; i < backCount; i++) {
         const t = backCount === 1 ? 0.5 : i / (backCount - 1);
-        const angle = -Math.PI * 0.86 + t * (Math.PI * 0.72) + Math.PI;
-        const r = 3.05;
-        const x = Math.sin(angle) * r;
-        const z = -Math.cos(angle) * r * 0.72 - 0.55;
-        placements.push({ x, y: 0.22, z, yaw: Math.atan2(-x * 0.25, 3.4 - z) });
+        const angle = -Math.PI * 0.48 + t * (Math.PI * 0.96);
+        const x = Math.sin(angle) * 3.12;
+        const z = -Math.cos(angle) * 1.52 - 1.32;
+        placements.push({ x, y: 0.22, z, yaw: Math.atan2(-x * 0.2, 4.8 - z) });
       }
 
       const rigs = await Promise.all(

@@ -610,18 +610,21 @@ export async function instantiateNormalizedPlayer(opts: {
   cloned.scale.multiplyScalar(normScale);
   cloned.updateMatrixWorld(true);
 
-  // Re-measure bone minY and ground feet exactly to y = 0
+  // Re-measure bone minY and ground feet flush on y = 0 (accounting for ~8.5cm cleat/sole below ankle bone)
   let groundedMinY = Infinity;
   if (bones.length >= 4) {
     for (const b of bones) {
       b.getWorldPosition(tmpPos);
       if (tmpPos.y < groundedMinY) groundedMinY = tmpPos.y;
     }
+    if (Number.isFinite(groundedMinY)) {
+      cloned.position.y -= groundedMinY - 0.085;
+    }
   } else {
     groundedMinY = new THREE.Box3().setFromObject(cloned).min.y;
-  }
-  if (Number.isFinite(groundedMinY)) {
-    cloned.position.y -= groundedMinY;
+    if (Number.isFinite(groundedMinY)) {
+      cloned.position.y -= groundedMinY;
+    }
   }
 
   // Athletic proportion polish (subtly trims oversized default heads/hands on generated rigs)

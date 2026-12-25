@@ -278,7 +278,13 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     scene.add(rightBeam);
 
     // Dynamic club textures swapped onto SponsorWall & HeaderLED
-    const sponsorTex = createSponsorWallTexture(club, sponsorText);
+    const sponsorTex = createSponsorWallTexture(
+      club.name,
+      club.shortCode,
+      kit.primary,
+      kit.secondary,
+      sponsorText
+    );
     const headerLedTex = createHeaderLedTexture(club, payload.athlete.name);
 
     const studioHolder = new THREE.Group();
@@ -324,9 +330,9 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       studioHolder.add(setClone);
     });
 
-    // Contact shadow under standing presentation spot
+    // Contact shadow under standing presentation spot (in front of press desk)
     const standingShadow = makeContactShadow(0.68, 0.72);
-    standingShadow.position.set(0, 0.015, -0.95);
+    standingShadow.position.set(0, 0.015, 0.92);
     standingShadow.visible = false;
     scene.add(standingShadow);
 
@@ -414,17 +420,13 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         if (nextPhase !== currentPhase) {
           currentPhase = nextPhase;
           if (nextPhase === 'standing') {
-            // Move smoothly in front of SponsorWall (behind desk line / presentation mark)
-            activeRig.container.position.set(0, 0, -1.05);
+            // Stand cleanly in front of press desk with SponsorWall & club desk framed behind
+            activeRig.container.position.set(0, 0, 0.92);
             standingShadow.visible = true;
-            const deskObj = studioHolder.getObjectByName('PressDesk');
-            if (deskObj) deskObj.visible = false;
             activeAction = crossFadeAction(activeAction, standAction ?? sitAction, 0.25);
           } else {
             activeRig.container.position.set(0, -0.34, -0.44);
             standingShadow.visible = false;
-            const deskObj = studioHolder.getObjectByName('PressDesk');
-            if (deskObj) deskObj.visible = true;
             activeAction = crossFadeAction(activeAction, sitAction ?? standAction, 0.25);
           }
         }
@@ -452,11 +454,11 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       } else {
         const p = easeOutCubic(clamp01((ms - 4600) / 5400));
         camera.position.set(
-          Math.sin(p * 0.7 - 0.35) * 0.95,
+          Math.sin(p * 0.7 - 0.35) * 0.95 - 0.35,
           1.34 + Math.sin(sec * 0.7) * 0.03,
-          2.15 - p * 0.32
+          3.75 - p * 0.35
         );
-        lookTarget.set(0, 1.18, -1.05);
+        lookTarget.set(0.28, 1.14, 0.92);
       }
       camera.lookAt(lookTarget);
 

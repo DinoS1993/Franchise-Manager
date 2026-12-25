@@ -117,7 +117,8 @@ export function loadOptionalPanoramaEnvironment(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   candidatePaths: string[],
-  intensity = 1.25
+  intensity = 1.25,
+  onLoaded?: () => void
 ): {
   dispose: () => void;
 } {
@@ -149,6 +150,7 @@ export function loadOptionalPanoramaEnvironment(
         scene.environment = rt.texture;
         scene.environmentIntensity = intensity;
         scene.background = tex;
+        onLoaded?.();
       },
       undefined,
       () => {

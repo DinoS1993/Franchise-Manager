@@ -295,7 +295,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
                 <span className="absolute top-0 left-[27%] h-full w-0.5 bg-black/60" />
                 <span className="absolute top-0 left-[60%] h-full w-0.5 bg-black/60" />
               </div>
-              <span className="w-16 text-right font-mono text-[11px] text-slate-300">
+              <span className="shrink-0 whitespace-nowrap text-right font-mono text-[11px] text-slate-300">
                 00:0{currentSec} / 00:0{totalSec}
               </span>
             </div>
