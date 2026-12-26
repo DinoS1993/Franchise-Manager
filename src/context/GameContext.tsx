@@ -6,13 +6,17 @@ import {
   claimScoutMissionAthlete,
   claimSeasonPassReward,
   convertSeasonalLegendTrophies,
+  fireStaffRole,
+  hireStaffCandidate,
   inductIntoHallOfFame,
   launchRegionalScoutMission,
   placeAuctionBid,
+  refreshStaffMarket,
   resolveExpiredAuctions,
   runTeamTrainingDrill,
   setClubTicketPrice,
   setSponsorContractStyle,
+  toggleDivisionAutoManage,
   unlockAthleteSpecialAbility,
   updateDivisionDetailedTactics,
   upgradeStaffRole,
@@ -22,6 +26,7 @@ import {
   claimSponsorPayout,
   promoteYouthProspect,
   scoutYouthAcademy,
+  signSponsorOffer,
 } from '../engine/economy';
 import {
   FACILITY_SPECS,
@@ -39,6 +44,7 @@ import {
   praiseOrChatAthlete,
   renewAthleteContract,
   updateAthleteFmSettings,
+  type ContractProposal,
 } from '../engine/fmSystems';
 import {
   commitLeagueMatchResult,
@@ -116,7 +122,11 @@ import {
   buyTransferTarget,
   forceRefreshTransferMarket,
   refreshTransferMarketIfDue,
+  respondToIncomingOffer,
   sellOrReleaseAthlete,
+  submitRealisticTransferOffer,
+  togglePlayerTransferList,
+  type RealisticBidInput,
 } from '../engine/transfers';
 import {
   createStorageAdapter,
@@ -140,6 +150,7 @@ import type {
   StaffRoleId,
   StoreSkuId,
   TacticStyle,
+  TrainingFocus,
 } from '../types/game';
 import { formatCurrency } from '../utils/format';
 
@@ -209,23 +220,28 @@ export interface GameContextValue {
   markInboxRead: () => void;
   claimBoardGoal: (objectiveId: string) => void;
   praiseAthlete: (sportId: SportId, athleteId: string) => void;
-  renewContract: (sportId: SportId, athleteId: string) => void;
+  renewContract: (sportId: SportId, athleteId: string, proposal?: ContractProposal) => boolean;
   setAthleteFmSettings: (
     sportId: SportId,
     athleteId: string,
-    patch: { playerRole?: string; trainingFocus?: 'attack' | 'defense' | 'physical' | 'tacticalIQ' }
+    patch: { playerRole?: string; trainingFocus?: TrainingFocus }
   ) => void;
   claimSponsor: () => void;
+  signSponsorDeal: (offerId: string) => void;
   claimDailyLogin: () => void;
   claimQuest: (questId: string) => void;
   scoutAcademy: () => void;
   promoteProspect: (prospectId: string) => void;
   buyTarget: (targetId: string) => void;
+  submitTransferOffer: (targetId: string, bid: RealisticBidInput) => { ok: boolean; status: string; counterPrice?: number };
+  setPlayerTransferListed: (sportId: SportId, athleteId: string, listed: boolean, askingPrice?: number) => void;
+  handleIncomingTransferOffer: (offerId: string, action: 'accept' | 'counter' | 'reject') => void;
   forceRefreshMarket: () => void;
   sellOrRelease: (sportId: SportId, athleteId: string, mode: 'sell' | 'release') => void;
   swapPlayers: (sportId: SportId, playerAId: string, playerBId: string) => void;
   setTactic: (sportId: SportId, tactic: TacticStyle) => void;
   updateDetailedTactics: (sportId: SportId, patch: Partial<DivisionTactics>) => void;
+  toggleAutoManage: (sportId: SportId, enabled: boolean) => void;
   runTeamDrill: (sportId: SportId, drill: TrainingDrillType) => void;
   useSupply: (
     sportId: SportId,
@@ -234,6 +250,9 @@ export interface GameContextValue {
   ) => void;
   unlockAbility: (sportId: SportId, athleteId: string) => void;
   hireOrUpgradeStaff: (role: StaffRoleId) => void;
+  hireStaffFromMarket: (candidateId: string) => void;
+  fireStaff: (role: StaffRoleId) => void;
+  refreshStaffCandidates: () => void;
   inductHallOfFame: (sportId: SportId, athleteId: string) => void;
   upgradeLegacyMonument: () => void;
   claimLegendCycle: () => void;
@@ -572,13 +591,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const renewContract = useCallback(
-    (sportId: SportId, athleteId: string) => {
+    (sportId: SportId, athleteId: string, proposal?: ContractProposal): boolean => {
       const current = franchiseRef.current;
-      if (!current) return;
-      const res = renewAthleteContract(current, sportId, athleteId, Date.now());
-      if (!res.ok) return pushToast(res.reason ?? 'Renewal failed.', 'error');
+      if (!current) return false;
+      const res = renewAthleteContract(current, sportId, athleteId, Date.now(), proposal);
+      if (!res.ok) {
+        pushToast(res.reason ?? 'Renewal failed.', 'error');
+        return false;
+      }
       commitFranchise(res.state);
-      pushToast('Contract extended (+2 seasons)! Player delighted.', 'success');
+      pushToast(
+        proposal
+          ? `New contract agreed (+${proposal.addSeasons ?? 2}S · €${(proposal.proposedWage ?? 0).toLocaleString()}/match)!`
+          : 'Contract extended (+2 seasons)! Player delighted.',
+        'success'
+      );
+      return true;
     },
     [commitFranchise, pushToast]
   );
@@ -587,7 +615,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (
       sportId: SportId,
       athleteId: string,
-      patch: { playerRole?: string; trainingFocus?: 'attack' | 'defense' | 'physical' | 'tacticalIQ' }
+      patch: { playerRole?: string; trainingFocus?: TrainingFocus }
     ) => {
       const current = franchiseRef.current;
       if (!current) return;
@@ -630,6 +658,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     commitFranchise(res.state);
     pushToast(`Sponsor payout collected: +${formatCurrency(res.amount ?? 0, true)}`, 'success');
   }, [commitFranchise, pushToast]);
+
+  const signSponsorDeal = useCallback(
+    (offerId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = signSponsorOffer(current, offerId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Sponsor deal unavailable.', 'error');
+      commitFranchise(res.state);
+      pushToast(
+        `Signed ${res.state.sponsor.name}! Upfront signing bonus: +${formatCurrency(res.signingBonus ?? 0, true)}`,
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
 
   const claimDailyLogin = useCallback(() => {
     const current = franchiseRef.current;
@@ -703,6 +746,55 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const submitTransferOffer = useCallback(
+    (targetId: string, bid: RealisticBidInput) => {
+      const current = franchiseRef.current;
+      if (!current) return { ok: false, status: 'rejected' };
+      const res = submitRealisticTransferOffer(current, targetId, bid, Date.now());
+      if (res.state !== current) commitFranchise(res.state);
+      pushToast(res.reason, res.ok ? 'success' : res.status === 'countered' ? 'info' : 'error');
+      if (res.ok && res.signedAthlete && shouldTriggerStarSigningCinematic(res.signedAthlete)) {
+        setActiveCinematic({
+          kind: 'signing',
+          athlete: res.signedAthlete,
+          sourceLabel: 'OFFICIAL CONTRACT SIGNING',
+          feeLabel: `Transfer Fee: ${formatCurrency(bid.offerFee, true)} · ${bid.contractSeasons}S Deal`,
+        });
+      }
+      return { ok: res.ok, status: res.status, counterPrice: res.counterPrice };
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const setPlayerTransferListed = useCallback(
+    (sportId: SportId, athleteId: string, listed: boolean, askingPrice?: number) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = togglePlayerTransferList(current, sportId, athleteId, listed, askingPrice, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Could not update transfer list.', 'error');
+      commitFranchise(res.state);
+      pushToast(
+        listed
+          ? `Player placed on Transfer List${askingPrice ? ` (${formatCurrency(askingPrice, true)})` : ''}. AI clubs are reviewing!`
+          : 'Player removed from Transfer List.',
+        'info'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const handleIncomingTransferOffer = useCallback(
+    (offerId: string, action: 'accept' | 'counter' | 'reject') => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = respondToIncomingOffer(current, offerId, action, Date.now());
+      if (!res.ok) return pushToast(res.reason, 'error');
+      commitFranchise(res.state);
+      pushToast(res.reason, action === 'accept' ? 'success' : 'info');
+    },
+    [commitFranchise, pushToast]
+  );
+
   const forceRefreshMarket = useCallback(() => {
     const current = franchiseRef.current;
     if (!current) return;
@@ -754,6 +846,56 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [commitFranchise]
   );
+
+  const toggleAutoManage = useCallback(
+    (sportId: SportId, enabled: boolean) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = toggleDivisionAutoManage(current, sportId, enabled, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot toggle Auto-Manage.', 'error');
+      commitFranchise(res.state);
+      pushToast(
+        enabled
+          ? 'Head Coach Auto-Manage ON: lineup rotation & counter-tactics automated.'
+          : 'Full Manual Control ON: maximum tactical mastery (+2.8% edge) active!',
+        'success'
+      );
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const hireStaffFromMarket = useCallback(
+    (candidateId: string) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = hireStaffCandidate(current, candidateId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Could not hire staff candidate.', 'error');
+      commitFranchise(res.state);
+      pushToast('Specialist hired and joined your backroom staff!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const fireStaff = useCallback(
+    (role: StaffRoleId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = fireStaffRole(current, role, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Position already vacant.', 'info');
+      commitFranchise(res.state);
+      pushToast('Staff member released from payroll.', 'info');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const refreshStaffCandidates = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const res = refreshStaffMarket(current, Date.now());
+    if (!res.ok) return pushToast(res.reason ?? 'Could not scout new staff.', 'error');
+    commitFranchise(res.state);
+    pushToast('New specialist staff candidates scouted!', 'info');
+  }, [commitFranchise, pushToast]);
 
   const runTeamDrill = useCallback(
     (sportId: SportId, drill: TrainingDrillType) => {
@@ -1834,20 +1976,28 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       renewContract,
       setAthleteFmSettings,
       claimSponsor,
+      signSponsorDeal,
       claimDailyLogin,
       claimQuest,
       scoutAcademy,
       promoteProspect,
       buyTarget,
+      submitTransferOffer,
+      setPlayerTransferListed,
+      handleIncomingTransferOffer,
       forceRefreshMarket,
       sellOrRelease,
       swapPlayers,
       setTactic,
       updateDetailedTactics,
+      toggleAutoManage,
       runTeamDrill,
       useSupply,
       unlockAbility,
       hireOrUpgradeStaff,
+      hireStaffFromMarket,
+      fireStaff,
+      refreshStaffCandidates,
       inductHallOfFame,
       upgradeLegacyMonument,
       claimLegendCycle,
@@ -1903,10 +2053,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
       toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, markInboxRead,
-      claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, claimDailyLogin,
-      claimQuest, scoutAcademy, promoteProspect, buyTarget, forceRefreshMarket, sellOrRelease,
-      swapPlayers, setTactic, updateDetailedTactics, runTeamDrill, useSupply, unlockAbility,
-      hireOrUpgradeStaff, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
+      claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, signSponsorDeal, claimDailyLogin,
+      claimQuest, scoutAcademy, promoteProspect, buyTarget, submitTransferOffer, setPlayerTransferListed,
+      handleIncomingTransferOffer, forceRefreshMarket, sellOrRelease,
+      swapPlayers, setTactic, updateDetailedTactics, toggleAutoManage, runTeamDrill, useSupply, unlockAbility,
+      hireOrUpgradeStaff, hireStaffFromMarket, fireStaff, refreshStaffCandidates, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
       playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, resolveDilemma, assignLeadership,

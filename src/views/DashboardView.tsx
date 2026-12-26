@@ -17,10 +17,12 @@ import {
   Lock,
   Palette,
   Play,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Swords,
   Ticket,
+  Trash2,
   Trophy,
   Tv,
   Unlock,
@@ -31,12 +33,15 @@ import {
 import { getSportConfig, SPORT_ORDER } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { computeAchievementsWithRarity } from '../engine/achievements';
-import { getLineupAverageRating } from '../engine/athlete';
+import { getCountryFlag, getLineupAverageRating } from '../engine/athlete';
 import {
+  computeStaffWagePerMatch,
   createInitialStaff,
+  generateStaffMarket,
   getDynastyRank,
   getHallOfFameAuraPct,
   getLegacyMonumentCost,
+  getTotalStaffMatchWage,
   MAX_STAFF_LEVEL,
   STAFF_ROLE_SPECS,
   STAFF_ROLES_ORDER,
@@ -44,6 +49,7 @@ import {
 import {
   canClaimSponsor,
   checkSportUnlock,
+  generateSponsorOffers,
   SPONSOR_TIERS,
 } from '../engine/economy';
 import { FACILITY_SPECS } from '../engine/facilities';
@@ -56,7 +62,6 @@ import { computeStandings, getDivisionTierMeta } from '../engine/league';
 import { canPlayFreeDrawFrenzy } from '../engine/miniEvent';
 import { createInitialClubRecords } from '../engine/seasonLifecycle';
 import { buildTrophyCabinetSlots } from '../engine/trophies';
-import type { SponsorContractStyle } from '../types/game';
 import type { NavTab } from '../components/layout/BottomNav';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { ClubShield } from '../components/shared/ClubShield';
@@ -65,9 +70,10 @@ import { KitDesignerPanel } from '../components/shared/KitDesignerPanel';
 import { ManagerDilemmaCard } from '../components/shared/ManagerDilemmaCard';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { useCompactLandscape } from '../components/shared/PagerBar';
+import { SponsorLogo } from '../components/shared/SponsorLogo';
 import { SportPills } from '../components/shared/SportPills';
 import { TrophyAndAchievementsPanel } from '../components/shared/TrophyAndAchievementsPanel';
-import { formatCountdown, formatCurrency } from '../utils/format';
+import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getSportVenueBackdrop } from '../utils/venueArt';
 
 interface DashboardViewProps {
@@ -88,6 +94,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     setActiveSport,
     setTactic,
     claimSponsor,
+    signSponsorDeal,
     claimDailyLogin,
     claimQuest,
     claimAchievement,
@@ -97,10 +104,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     playMatch,
     playScrimmage,
     hireOrUpgradeStaff,
+    hireStaffFromMarket,
+    fireStaff,
+    refreshStaffCandidates,
     upgradeLegacyMonument,
     claimLegendCycle,
     setTicketTier,
-    setSponsorStyle,
     unlockSport,
     advanceSeason,
     openMatchReplay,
@@ -112,6 +121,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const compact = useCompactLandscape();
   const [hqTab, setHqTab] = useState<HqTab>('overview');
   const [opsSubPage, setOpsSubPage] = useState<OpsSubPage>('staff');
+  const [staffViewTab, setStaffViewTab] = useState<'roster' | 'market'>('roster');
   const [dynastySubPage, setDynastySubPage] = useState<DynastySubPage>('trophies');
   const [inboxSubPage, setInboxSubPage] = useState<InboxSubPage>('mail');
   const [drawFrenzyOpen, setDrawFrenzyOpen] = useState(false);
@@ -1037,25 +1047,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-3 rounded-2xl p-3.5">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                  Principal Club Sponsor
-                </p>
-                <h3 className="font-display text-2xl font-extrabold uppercase text-white">
-                  {franchise.sponsor.name}
-                </h3>
+                <div className="flex items-center gap-3">
+                  <SponsorLogo
+                    brandId={franchise.sponsor.brandId}
+                    name={franchise.sponsor.name}
+                    size="lg"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                      Principal Club Sponsor
+                      {franchise.sponsor.matchesRemaining !== undefined && (
+                        <span className="ml-1.5 text-sky-300">
+                          · {franchise.sponsor.matchesRemaining}M Left
+                        </span>
+                      )}
+                    </p>
+                    <h3 className="truncate font-display text-xl font-extrabold uppercase text-white sm:text-2xl">
+                      {franchise.sponsor.name}
+                    </h3>
+                  </div>
+                </div>
                 <p className="mt-1 text-xs text-slate-200">
-                  {SPONSOR_TIERS[franchise.sponsor.tierIndex]?.tagline}
+                  {franchise.sponsor.tagline ?? SPONSOR_TIERS[franchise.sponsor.tierIndex]?.tagline}
                 </p>
-                <div className="mt-3 rounded-xl border border-sky-400/20 bg-[#0d1930] p-3 text-xs">
-                  <p className="font-mono-num text-xl font-extrabold text-emerald-300">
+                <div className="mt-2.5 rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5 text-xs">
+                  <p className="font-mono-num text-lg font-extrabold text-emerald-300">
                     +{formatCurrency(franchise.sponsor.payoutPerClaim, true)} / Claim
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-200">
-                    Win Bonus: +{formatCurrency(franchise.sponsor.winBonus ?? 15_000, true)} ·{' '}
+                  <p className="mt-0.5 text-[10.5px] text-slate-200">
+                    Base/Match: +{formatCurrency(franchise.sponsor.basePerMatch ?? 12_000, true)} · Win: +
+                    {formatCurrency(franchise.sponsor.winBonus ?? 15_000, true)} ·{' '}
                     {nextSponsorTier
-                      ? `Next: ${nextSponsorTier.name} (${nextSponsorTier.minPrestige}P)`
+                      ? `Next Tier: ${nextSponsorTier.name} (${nextSponsorTier.minPrestige}P)`
                       : 'Max Global Sponsor'}
                   </p>
+                  {franchise.sponsor.clauses && franchise.sponsor.clauses.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {franchise.sponsor.clauses.map((cl) => (
+                        <span
+                          key={cl.id}
+                          className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                            cl.amount < 0
+                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                              : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200'
+                          }`}
+                        >
+                          {cl.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1271,54 +1312,160 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {opsSubPage === 'staff' && (
               <section className="surface-card flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl p-3.5">
-                <div className="flex shrink-0 items-center justify-between border-b border-sky-400/20 pb-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-400/20 pb-2">
                   <div className="flex items-center gap-2">
                     <Users className="h-4 w-4 text-sky-400" />
                     <h2 className="font-display text-lg font-extrabold uppercase text-white">
-                      Club Staff Directors
+                      Backroom Staff &amp; Coaches
                     </h2>
+                    <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
+                      Payroll: {formatCurrency(getTotalStaffMatchWage(staff), true)}/M
+                    </span>
                   </div>
-                  <span className="text-xs text-slate-300">Permanent franchise-wide bonuses</span>
-                </div>
-                <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1 lg:grid-cols-3">
-                  {STAFF_ROLES_ORDER.map((role) => {
-                    const spec = STAFF_ROLE_SPECS[role];
-                    const mem = staff[role] ?? { role, level: 0, name: 'Vacant' };
-                    const nextCost =
-                      Math.round((spec.baseHireCost * Math.pow(1.62, mem.level)) / 5000) * 5000;
-                    const isMax = mem.level >= MAX_STAFF_LEVEL;
-                    return (
-                      <div
-                        key={role}
-                        className="mlbb-tile flex flex-col justify-between gap-2 border-sky-400/25 bg-[#0d1930] p-3"
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => setStaffViewTab('roster')}
+                        className={`rounded-md px-2.5 py-0.5 font-bold ${
+                          staffViewTab === 'roster' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                        }`}
                       >
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                            <h3 className="text-sm font-extrabold text-white">{spec.title}</h3>
-                          </div>
-                          <span className="mt-1.5 inline-block rounded bg-sky-500/25 px-2 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
-                            {mem.level === 0 ? 'Vacant' : `Lv.${mem.level}/${MAX_STAFF_LEVEL} · ${mem.name}`}
-                          </span>
-                          <p className="mt-1.5 text-xs leading-snug text-slate-200">{spec.effect}</p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isMax || franchise.treasury < nextCost}
-                          onClick={() => hireOrUpgradeStaff(role)}
-                          className="w-full rounded-lg bg-sky-400 py-2 text-xs font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-900 disabled:text-slate-400"
-                        >
-                          {isMax ? 'Mythic Max' : `${mem.level === 0 ? 'Hire' : 'Promote'} · ${formatCurrency(nextCost, true)}`}
-                        </button>
-                      </div>
-                    );
-                  })}
+                        Current Staff (8)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStaffViewTab('market')}
+                        className={`rounded-md px-2.5 py-0.5 font-bold ${
+                          staffViewTab === 'market' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Hire Market ({(franchise.staffMarket ?? []).length})
+                      </button>
+                    </div>
+                    {staffViewTab === 'market' && (
+                      <button
+                        type="button"
+                        disabled={franchise.treasury < 15_000}
+                        onClick={refreshStaffCandidates}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-slate-200 hover:text-white disabled:opacity-40"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>Scout €15k</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {staffViewTab === 'roster' ? (
+                  <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1 lg:grid-cols-4">
+                    {STAFF_ROLES_ORDER.map((role) => {
+                      const spec = STAFF_ROLE_SPECS[role];
+                      const mem = staff[role] ?? { role, level: 0, name: 'Vacant' };
+                      const nextCost =
+                        Math.round((spec.baseHireCost * Math.pow(1.62, mem.level)) / 5000) * 5000;
+                      const isMax = mem.level >= MAX_STAFF_LEVEL;
+                      const wage = mem.wagePerMatch ?? computeStaffWagePerMatch(role, mem.level);
+                      const stars = mem.stars ?? (mem.level > 0 ? Math.min(5, Math.max(1, Math.ceil((mem.level / MAX_STAFF_LEVEL) * 5))) : 0);
+                      return (
+                        <div
+                          key={role}
+                          className="mlbb-tile flex flex-col justify-between gap-2 border-sky-400/25 bg-[#0d1930] p-2.5"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="flex min-w-0 items-center gap-1">
+                                <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                <h3 className="truncate text-xs font-extrabold text-white">{spec.title}</h3>
+                              </div>
+                              {mem.level > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => fireStaff(role)}
+                                  title="Release staff to save per-match wages"
+                                  className="rounded p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              <span className="rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-sky-200">
+                                {mem.level === 0 ? 'Vacant' : `Lv.${mem.level}/${MAX_STAFF_LEVEL} · ${mem.name}`}
+                              </span>
+                              {stars > 0 && (
+                                <span className="text-[9.5px] text-amber-400">{formatStars(stars)}</span>
+                              )}
+                            </div>
+                            {mem.level > 0 && (
+                              <p className="mt-1 font-mono-num text-[9.5px] text-amber-300">
+                                Wage: {formatCurrency(wage, true)}/match
+                                {mem.specialty ? ` · ${mem.specialty}` : ''}
+                              </p>
+                            )}
+                            <p className="mt-1 text-[10.5px] leading-snug text-slate-200">{spec.effect}</p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isMax || franchise.treasury < nextCost}
+                            onClick={() => hireOrUpgradeStaff(role)}
+                            className="w-full rounded-lg bg-sky-400 py-1.5 text-[10.5px] font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-900 disabled:text-slate-400"
+                          >
+                            {isMax ? 'Mythic Max' : `${mem.level === 0 ? 'Hire' : 'Promote'} · ${formatCurrency(nextCost, true)}`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1 lg:grid-cols-4">
+                    {(franchise.staffMarket && franchise.staffMarket.length > 0
+                      ? franchise.staffMarket
+                      : generateStaffMarket(franchise.prestige)
+                    ).map((cand) => {
+                      const spec = STAFF_ROLE_SPECS[cand.role];
+                      const canAfford = franchise.treasury >= cand.hireFee;
+                      return (
+                        <div
+                          key={cand.id}
+                          className="mlbb-tile flex flex-col justify-between gap-2 border-emerald-400/25 bg-[#0d1930] p-2.5"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                                {spec.title}
+                              </span>
+                              <span className="text-[10px] text-amber-400">{formatStars(cand.stars)}</span>
+                            </div>
+                            <p className="mt-1 truncate text-xs font-extrabold text-white">
+                              {getCountryFlag(cand.nationality)} {cand.name}
+                            </p>
+                            <p className="mt-0.5 font-mono-num text-[10px] text-sky-300">
+                              Lv.{cand.level} · {cand.specialty}
+                            </p>
+                            <p className="mt-0.5 font-mono-num text-[10px] text-amber-300">
+                              Salary: {formatCurrency(cand.wagePerMatch, true)}/match
+                            </p>
+                            <p className="mt-1 text-[10px] leading-snug text-slate-300">{spec.effect}</p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => hireStaffFromMarket(cand.id)}
+                            className="w-full rounded-lg bg-emerald-400 py-1.5 text-[10.5px] font-black uppercase text-slate-950 hover:bg-emerald-300 disabled:bg-slate-900 disabled:text-slate-400"
+                          >
+                            Hire · {formatCurrency(cand.hireFee, true)}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             )}
 
             {opsSubPage === 'commercial' && (
-              <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-hidden">
+              <div className="grid min-h-0 flex-1 grid-cols-[0.82fr_1.18fr] gap-2.5 overflow-hidden">
                 <section className="surface-card fm-scroll-pane flex min-h-0 flex-col gap-2.5 rounded-2xl p-3.5">
                   <div className="flex shrink-0 items-center gap-2 border-b border-sky-400/20 pb-2">
                     <Ticket className="h-4 w-4 text-emerald-400" />
@@ -1336,18 +1483,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         key={tier.id}
                         type="button"
                         onClick={() => setTicketTier(tier.id)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
                           (franchise.ticketPriceTier ?? 'standard') === tier.id
                             ? 'border-emerald-400 bg-emerald-500/20 text-white'
                             : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:border-sky-400/50'
                         }`}
                       >
                         <div>
-                          <p className="text-sm font-bold">{tier.title}</p>
-                          <p className="mt-0.5 text-xs text-slate-200">{tier.desc}</p>
+                          <p className="text-xs font-bold">{tier.title}</p>
+                          <p className="mt-0.5 text-[11px] text-slate-200">{tier.desc}</p>
                         </div>
                         {(franchise.ticketPriceTier ?? 'standard') === tier.id && (
-                          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                         )}
                       </button>
                     ))}
@@ -1355,36 +1502,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </section>
 
                 <section className="surface-card fm-scroll-pane flex min-h-0 flex-col gap-2.5 rounded-2xl p-3.5">
-                  <div className="flex shrink-0 items-center gap-2 border-b border-sky-400/20 pb-2">
-                    <Briefcase className="h-4 w-4 text-amber-400" />
-                    <h3 className="font-display text-lg font-bold uppercase text-white">
-                      Sponsor Bonus Contract
-                    </h3>
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-400/20 pb-2">
+                    <div className="flex items-center gap-2">
+                      <Briefcase className="h-4 w-4 text-amber-400" />
+                      <h3 className="font-display text-lg font-bold uppercase text-white">
+                        Multi-Clause Sponsor Offers
+                      </h3>
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-300">
+                      Active: {franchise.sponsor.name}
+                    </span>
                   </div>
                   <div className="space-y-2">
-                    {([
-                      { id: 'steady', title: 'Steady Safe Deal', desc: 'Guaranteed base payouts + €15k win bonus' },
-                      { id: 'performance', title: 'Performance Bonus', desc: 'Balanced payouts + €45k per match win' },
-                      { id: 'contender', title: 'Title Contender Deal', desc: 'High-stakes €85k bonus every victory!' },
-                    ] as { id: SponsorContractStyle; title: string; desc: string }[]).map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setSponsorStyle(c.id)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
-                          (franchise.sponsor.contractStyle ?? 'steady') === c.id
-                            ? 'border-amber-400 bg-amber-500/20 text-white'
-                            : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:border-sky-400/50'
-                        }`}
+                    {(franchise.sponsorOffers && franchise.sponsorOffers.length > 0
+                      ? franchise.sponsorOffers
+                      : generateSponsorOffers(franchise.prestige, staff.commercial_dir?.level ?? 0)
+                    ).map((offer) => (
+                      <div
+                        key={offer.id}
+                        className="rounded-xl border border-sky-400/25 bg-[#0d1930] p-2.5 text-xs"
                       >
-                        <div>
-                          <p className="text-sm font-bold">{c.title}</p>
-                          <p className="mt-0.5 text-xs text-slate-200">{c.desc}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <SponsorLogo brandId={offer.brandId} name={offer.name} size="sm" />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-extrabold text-white">{offer.name}</p>
+                              <p className="truncate text-[10px] text-slate-300">
+                                {offer.durationMatches} Matches · Upfront{' '}
+                                <strong className="text-emerald-300">+{formatCurrency(offer.signingBonus, true)}</strong> · Base{' '}
+                                <strong className="text-sky-300">+{formatCurrency(offer.basePerMatch, true)}/M</strong>
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => signSponsorDeal(offer.id)}
+                            className="shrink-0 rounded-lg bg-amber-400 px-3 py-1.5 text-[10.5px] font-black uppercase text-slate-950 hover:bg-amber-300"
+                          >
+                            Sign Deal
+                          </button>
                         </div>
-                        {(franchise.sponsor.contractStyle ?? 'steady') === c.id && (
-                          <CheckCircle2 className="h-5 w-5 shrink-0 text-amber-400" />
-                        )}
-                      </button>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {offer.clauses.map((cl) => (
+                            <span
+                              key={cl.id}
+                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                                cl.amount < 0
+                                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                                  : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200'
+                              }`}
+                            >
+                              {cl.label}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </section>

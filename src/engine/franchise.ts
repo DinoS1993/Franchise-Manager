@@ -12,11 +12,13 @@ import type {
 import { getLineupAverageRating, inferOriginForAthlete, trainAthlete } from './athlete';
 import {
   addSeasonPassXp,
+  applyCoachAutoManagePrep,
   createInitialPrep,
   createInitialSeasonPass,
   createInitialStaff,
   createInitialSupplies,
   generateLiveAuctions,
+  generateStaffMarket,
 } from './clubOps';
 import { consumeDilemmaMatchBuff, maybeSpawnDilemma } from './dilemmas';
 import { updateClubRecordsFromMatch } from './seasonLifecycle';
@@ -32,6 +34,8 @@ import {
   ACADEMY_SCOUT_COOLDOWN_MS,
   checkSportUnlock,
   createInitialSponsor,
+  evaluateSponsorMatchClauses,
+  generateSponsorOffers,
   generateYouthProspects,
   syncSponsorWithPrestige,
 } from './economy';
@@ -39,6 +43,7 @@ import { createInitialFacilities, FACILITY_ORDER, FACILITY_SPECS, resolveComplet
 import { ensureDivisionCup } from './cup';
 import { buildSeasonSummary, createSportDivision, simulateAiScoreline } from './league';
 import { simulateMatch } from './matchSimulator';
+import { getAthleteSixStats, getDefaultContractTerms, updateAthleteFormAndSatisfaction } from './playerDepth';
 import { createInitialPvpRecord } from './pvp';
 import {
   consumeMatchEnergy,
@@ -51,7 +56,11 @@ import {
 } from './retention';
 import { clamp, createId, createRng, type Rng } from './rng';
 import { getDefaultDetailedTactics } from './tactics';
-import { createInitialTransferMarket, generateTransferPool } from './transfers';
+import {
+  createInitialTransferMarket,
+  generateIncomingOffersForListedPlayers,
+  generateTransferPool,
+} from './transfers';
 
 export const FRANCHISE_SCHEMA_VERSION = 4;
 export const STARTING_TREASURY = 1_800_000;
@@ -140,14 +149,21 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
     cup: ensureDivisionCup(div),
     roster: div.roster.map((a, idx) => {
       const origin = inferOriginForAthlete(a);
+      const six = getAthleteSixStats(a);
       return {
         ...a,
         nationality: a.nationality ?? origin.nationality,
         countryName: a.countryName ?? origin.countryName,
         region: a.region ?? origin.region,
         portraitVariant: a.portraitVariant ?? idx,
+        technique: a.technique ?? six.technique,
+        mentality: a.mentality ?? six.mentality,
         condition: a.condition ?? 92,
         sharpness: a.sharpness ?? 78,
+        recentRatings: a.recentRatings ?? [],
+        satisfaction: a.satisfaction ?? clamp(Math.round(a.morale * 0.85 + 10), 50, 92),
+        benchedStreak: a.benchedStreak ?? 0,
+        contract: a.contract ?? getDefaultContractTerms(a),
         jerseyNumber: a.jerseyNumber ?? idx + 1,
         personality: a.personality ?? deterministicPersonality(a.id + a.name),
         playerRole: a.playerRole ?? getRolesForPosition(a.position)[0],
@@ -191,14 +207,24 @@ export function migrateFranchiseState(
     }
   }
 
-  const scoutLvl = raw.staff?.chief_scout?.level ?? 0;
+  const mergedStaff = { ...createInitialStaff(), ...(raw.staff ?? {}) };
+  const scoutLvl = mergedStaff.chief_scout?.level ?? 0;
+  const commLvl = mergedStaff.commercial_dir?.level ?? 0;
   const migrated: FranchiseState = {
     ...raw,
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
     tokens: typeof raw.tokens === 'number' ? raw.tokens : STARTING_TOKENS,
     ticketPriceTier: raw.ticketPriceTier ?? 'standard',
     supplies: raw.supplies ?? createInitialSupplies(),
-    staff: raw.staff ?? createInitialStaff(),
+    staff: mergedStaff,
+    staffMarket:
+      raw.staffMarket && raw.staffMarket.length > 0
+        ? raw.staffMarket
+        : generateStaffMarket(raw.prestige),
+    sponsorOffers:
+      raw.sponsorOffers && raw.sponsorOffers.length > 0
+        ? raw.sponsorOffers
+        : generateSponsorOffers(raw.prestige, commLvl),
     seasonPass: raw.seasonPass ?? createInitialSeasonPass(),
     trophies: raw.trophies ?? [],
     hallOfFame: raw.hallOfFame ?? [],
@@ -215,6 +241,7 @@ export function migrateFranchiseState(
     sports: nextSports,
     transferMarket: {
       ...raw.transferMarket,
+      incomingOffers: raw.transferMarket.incomingOffers ?? [],
       auctions:
         raw.transferMarket.auctions && raw.transferMarket.auctions.length > 0
           ? raw.transferMarket.auctions
@@ -262,6 +289,8 @@ export function createNewFranchise(
     ticketPriceTier: 'standard',
     supplies: createInitialSupplies(),
     staff: createInitialStaff(),
+    staffMarket: generateStaffMarket(STARTING_PRESTIGE, rng),
+    sponsorOffers: generateSponsorOffers(STARTING_PRESTIGE, 0, rng),
     seasonPass: createInitialSeasonPass(),
     trophies: [],
     hallOfFame: [],
@@ -540,17 +569,22 @@ export function prepareNextLeagueMatch(
     return { ok: false, reason: energyCheck.reason, state: energyCheck.state };
   }
 
-  const homeTeam = division.teams.find((t) => t.id === userFixture.homeTeamId)!;
-  const awayTeam = division.teams.find((t) => t.id === userFixture.awayTeamId)!;
+  // If Division Auto-Manage is enabled, let the Head Coach rotate fatigued players & pick counter-tactics
+  const autoPrepared = energyCheck.state.sports[sportId]?.detailedTactics?.autoManage
+    ? applyCoachAutoManagePrep(energyCheck.state, sportId, now)
+    : energyCheck.state;
+  const activeDiv = autoPrepared.sports[sportId]!;
+  const homeTeam = activeDiv.teams.find((t) => t.id === userFixture.homeTeamId)!;
+  const awayTeam = activeDiv.teams.find((t) => t.id === userFixture.awayTeamId)!;
 
   return {
     ok: true,
-    state: energyCheck.state,
+    state: autoPrepared,
     prepared: {
       sportId,
       fixtureId: userFixture.id,
-      season: division.season,
-      round: division.currentRound,
+      season: activeDiv.season,
+      round: activeDiv.currentRound,
       homeTeam,
       awayTeam,
     },
@@ -594,22 +628,29 @@ export function commitLeagueMatchResult(
   });
 
   const medLabLvl = state.facilities.medical_lab?.level ?? 1;
+  const medCoachLvl = state.staff?.medical_coach?.level ?? 0;
+  const fitCoachLvl = state.staff?.fitness_coach?.level ?? 0;
+  const coachLvl = Math.max(state.staff?.head_coach?.level ?? 0, state.staff?.tactician?.level ?? 0);
   const userScore = matchResult.userIsHome ? matchResult.homeScore : matchResult.awayScore;
   const oppScore = matchResult.userIsHome ? matchResult.awayScore : matchResult.homeScore;
-  const resultMoraleShift = userScore > oppScore ? 4 : userScore === oppScore ? 1 : -3;
-  const recoveryBoost = Math.floor(medLabLvl * 0.8);
+  const teamWon = userScore > oppScore;
+  const teamLost = userScore < oppScore;
+  const outcome: 'win' | 'draw' | 'loss' = teamWon ? 'win' : teamLost ? 'loss' : 'draw';
+  const resultMoraleShift = teamWon ? 4 : userScore === oppScore ? 1 : -3;
+  const recoveryBoost = Math.floor(medLabLvl * 0.8 + medCoachLvl * 0.7);
+  const medicalCondBonus = Math.min(8, medCoachLvl * 2 + fitCoachLvl);
 
   const ratingMap = new Map(
     (matchResult.playerRatings ?? []).map((r) => [r.athleteId, r])
   );
+  const newTransferRequesters: string[] = [];
   const nextRoster = division.roster.map((a) => {
     const pr = ratingMap.get(a.id);
     const played = division.starterIds.includes(a.id) || Boolean(pr);
+    const baseDrain = a.specialAbility === 'iron_lungs' ? -7 : -12;
     const condDelta = played
-      ? a.specialAbility === 'iron_lungs'
-        ? -7
-        : -12
-      : 6;
+      ? Math.min(-3, baseDrain + Math.floor(medicalCondBonus * 0.5))
+      : 6 + medicalCondBonus;
     const prevStats = a.seasonStats ?? {
       matches: 0,
       goalsOrPoints: 0,
@@ -617,7 +658,7 @@ export function commitLeagueMatchResult(
       ratingSum: 0,
       motm: 0,
     };
-    return {
+    const baseUpdated = {
       ...a,
       morale: clamp(a.morale + resultMoraleShift + recoveryBoost, 40, 100),
       condition: clamp((a.condition ?? 90) + condDelta, 25, 100),
@@ -631,6 +672,18 @@ export function commitLeagueMatchResult(
           }
         : a.seasonStats,
     };
+
+    const formSat = updateAthleteFormAndSatisfaction(baseUpdated, {
+      played,
+      matchRating: pr?.rating,
+      teamWon,
+      teamLost,
+      coachLevel: coachLvl,
+    });
+    if (formSat.newTransferRequest) {
+      newTransferRequesters.push(a.name);
+    }
+    return formSat.athlete;
   });
 
   const maxRound = Math.max(...nextFixtures.map((f) => f.round));
@@ -659,9 +712,18 @@ export function commitLeagueMatchResult(
   };
 
   let nextTrophies = state.trophies ?? [];
+  let seasonSponsorClauseCash = 0;
   if (seasonCompleted) {
     const summary = buildSeasonSummary(updatedDivision, now);
     updatedDivision.pendingSeasonSummary = summary;
+    // Evaluate end-of-season sponsor clauses (Top-3 finish bonus / Bottom-2 penalty)
+    for (const cl of state.sponsor.clauses ?? []) {
+      if (cl.kind === 'top_3_finish' && summary.userRank <= 3) {
+        seasonSponsorClauseCash += cl.amount;
+      } else if (cl.kind === 'bottom_2_penalty' && summary.userRank >= division.teams.length - 1) {
+        seasonSponsorClauseCash += cl.amount;
+      }
+    }
     if (summary.userRank === 1) {
       nextTrophies = [
         {
@@ -678,15 +740,29 @@ export function commitLeagueMatchResult(
     }
   }
 
-  const nextTreasury = Math.max(0, state.treasury + matchResult.financials.netProfit);
+  const nextRecords = updateClubRecordsFromMatch(state, matchResult);
+  const clauseEval = evaluateSponsorMatchClauses(
+    state.sponsor,
+    outcome,
+    oppScore,
+    sportId,
+    nextRecords.currentWinStreak
+  );
+  const extraClauseCash = clauseEval.bonusCash - (state.sponsor.basePerMatch ?? 0) + seasonSponsorClauseCash;
+
+  const nextTreasury = Math.max(0, state.treasury + matchResult.financials.netProfit + extraClauseCash);
   const nextPrestige = state.prestige + matchResult.financials.prestigeDelta;
   const nextSponsor = {
-    ...syncSponsorWithPrestige(state.sponsor, nextPrestige),
+    ...syncSponsorWithPrestige(clauseEval.nextSponsor, nextPrestige),
     matchesSinceClaim: state.sponsor.matchesSinceClaim + 1,
   };
+  const nextSponsorOffers =
+    nextSponsor.matchesRemaining === 0
+      ? generateSponsorOffers(nextPrestige, state.staff?.commercial_dir?.level ?? 0, rng)
+      : state.sponsorOffers;
 
   const board = state.board ?? createInitialBoard();
-  const boardDelta = userScore > oppScore ? 3 : userScore === oppScore ? 0 : -4;
+  const boardDelta = teamWon ? 3 : userScore === oppScore ? 0 : -4;
   const nextBoard = {
     ...board,
     confidence: clamp(board.confidence + boardDelta, 15, 100),
@@ -703,9 +779,10 @@ export function commitLeagueMatchResult(
     treasury: nextTreasury,
     prestige: nextPrestige,
     trophies: nextTrophies,
-    clubRecords: updateClubRecordsFromMatch(state, matchResult),
+    clubRecords: nextRecords,
     board: nextBoard,
     sponsor: nextSponsor,
+    sponsorOffers: nextSponsorOffers,
     sports: {
       ...state.sports,
       [sportId]: updatedDivision,
@@ -718,16 +795,29 @@ export function commitLeagueMatchResult(
     updatedAt: now,
   };
 
-  const withInbox = pushInboxMessage(committed, {
+  const clauseNote =
+    clauseEval.triggeredLabels.length > 0 ? ` · ${clauseEval.triggeredLabels.join(' · ')}` : '';
+  let withInbox = pushInboxMessage(committed, {
     category: 'match',
     sender: `${getSportConfig(sportId).shortName} Match Report`,
     subject: `${matchResult.homeTeamName} ${matchResult.homeScore}–${matchResult.awayScore} ${matchResult.awayTeamName}`,
-    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%.`,
+    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%${clauseNote}.`,
     timestamp: now,
   });
 
+  for (const playerName of newTransferRequesters.slice(0, 2)) {
+    withInbox = pushInboxMessage(withInbox, {
+      category: 'transfer',
+      sender: 'Dressing Room Alert',
+      subject: `Transfer Request: ${playerName} is Unsettled`,
+      body: `${playerName} is unhappy with playing time or club setup and has handed in a Transfer Request! Open their Player Dossier to resolve it via 1-on-1 Praise / New Contract, or cash in via Transfers → Transfer List.`,
+      timestamp: now,
+    });
+  }
+
+  const withBids = generateIncomingOffersForListedPlayers(withInbox, now, rng);
   const afterProgress = evaluateBoardObjectives(
-    addSeasonPassXp(recordQuestProgress(withInbox, 'match', 1), 75)
+    addSeasonPassXp(recordQuestProgress(withBids, 'match', 1), 75)
   );
   return maybeSpawnDilemma(consumeDilemmaMatchBuff(afterProgress), now, rng);
 }

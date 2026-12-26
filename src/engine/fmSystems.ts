@@ -3,19 +3,25 @@ import type {
   Athlete,
   AthletePersonality,
   BoardState,
+  DivisionTactics,
   FranchiseState,
   InboxMessage,
   LeagueTeam,
   MatchPrediction,
   SportId,
+  SquadRolePromise,
   TacticStyle,
   TeamTalkType,
-  TrainingFocus,
 } from '../types/game';
 import { getSubUpgradeLevel } from './facilities';
 import { getTeamPlayStyle } from './league';
 import { predictMatchProbability } from './matchSimulator';
 import { clamp, createId } from './rng';
+import {
+  buildCounterTacticsForOpponent,
+  deriveOpponentTacticsForTeam,
+  getFormationPreset,
+} from './tactics';
 
 const PERSONALITIES: AthletePersonality[] = [
   'Model Professional',
@@ -208,6 +214,9 @@ export interface OppositionScoutReport {
   opponentRating: number;
   opponentTactic: TacticStyle;
   opponentStyleLabel: string;
+  opponentFormationName: string;
+  opponentTactics: DivisionTactics;
+  recommendedCounterSetup: DivisionTactics;
   userIsHome: boolean;
   recommendedCounter: TacticStyle;
   keyInsight: string;
@@ -236,17 +245,26 @@ export function buildOppositionScoutReport(
   if (!opp) return null;
 
   const styleMeta = getTeamPlayStyle(opp, sportId);
+  const opponentTactics = deriveOpponentTacticsForTeam(sportId, opp);
+  const opponentFormationName = getFormationPreset(sportId, opponentTactics.formation).name;
+  const recommendedCounterSetup = buildCounterTacticsForOpponent(
+    sportId,
+    opponentTactics,
+    div.roster,
+    div.starterIds
+  );
   const recommendedCounter = styleMeta.recommendedCounter;
   const analyticsLvl = state.facilities.analytics_hub?.level ?? 1;
+  const analystStaffLvl = state.staff?.analyst?.level ?? 0;
   const oppVideoLvl = getSubUpgradeLevel(state, 'analytics_hub', 'opp_scouting');
-  const depth = analyticsLvl + oppVideoLvl;
+  const depth = analyticsLvl + oppVideoLvl + analystStaffLvl;
 
   const keyInsight =
-    opp.tactic === 'attacking'
-      ? `${opp.name} play ${styleMeta.label} and leave space in behind. Sit compact (Defensive) and hit on fast transitions.`
-      : opp.tactic === 'defensive'
-        ? `${opp.name} use ${styleMeta.label}. Use patient Balanced buildup and high possession prep to unlock them.`
-        : `${opp.name} rely on ${styleMeta.label}. Attacking mentality disrupts their rhythm early.`;
+    opponentTactics.pressing === 'high'
+      ? `${opp.name} run ${opponentFormationName} with High Press (${opponentTactics.passing} passing). Sit compact and unleash Direct Counter transitions to shred them behind the line!`
+      : opponentTactics.mentality === 'defensive'
+        ? `${opp.name} park ${opponentFormationName} in a Low Block. Stretch them via Wings + Short Possession buildup.`
+        : `${opp.name} operate ${opponentFormationName} (${opponentTactics.passing} / ${opponentTactics.focusZone}). Attacking tempo & ${recommendedCounterSetup.pressing} press disrupts their rhythm.`;
 
   const prediction = predictMatchProbability({
     state,
@@ -260,12 +278,15 @@ export function buildOppositionScoutReport(
     opponentName: opp.name,
     opponentRating: opp.rating,
     opponentTactic: opp.tactic,
-    opponentStyleLabel: styleMeta.label,
+    opponentStyleLabel: opp.styleSummary ?? styleMeta.label,
+    opponentFormationName,
+    opponentTactics,
+    recommendedCounterSetup,
     userIsHome,
     recommendedCounter,
     keyInsight:
       depth >= 2
-        ? `${keyInsight} (Video Scout Bonus: +${(oppVideoLvl * 1.5).toFixed(1)}% matchup edge active)`
+        ? `${keyInsight} (Analyst Edge: +${(oppVideoLvl * 1.5 + analystStaffLvl * 0.65).toFixed(1)}% active)`
         : keyInsight,
     scoutDepthLevel: depth,
     prediction,
@@ -297,11 +318,17 @@ export function praiseOrChatAthlete(
         [sportId]: {
           ...div,
           cohesion: clamp((div.cohesion ?? 68) + 1, 30, 100),
-          roster: div.roster.map((a) =>
-            a.id === athleteId
-              ? { ...a, morale: clamp(a.morale + 7, 30, 100), lastPraisedAt: now }
-              : a
-          ),
+          roster: div.roster.map((a) => {
+            if (a.id !== athleteId) return a;
+            const nextSat = clamp((a.satisfaction ?? 72) + 9, 15, 100);
+            return {
+              ...a,
+              morale: clamp(a.morale + 7, 30, 100),
+              satisfaction: nextSat,
+              transferRequested: nextSat >= 56 ? false : a.transferRequested,
+              lastPraisedAt: now,
+            };
+          }),
         },
       },
       updatedAt: now,
@@ -309,20 +336,56 @@ export function praiseOrChatAthlete(
   };
 }
 
+export interface ContractProposal {
+  addSeasons?: number;
+  proposedWage?: number;
+  rolePromise?: SquadRolePromise;
+  releaseClause?: number;
+}
+
 export function renewAthleteContract(
   state: FranchiseState,
   sportId: SportId,
   athleteId: string,
-  now: number
+  now: number,
+  proposal?: ContractProposal
 ): { ok: boolean; reason?: string; state: FranchiseState } {
   const div = state.sports[sportId];
   if (!div) return { ok: false, reason: 'Division not found.', state };
   const athlete = div.roster.find((a) => a.id === athleteId);
   if (!athlete) return { ok: false, reason: 'Athlete not found.', state };
-  const fee = Math.max(15_000, Math.round((athlete.wage * 6) / 1000) * 1000);
+
+  const addSeasons = clamp(proposal?.addSeasons ?? 2, 1, 4);
+  const nextWage = proposal?.proposedWage ?? athlete.wage;
+  const rolePromise = proposal?.rolePromise ?? athlete.contract?.rolePromise ?? (athlete.overall >= 76 ? 'star' : 'starter');
+  const minAcceptedWage = Math.round(athlete.wage * (athlete.transferRequested ? 1.12 : 0.92));
+
+  // Realistic contract reaction: stars reject insulting wages or 'prospect' demotions
+  if (proposal) {
+    if (nextWage < minAcceptedWage) {
+      return {
+        ok: false,
+        reason: `${athlete.name}'s agent rejected the wage — demands at least €${minAcceptedWage.toLocaleString()}/match.`,
+        state,
+      };
+    }
+    if (athlete.overall >= 76 && (rolePromise === 'prospect' || rolePromise === 'rotation')) {
+      return {
+        ok: false,
+        reason: `${athlete.name} (${athlete.overall} OVR) insists on a Regular Starter or Star Player promise.`,
+        state,
+      };
+    }
+  }
+
+  const fee = Math.max(15_000, Math.round((nextWage * (addSeasons * 3)) / 1000) * 1000);
   if (state.treasury < fee) {
     return { ok: false, reason: `Need €${fee.toLocaleString()} signing bonus to extend contract.`, state };
   }
+
+  const releaseClause =
+    proposal?.releaseClause ??
+    Math.max(60_000, Math.round((athlete.marketValue * 1.65) / 5000) * 5000);
 
   return {
     ok: true,
@@ -338,8 +401,18 @@ export function renewAthleteContract(
             a.id === athleteId
               ? {
                   ...a,
-                  contractSeasons: Math.min(5, (a.contractSeasons ?? 2) + 2),
-                  morale: clamp(a.morale + 8, 30, 100),
+                  wage: nextWage,
+                  contractSeasons: Math.min(5, (a.contractSeasons ?? 2) + addSeasons),
+                  morale: clamp(a.morale + 10, 30, 100),
+                  satisfaction: clamp((a.satisfaction ?? 70) + 18, 25, 100),
+                  transferRequested: false,
+                  transferListed: false,
+                  contract: {
+                    rolePromise,
+                    releaseClause,
+                    signingBonus: fee,
+                    goalBonus: Math.round((nextWage * 0.15) / 500) * 500,
+                  },
                 }
               : a
           ),

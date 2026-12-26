@@ -14,6 +14,7 @@ import type {
 import { ageAndDevelopRoster, generateStarterRoster, getLineupAverageRating } from './athlete';
 import { clamp, createId, createRng, type Rng } from './rng';
 import { computeSeasonAwards } from './seasonLifecycle';
+import { deriveOpponentTacticsForTeam, getFormationPreset } from './tactics';
 
 const AI_TEAM_COLORS = [
   '#EF4444',
@@ -71,16 +72,38 @@ export function createLeagueTeams(
         Math.abs(b.sportRatings[sportId]!.rating - tierBase)
     )
     .slice(0, 5)
-    .map((g) => ({
-      id: `ghost_${sportId}_${g.uid}`,
-      name: g.clubName,
-      shortCode: g.shortCode,
-      isUser: false,
-      isOnlineGhost: true,
-      rating: g.sportRatings[sportId]!.rating,
-      tactic: g.sportRatings[sportId]!.tactic,
-      primaryColor: g.primaryColor,
-    }));
+    .map((g) => {
+      const meta = g.sportRatings[sportId]!;
+      const derived = deriveOpponentTacticsForTeam(sportId, {
+        id: `ghost_${sportId}_${g.uid}`,
+        name: g.clubName,
+        tactic: meta.tactic,
+        formation: meta.formation,
+        passing: meta.passing,
+        pressing: meta.pressing,
+        focusZone: meta.focusZone,
+        tempo: meta.tempo,
+        transition: meta.transition,
+      });
+      const formName = getFormationPreset(sportId, derived.formation).name;
+      return {
+        id: `ghost_${sportId}_${g.uid}`,
+        name: g.clubName,
+        shortCode: g.shortCode,
+        isUser: false,
+        isOnlineGhost: true,
+        rating: meta.rating,
+        tactic: meta.tactic,
+        formation: derived.formation,
+        passing: derived.passing,
+        pressing: derived.pressing,
+        focusZone: derived.focusZone,
+        tempo: derived.tempo,
+        transition: derived.transition,
+        styleSummary: meta.styleSummary ?? `${formName} · ${derived.transition === 'counter' ? 'Counter' : derived.passing === 'short' ? 'Possession' : 'Balanced'}`,
+        primaryColor: g.primaryColor,
+      };
+    });
 
   // 12-team league = 22 rounds (22-day Monthly Season at 1 League match/day!)
   const extraRivals = [
@@ -94,15 +117,28 @@ export function createLeagueTeams(
   const ratingSpread = [-4, -3, -2, -1, -1, 0, 0, 1, 2, 3, 4];
   const neededAi = Math.max(0, 11 - matchingGhosts.length);
 
-  const aiTeams: LeagueTeam[] = allAiNames.slice(0, neededAi).map((name, idx) => ({
-    id: `ai_${sportId}_${idx + 1}`,
-    name,
-    shortCode: makeShortCode(name),
-    isUser: false,
-    rating: clamp(tierBase + (ratingSpread[idx] ?? 0) + rng.int(-1, 1), 50, 94),
-    tactic: AI_TACTICS[(idx + rng.int(0, 2)) % AI_TACTICS.length],
-    primaryColor: AI_TEAM_COLORS[idx % AI_TEAM_COLORS.length],
-  }));
+  const aiTeams: LeagueTeam[] = allAiNames.slice(0, neededAi).map((name, idx) => {
+    const id = `ai_${sportId}_${idx + 1}`;
+    const tactic = AI_TACTICS[(idx + rng.int(0, 2)) % AI_TACTICS.length];
+    const derived = deriveOpponentTacticsForTeam(sportId, { id, name, tactic });
+    const formName = getFormationPreset(sportId, derived.formation).name;
+    return {
+      id,
+      name,
+      shortCode: makeShortCode(name),
+      isUser: false,
+      rating: clamp(tierBase + (ratingSpread[idx] ?? 0) + rng.int(-1, 1), 50, 94),
+      tactic,
+      formation: derived.formation,
+      passing: derived.passing,
+      pressing: derived.pressing,
+      focusZone: derived.focusZone,
+      tempo: derived.tempo,
+      transition: derived.transition,
+      styleSummary: `${formName} · ${derived.pressing === 'high' ? 'High Press' : derived.transition === 'counter' ? 'Counter' : 'Structured'}`,
+      primaryColor: AI_TEAM_COLORS[idx % AI_TEAM_COLORS.length],
+    };
+  });
 
   return [userTeam, ...matchingGhosts, ...aiTeams];
 }

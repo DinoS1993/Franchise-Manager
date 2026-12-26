@@ -451,6 +451,17 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
   let defense = makeAttr(position.weights.defense);
   let physical = makeAttr(position.weights.physical);
   let tacticalIQ = makeAttr(position.weights.tacticalIQ);
+  let technique = clamp(
+    Math.round(attack * 0.45 + tacticalIQ * 0.4 + physical * 0.15) + rng.int(-5, 5),
+    35,
+    99
+  );
+  let mentality = clamp(
+    Math.round(tacticalIQ * 0.45 + defense * 0.25 + attack * 0.3 + (age >= 27 ? 3 : age <= 20 ? -2 : 0)) +
+      rng.int(-5, 5),
+    35,
+    99
+  );
 
   // Fine-tune toward exact target OVR so Tier 1 rosters stay PvP-fair
   let overall = computeOverall({ attack, defense, physical, tacticalIQ }, position);
@@ -460,6 +471,8 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
     defense = clamp(defense + delta, 35, 99);
     physical = clamp(physical + delta, 35, 99);
     tacticalIQ = clamp(tacticalIQ + delta, 35, 99);
+    technique = clamp(technique + delta, 35, 99);
+    mentality = clamp(mentality + delta, 35, 99);
     overall = computeOverall({ attack, defense, physical, tacticalIQ }, position);
   }
 
@@ -467,6 +480,9 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
     age <= 19 ? rng.int(14, 24) : age <= 23 ? rng.int(6, 15) : age <= 27 ? rng.int(1, 6) : 0;
   const potential = clamp(overall + (options.potentialBoost ?? naturalGrowthRoom), overall, 96);
   const identity = pickAthleteIdentity(config.gender, rng, options.preferredRegion);
+  const marketValue = computeMarketValue(overall, potential, age);
+  const wage = computeWage(overall);
+  const morale = rng.int(74, 86);
 
   return {
     id: createId(`ath_${options.sportId.slice(0, 3)}`, rng),
@@ -482,11 +498,26 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
     defense,
     physical,
     tacticalIQ,
+    technique,
+    mentality,
     overall,
     potential,
-    wage: computeWage(overall),
-    morale: rng.int(74, 86),
-    marketValue: computeMarketValue(overall, potential, age),
+    wage,
+    morale,
+    satisfaction: clamp(morale + rng.int(-3, 5), 60, 92),
+    recentRatings: [],
+    benchedStreak: 0,
+    marketValue,
+    contract: {
+      rolePromise:
+        overall >= 76 ? 'star' : overall >= 62 ? 'starter' : age <= 20 ? 'prospect' : 'rotation',
+      releaseClause: Math.max(
+        60_000,
+        Math.round((marketValue * (age <= 22 ? 1.85 : 1.45)) / 5000) * 5000
+      ),
+      signingBonus: Math.round((wage * 2) / 1000) * 1000,
+      goalBonus: Math.round((wage * 0.15) / 500) * 500,
+    },
   };
 }
 
@@ -640,21 +671,35 @@ export function trainAthlete(
   const config = getSportConfig(athlete.sportId);
   const posSpec = config.positions.find((p) => p.code === athlete.position);
 
-  const statKeys = ['attack', 'defense', 'physical', 'tacticalIQ'] as const;
-  const updated = { ...athlete, lastTrainedAt: now };
+  const statKeys = ['attack', 'defense', 'physical', 'tacticalIQ', 'technique', 'mentality'] as const;
+  const baseTech =
+    athlete.technique ?? clamp(Math.round(athlete.attack * 0.5 + athlete.tacticalIQ * 0.5), 35, 99);
+  const baseMent =
+    athlete.mentality ?? clamp(Math.round(athlete.tacticalIQ * 0.55 + athlete.defense * 0.45), 35, 99);
+  const updated: Athlete & { technique: number; mentality: number } = {
+    ...athlete,
+    technique: baseTech,
+    mentality: baseMent,
+    lastTrainedAt: now,
+  };
   const improvedStats: string[] = [];
 
   const headroom = Math.max(0, athlete.potential - athlete.overall);
   const bonusSessions = medicalLabLevel >= 3 && rng.chance(0.35 + medicalLabLevel * 0.05) ? 2 : 1;
 
   for (let i = 0; i < bonusSessions; i++) {
-    const key = rng.pick(statKeys);
+    // 55% chance to target the manager's chosen individual training focus!
+    const key =
+      i === 0 && athlete.trainingFocus && rng.chance(0.55)
+        ? athlete.trainingFocus
+        : rng.pick(statKeys);
     const maxCap = headroom > 0 ? 99 : Math.min(99, athlete.potential + 2);
     const gain = headroom >= 6 && rng.chance(0.35 + medicalLabLevel * 0.05) ? 2 : 1;
-    const nextVal = clamp(updated[key] + gain, 35, maxCap);
-    if (nextVal > updated[key]) {
+    const prevVal = updated[key];
+    const nextVal = clamp(prevVal + gain, 35, maxCap);
+    if (nextVal > prevVal) {
       updated[key] = nextVal;
-      improvedStats.push(`${key} +${nextVal - athlete[key]}`);
+      improvedStats.push(`${key} +${nextVal - prevVal}`);
     }
   }
 
@@ -695,6 +740,12 @@ export function ageAndDevelopRoster(
     const defense = clamp(athlete.defense + delta, 35, 99);
     const physical = clamp(athlete.physical + (nextAge >= 32 ? delta - 1 : delta), 35, 99);
     const tacticalIQ = clamp(athlete.tacticalIQ + (nextAge <= 34 ? Math.max(0, delta) : 0), 35, 99);
+    const baseTech =
+      athlete.technique ?? clamp(Math.round(athlete.attack * 0.5 + athlete.tacticalIQ * 0.5), 35, 99);
+    const baseMent =
+      athlete.mentality ?? clamp(Math.round(athlete.tacticalIQ * 0.55 + athlete.defense * 0.45), 35, 99);
+    const technique = clamp(baseTech + delta, 35, 99);
+    const mentality = clamp(baseMent + (nextAge <= 35 ? Math.max(0, delta) + (nextAge >= 27 ? 1 : 0) : 0), 35, 99);
     const overall = computeOverall({ attack, defense, physical, tacticalIQ }, posSpec);
 
     return {
@@ -704,11 +755,15 @@ export function ageAndDevelopRoster(
       defense,
       physical,
       tacticalIQ,
+      technique,
+      mentality,
       overall,
       potential: Math.max(athlete.potential, overall),
       marketValue: computeMarketValue(overall, Math.max(athlete.potential, overall), nextAge),
       wage: computeWage(overall),
       morale: clamp(athlete.morale + 5, 50, 95),
+      // Softly dampen form streak between seasons
+      recentRatings: (athlete.recentRatings ?? []).slice(-2),
     };
   });
 }

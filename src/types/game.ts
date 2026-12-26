@@ -22,6 +22,8 @@ export type TacticStyle = 'attacking' | 'balanced' | 'defensive';
 export type PassingStyle = 'short' | 'mixed' | 'direct';
 export type PressingStyle = 'low' | 'medium' | 'high';
 export type FocusZone = 'center' | 'wings' | 'balanced';
+export type TempoStyle = 'slow' | 'balanced' | 'fast';
+export type TransitionStyle = 'possession' | 'balanced' | 'counter';
 
 export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control' | 'demand_more';
 export type TeamTalkType = 'expect_win' | 'no_pressure' | 'for_the_fans' | 'stay_disciplined';
@@ -38,7 +40,22 @@ export type AthletePersonality =
   | 'Flair Maverick'
   | 'Team First';
 
-export type TrainingFocus = 'attack' | 'defense' | 'physical' | 'tacticalIQ';
+export type TrainingFocus =
+  | 'attack'
+  | 'defense'
+  | 'physical'
+  | 'tacticalIQ'
+  | 'technique'
+  | 'mentality';
+
+export type SquadRolePromise = 'star' | 'starter' | 'rotation' | 'prospect';
+
+export interface AthleteContractTerms {
+  rolePromise: SquadRolePromise;
+  releaseClause: number;
+  signingBonus?: number;
+  goalBonus?: number;
+}
 
 export type SpecialAbilityId =
   | 'clinical_finisher'
@@ -55,6 +72,9 @@ export interface DivisionTactics {
   passing: PassingStyle;
   pressing: PressingStyle;
   focusZone: FocusZone;
+  tempo?: TempoStyle;
+  transition?: TransitionStyle;
+  autoManage?: boolean;
   captainId?: string;
   setPieceTakerId?: string;
 }
@@ -189,6 +209,8 @@ export interface Athlete {
   defense: number;
   physical: number;
   tacticalIQ: number;
+  technique?: number;
+  mentality?: number;
   overall: number;
   potential: number;
   wage: number;
@@ -196,6 +218,13 @@ export interface Athlete {
   marketValue: number;
   condition?: number;
   sharpness?: number;
+  recentRatings?: number[]; // Last 5 match ratings (drives live Form boost/dip)
+  satisfaction?: number; // 0–100 manager/club happiness (drives Transfer Requests)
+  transferRequested?: boolean;
+  transferListed?: boolean;
+  askingPrice?: number;
+  benchedStreak?: number;
+  contract?: AthleteContractTerms;
   specialAbility?: SpecialAbilityId;
   jerseyNumber?: number;
   personality?: AthletePersonality;
@@ -258,23 +287,96 @@ export interface FacilityState {
 
 export type SponsorContractStyle = 'steady' | 'performance' | 'contender';
 
+export type SponsorBrandId =
+  | 'metrosport'
+  | 'adriatel'
+  | 'veloce'
+  | 'euroairways'
+  | 'helios'
+  | 'omniglobal'
+  | 'voltrix'
+  | 'kronos';
+
+export type SponsorClauseKind =
+  | 'win_bonus'
+  | 'win_streak_3'
+  | 'clean_sheet'
+  | 'top_3_finish'
+  | 'cup_finalist'
+  | 'bottom_2_penalty';
+
+export interface SponsorClause {
+  id: string;
+  kind: SponsorClauseKind;
+  label: string;
+  amount: number; // positive = bonus, negative = penalty
+  triggeredCount?: number;
+}
+
+export interface SponsorOffer {
+  id: string;
+  brandId: SponsorBrandId;
+  name: string;
+  tagline: string;
+  tierIndex: number;
+  contractStyle: SponsorContractStyle;
+  signingBonus: number;
+  basePerMatch: number;
+  payoutPerClaim: number;
+  winBonus: number;
+  durationMatches: number;
+  clauses: SponsorClause[];
+}
+
 export interface SponsorState {
   tierIndex: number;
+  brandId?: SponsorBrandId;
   name: string;
+  tagline?: string;
   contractStyle?: SponsorContractStyle;
+  signingBonus?: number;
+  basePerMatch?: number;
   payoutPerClaim: number;
   winBonus?: number;
+  matchesRemaining?: number;
+  durationMatches?: number;
+  clauses?: SponsorClause[];
   nextClaimAt: number;
   matchesSinceClaim: number;
   matchesRequired: number;
 }
 
-export type StaffRoleId = 'tactician' | 'fitness_coach' | 'chief_scout' | 'commercial_dir' | 'youth_dir';
+export type StaffRoleId =
+  | 'head_coach'
+  | 'tactician'
+  | 'fitness_coach'
+  | 'medical_coach'
+  | 'chief_scout'
+  | 'analyst'
+  | 'commercial_dir'
+  | 'youth_dir';
 
 export interface StaffMemberState {
   role: StaffRoleId;
   level: number;
   name: string;
+  stars?: number;
+  wagePerMatch?: number;
+  specialty?: string;
+  nationality?: string;
+  contractSeasons?: number;
+}
+
+export interface StaffCandidate {
+  id: string;
+  role: StaffRoleId;
+  name: string;
+  nationality: string;
+  stars: number; // 1–5
+  level: number; // 1–8
+  hireFee: number;
+  wagePerMatch: number;
+  specialty: string;
 }
 
 export interface TrainingPrepState {
@@ -361,6 +463,13 @@ export interface LeagueTeam {
   isOnlineGhost?: boolean;
   rating: number;
   tactic: TacticStyle;
+  formation?: string;
+  passing?: PassingStyle;
+  pressing?: PressingStyle;
+  focusZone?: FocusZone;
+  tempo?: TempoStyle;
+  transition?: TransitionStyle;
+  styleSummary?: string;
   primaryColor: string;
 }
 
@@ -577,11 +686,29 @@ export interface SportDivisionState {
   history: SeasonSummary[];
 }
 
+export interface IncomingTransferOffer {
+  id: string;
+  sportId: SportId;
+  athleteId: string;
+  athleteName: string;
+  athleteOvr: number;
+  buyingClubName: string;
+  buyingClubColor: string;
+  fee: number;
+  sellOnPct: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface TransferTarget {
   id: string;
   athlete: Athlete;
   price: number;
   originalPrice?: number;
+  fairValue?: number;
+  sellingClubName?: string;
+  sellingClubColor?: string;
+  listingReason?: 'transfer_listed' | 'key_player' | 'unhappy' | 'expiring' | 'free_agent';
   negotiated?: boolean;
   isFreeAgent: boolean;
   listedAt: number;
@@ -590,6 +717,7 @@ export interface TransferTarget {
 export interface TransferMarketState {
   targets: TransferTarget[];
   auctions?: TransferAuctionItem[];
+  incomingOffers?: IncomingTransferOffer[];
   scoutMission?: ScoutMission | null;
   nextRefreshAt: number;
 }
@@ -676,7 +804,21 @@ export interface PublicClubSnapshot {
   unlockedAchievementIds?: string[];
   unlockedSports: SportId[];
   sportRatings: Partial<
-    Record<SportId, { rating: number; tactic: TacticStyle; starPlayer: string }>
+    Record<
+      SportId,
+      {
+        rating: number;
+        tactic: TacticStyle;
+        starPlayer: string;
+        formation?: string;
+        passing?: PassingStyle;
+        pressing?: PressingStyle;
+        focusZone?: FocusZone;
+        tempo?: TempoStyle;
+        transition?: TransitionStyle;
+        styleSummary?: string;
+      }
+    >
   >;
   isBot?: boolean;
   updatedAt: number;
@@ -829,6 +971,8 @@ export interface FranchiseState {
   ticketPriceTier?: 'low' | 'standard' | 'premium';
   supplies?: SuppliesInventory;
   staff?: Record<StaffRoleId, StaffMemberState>;
+  staffMarket?: StaffCandidate[];
+  sponsorOffers?: SponsorOffer[];
   seasonPass?: SeasonPassState;
   trophies?: TrophyEntry[];
   claimedAchievementIds?: string[];

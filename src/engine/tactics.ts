@@ -415,12 +415,364 @@ export function getDefaultDetailedTactics(sportId: SportId): DivisionTactics {
     passing: 'mixed',
     pressing: 'medium',
     focusZone: 'balanced',
+    tempo: 'balanced',
+    transition: 'balanced',
+    autoManage: false,
   };
 }
 
 export function getFormationPreset(sportId: SportId, formationId?: string): FormationPreset {
   const list = SPORT_FORMATIONS[sportId];
   return list.find((f) => f.id === formationId) ?? list[0];
+}
+
+function stableHash(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Inspects a squad's actual 6-stat profile (Attack, Defense, Physical, IQ, Technique, Mentality)
+ * and selects the best-fitting formation, mentality, passing, pressing, focus zone, tempo & transition.
+ */
+export function deriveSmartTeamTactics(
+  sportId: SportId,
+  roster: Athlete[],
+  starterIds: string[]
+): { tactics: DivisionTactics; styleSummary: string } {
+  const starters = roster.filter((a) => starterIds.includes(a.id));
+  const pool = starters.length > 0 ? starters : roster;
+  const formations = SPORT_FORMATIONS[sportId];
+
+  if (pool.length === 0) {
+    return {
+      tactics: getDefaultDetailedTactics(sportId),
+      styleSummary: 'Balanced All-Round',
+    };
+  }
+
+  const avg = (fn: (a: Athlete) => number) =>
+    pool.reduce((s, a) => s + fn(a), 0) / Math.max(1, pool.length);
+
+  const att = avg((a) => a.attack);
+  const def = avg((a) => a.defense);
+  const phy = avg((a) => a.physical);
+  const iq = avg((a) => a.tacticalIQ);
+  const tec = avg((a) => a.technique ?? Math.round((a.attack + a.tacticalIQ) * 0.5));
+
+  // Pick mentality from Attack vs Defense balance
+  const mentality: DivisionTactics['mentality'] =
+    att - def >= 2.2 ? 'attacking' : def - att >= 2.2 ? 'defensive' : 'balanced';
+
+  // Pick best matching formation from the sport's authentic presets
+  const sortedFormations = [...formations].sort((a, b) => {
+    const scoreA =
+      mentality === 'attacking'
+        ? a.attackMod * 1.4 + a.controlMod * 0.4
+        : mentality === 'defensive'
+          ? a.defenseMod * 1.4 + a.controlMod * 0.4
+          : a.controlMod * 1.2 + (a.attackMod + a.defenseMod) * 0.3;
+    const scoreB =
+      mentality === 'attacking'
+        ? b.attackMod * 1.4 + b.controlMod * 0.4
+        : mentality === 'defensive'
+          ? b.defenseMod * 1.4 + b.controlMod * 0.4
+          : b.controlMod * 1.2 + (b.attackMod + b.defenseMod) * 0.3;
+    return scoreB - scoreA;
+  });
+  const chosenFormation = sortedFormations[0] ?? formations[0];
+
+  const passing: DivisionTactics['passing'] =
+    tec + iq > phy + att + 1.5 ? 'short' : phy + att > tec + iq + 1.5 ? 'direct' : 'mixed';
+  const pressing: DivisionTactics['pressing'] =
+    phy >= 64 && mentality !== 'defensive' ? 'high' : mentality === 'defensive' ? 'low' : 'medium';
+  const focusZone: DivisionTactics['focusZone'] =
+    phy >= iq + 2 ? 'wings' : iq >= phy + 2 ? 'center' : 'balanced';
+  const tempo: NonNullable<DivisionTactics['tempo']> =
+    phy >= 65 && passing === 'direct' ? 'fast' : passing === 'short' ? 'slow' : 'balanced';
+  const transition: NonNullable<DivisionTactics['transition']> =
+    mentality === 'defensive' || passing === 'direct'
+      ? 'counter'
+      : passing === 'short'
+        ? 'possession'
+        : 'balanced';
+
+  const styleSummary =
+    transition === 'counter' && pressing === 'low'
+      ? `${chosenFormation.name} · Low-Block Counter`
+      : pressing === 'high' && passing === 'short'
+        ? `${chosenFormation.name} · High-Press Possession`
+        : mentality === 'attacking'
+          ? `${chosenFormation.name} · Relentless ${focusZone === 'wings' ? 'Wing' : 'Direct'} Attack`
+          : mentality === 'defensive'
+            ? `${chosenFormation.name} · Compact Lockout`
+            : `${chosenFormation.name} · Controlled Tempo`;
+
+  return {
+    tactics: {
+      formation: chosenFormation.id,
+      mentality,
+      passing,
+      pressing,
+      focusZone,
+      tempo,
+      transition,
+      autoManage: false,
+    },
+    styleSummary,
+  };
+}
+
+/**
+ * Resolves a complete, consistent tactical blueprint for any Ghost or AI LeagueTeam.
+ */
+export function deriveOpponentTacticsForTeam(
+  sportId: SportId,
+  team: {
+    id: string;
+    name: string;
+    tactic: DivisionTactics['mentality'];
+    formation?: string;
+    passing?: DivisionTactics['passing'];
+    pressing?: DivisionTactics['pressing'];
+    focusZone?: DivisionTactics['focusZone'];
+    tempo?: DivisionTactics['tempo'];
+    transition?: DivisionTactics['transition'];
+  }
+): DivisionTactics {
+  const formations = SPORT_FORMATIONS[sportId];
+  const h = stableHash(`${sportId}:${team.id}:${team.name}`);
+
+  const pickFormForTactic = () => {
+    const sorted = [...formations].sort((a, b) =>
+      team.tactic === 'attacking'
+        ? b.attackMod - a.attackMod
+        : team.tactic === 'defensive'
+          ? b.defenseMod - a.defenseMod
+          : b.controlMod - a.controlMod
+    );
+    return sorted[h % Math.min(2, sorted.length)]?.id ?? formations[0].id;
+  };
+
+  const passing: DivisionTactics['passing'] =
+    team.passing ??
+    (team.tactic === 'attacking'
+      ? h % 2 === 0
+        ? 'direct'
+        : 'short'
+      : team.tactic === 'defensive'
+        ? 'direct'
+        : h % 2 === 0
+          ? 'short'
+          : 'mixed');
+
+  const pressing: DivisionTactics['pressing'] =
+    team.pressing ??
+    (team.tactic === 'attacking' ? 'high' : team.tactic === 'defensive' ? 'low' : 'medium');
+
+  const focusZone: DivisionTactics['focusZone'] =
+    team.focusZone ?? (['wings', 'center', 'balanced'] as const)[h % 3];
+
+  const tempo: NonNullable<DivisionTactics['tempo']> =
+    team.tempo ??
+    (team.tactic === 'attacking' ? 'fast' : team.tactic === 'defensive' ? 'slow' : 'balanced');
+
+  const transition: NonNullable<DivisionTactics['transition']> =
+    team.transition ??
+    (team.tactic === 'defensive'
+      ? 'counter'
+      : passing === 'short'
+        ? 'possession'
+        : h % 2 === 0
+          ? 'counter'
+          : 'balanced');
+
+  return {
+    formation: team.formation ?? pickFormForTactic(),
+    mentality: team.tactic,
+    passing,
+    pressing,
+    focusZone,
+    tempo,
+    transition,
+  };
+}
+
+/**
+ * Computes the optimal counter-tactic setup to out-coach a specific Ghost/AI opponent.
+ */
+export function buildCounterTacticsForOpponent(
+  sportId: SportId,
+  opp: DivisionTactics,
+  myRoster: Athlete[] = [],
+  myStarterIds: string[] = []
+): DivisionTactics {
+  const smart = deriveSmartTeamTactics(sportId, myRoster, myStarterIds).tactics;
+  const formations = SPORT_FORMATIONS[sportId];
+
+  const mentality: DivisionTactics['mentality'] =
+    opp.mentality === 'attacking'
+      ? 'defensive'
+      : opp.mentality === 'defensive'
+        ? 'balanced'
+        : 'attacking';
+
+  const pressing: DivisionTactics['pressing'] =
+    opp.passing === 'short' ? 'high' : opp.pressing === 'high' ? 'low' : 'medium';
+
+  const passing: DivisionTactics['passing'] =
+    opp.pressing === 'high' ? 'direct' : opp.pressing === 'low' ? 'short' : 'mixed';
+
+  const focusZone: DivisionTactics['focusZone'] =
+    opp.pressing === 'low'
+      ? 'wings'
+      : opp.focusZone === 'wings'
+        ? 'center'
+        : smart.focusZone;
+
+  const transition: NonNullable<DivisionTactics['transition']> =
+    opp.mentality === 'attacking' || opp.pressing === 'high'
+      ? 'counter'
+      : opp.mentality === 'defensive'
+        ? 'possession'
+        : 'balanced';
+
+  const tempo: NonNullable<DivisionTactics['tempo']> =
+    transition === 'counter' ? 'fast' : transition === 'possession' ? 'slow' : 'balanced';
+
+  const bestFormation =
+    [...formations].sort((a, b) =>
+      mentality === 'defensive'
+        ? b.defenseMod - a.defenseMod
+        : mentality === 'attacking'
+          ? b.attackMod - a.attackMod
+          : b.controlMod - a.controlMod
+    )[0]?.id ?? smart.formation;
+
+  return {
+    formation: bestFormation,
+    mentality,
+    passing,
+    pressing,
+    focusZone,
+    tempo,
+    transition,
+    autoManage: false,
+  };
+}
+
+export interface TacticalMatchupReport {
+  tacticalMultiplier: number; // e.g. 0.94 to 1.13 — allows genuine tactical upsets!
+  squadFitPct: number; // 55..100%
+  counterEdges: string[];
+  manualBonusPct: number;
+}
+
+/**
+ * Evaluates deep tactical matchup + squad-to-tactic fit + manual control mastery bonus.
+ * Enables well-coached underdogs (~6–10 OVR lower) to pull off realistic tactical upsets!
+ */
+export function evaluateTacticalMatchup(params: {
+  myTactics: DivisionTactics;
+  oppTactics: DivisionTactics;
+  myStarters: Athlete[];
+  analystLevel: number;
+  headCoachLevel: number;
+  isManualControl: boolean;
+}): TacticalMatchupReport {
+  const { myTactics, oppTactics, myStarters, analystLevel, headCoachLevel, isManualControl } = params;
+  let edgePct = 0;
+  const counterEdges: string[] = [];
+
+  // 1. Mentality triangle (+4.5% for reading opponent's stance)
+  if (
+    (myTactics.mentality === 'defensive' && oppTactics.mentality === 'attacking') ||
+    (myTactics.mentality === 'balanced' && oppTactics.mentality === 'defensive') ||
+    (myTactics.mentality === 'attacking' && oppTactics.mentality === 'balanced')
+  ) {
+    edgePct += 4.5;
+    counterEdges.push(`Mentality Counter (+4.5%)`);
+  }
+
+  // 2. Pressing vs Passing / Transition giant-killer matrix
+  const myTrans = myTactics.transition ?? 'balanced';
+  const oppTrans = oppTactics.transition ?? 'balanced';
+  if (oppTactics.pressing === 'high' && (myTactics.passing === 'direct' || myTrans === 'counter')) {
+    edgePct += 4.2;
+    counterEdges.push('Counter Breaks High Press (+4.2%)');
+  } else if (myTactics.pressing === 'high' && oppTactics.passing === 'short' && oppTrans !== 'counter') {
+    edgePct += 3.2;
+    counterEdges.push('High Press Disrupts Buildup (+3.2%)');
+  } else if (oppTactics.pressing === 'low' && myTactics.passing === 'short' && myTactics.focusZone === 'wings') {
+    edgePct += 3.5;
+    counterEdges.push('Wide Buildup Unlocks Low Block (+3.5%)');
+  }
+
+  // 3. Focus Zone counter
+  if (myTactics.focusZone === 'center' && oppTactics.focusZone === 'wings') {
+    edgePct += 2.0;
+    counterEdges.push('Central Overload (+2.0%)');
+  } else if (myTactics.focusZone === 'wings' && oppTactics.focusZone === 'center') {
+    edgePct += 2.0;
+    counterEdges.push('Flank Exploitation (+2.0%)');
+  }
+
+  // 4. Squad-to-Tactic Fit % using all 6 player attributes
+  let squadFitPct = 78;
+  if (myStarters.length > 0) {
+    const avg = (fn: (a: Athlete) => number) =>
+      myStarters.reduce((s, a) => s + fn(a), 0) / myStarters.length;
+    const att = avg((a) => a.attack);
+    const def = avg((a) => a.defense);
+    const phy = avg((a) => a.physical);
+    const iq = avg((a) => a.tacticalIQ);
+    const tec = avg((a) => a.technique ?? Math.round((a.attack + a.tacticalIQ) * 0.5));
+    const men = avg((a) => a.mentality ?? Math.round((a.tacticalIQ + a.defense) * 0.5));
+    const teamAvg = (att + def + phy + iq + tec + men) / 6;
+
+    let fitDelta = 0;
+    if (myTactics.passing === 'short') fitDelta += (tec + iq) * 0.5 - teamAvg;
+    if (myTactics.passing === 'direct') fitDelta += (phy + att) * 0.5 - teamAvg;
+    if (myTactics.pressing === 'high') fitDelta += (phy + men) * 0.5 - teamAvg;
+    if (myTactics.pressing === 'low') fitDelta += (def + iq) * 0.5 - teamAvg;
+    if (myTactics.mentality === 'attacking') fitDelta += (att - teamAvg) * 0.7;
+    if (myTactics.mentality === 'defensive') fitDelta += (def - teamAvg) * 0.7;
+
+    squadFitPct = Math.max(58, Math.min(99, Math.round(80 + fitDelta * 2.2)));
+    const fitBonus = ((squadFitPct - 76) / 23) * 3.5; // -2.7% to +3.5%
+    edgePct += fitBonus;
+    if (fitBonus >= 1.8) {
+      counterEdges.push(`Squad Tactical Fit ${squadFitPct}% (+${fitBonus.toFixed(1)}%)`);
+    }
+  }
+
+  // 5. Performance Analyst edge (turns scouting prep into real matchday accuracy)
+  if (analystLevel > 0) {
+    const analystEdge = Math.min(4.0, analystLevel * 0.65);
+    edgePct += analystEdge;
+  }
+
+  // 6. Manual Manager Mastery vs Coach Auto-Manage:
+  // Delegating to a Head Coach plays solidly, but taking full manual control gives the highest ceiling!
+  const manualBonusPct = isManualControl
+    ? 2.8
+    : Math.min(1.6, headCoachLevel * 0.25);
+  edgePct += manualBonusPct;
+  if (isManualControl && edgePct >= 4.0) {
+    counterEdges.push('Hands-On Tactical Mastery (+2.8%)');
+  }
+
+  const clampedEdge = Math.max(-5, Math.min(14.5, edgePct));
+  return {
+    tacticalMultiplier: 1 + clampedEdge / 100,
+    squadFitPct,
+    counterEdges,
+    manualBonusPct,
+  };
 }
 
 export function getAthleteRarity(overall: number): {

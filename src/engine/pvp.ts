@@ -10,6 +10,7 @@ import { getUnlockedAchievementIds } from './achievements';
 import { getLineupAverageRating } from './athlete';
 import { syncSponsorWithPrestige } from './economy';
 import { recordQuestProgress } from './retention';
+import { deriveSmartTeamTactics } from './tactics';
 
 export function createInitialPvpRecord(): PvpRecord {
   return {
@@ -27,10 +28,19 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
     const div = state.sports[sportId];
     if (!div) continue;
     const star = [...div.roster].sort((a, b) => b.overall - a.overall)[0];
+    const smart = deriveSmartTeamTactics(sportId, div.roster, div.starterIds);
+    const dt = div.detailedTactics ?? smart.tactics;
     sportRatings[sportId] = {
       rating: getLineupAverageRating(div.roster, div.starterIds),
-      tactic: div.tactic,
+      tactic: dt.mentality ?? div.tactic,
       starPlayer: star ? `${star.name} (${star.overall})` : 'Squad Captain',
+      formation: dt.formation,
+      passing: dt.passing,
+      pressing: dt.pressing,
+      focusZone: dt.focusZone,
+      tempo: dt.tempo ?? smart.tactics.tempo,
+      transition: dt.transition ?? smart.tactics.transition,
+      styleSummary: smart.styleSummary,
     };
   }
 

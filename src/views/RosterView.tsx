@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeftRight,
+  Bot,
   Clock,
   Crown,
   Dumbbell,
@@ -12,6 +14,7 @@ import {
   Sparkles,
   Swords,
   Scale,
+  Tag,
   Target,
   Tv,
   Users,
@@ -26,7 +29,9 @@ import {
   getTrainingCooldownRemainingMs,
 } from '../engine/athlete';
 import { createInitialPrep, createInitialSupplies, type TrainingDrillType } from '../engine/clubOps';
+import { buildOppositionScoutReport } from '../engine/fmSystems';
 import { resolveDivisionLeadership } from '../engine/league';
+import { computeAthleteForm } from '../engine/playerDepth';
 import {
   MAX_ACTIVE_LOANS_PER_DIVISION,
   MAX_MENTORSHIPS_PER_SEASON,
@@ -44,7 +49,15 @@ import {
   SPORT_FORMATIONS,
   SPORT_SUB_RULES,
 } from '../engine/tactics';
-import type { Athlete, FocusZone, PassingStyle, PressingStyle, TacticStyle } from '../types/game';
+import type {
+  Athlete,
+  FocusZone,
+  PassingStyle,
+  PressingStyle,
+  TacticStyle,
+  TempoStyle,
+  TransitionStyle,
+} from '../types/game';
 import { SportPills } from '../components/shared/SportPills';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { PlayerDossierModal } from '../components/shared/PlayerDossierModal';
@@ -61,6 +74,7 @@ export const RosterView: React.FC = () => {
     swapPlayers,
     assignLeadership,
     updateDetailedTactics,
+    toggleAutoManage,
     runTeamDrill,
     useSupply,
     trainPlayer,
@@ -103,6 +117,9 @@ export const RosterView: React.FC = () => {
   const prep = division.prep ?? createInitialPrep();
   const supplies = franchise.supplies ?? createInitialSupplies();
   const leadership = resolveDivisionLeadership(division);
+  const nextScoutReport = buildOppositionScoutReport(franchise, sportId);
+  const hasCoachForAuto =
+    Math.max(franchise.staff?.head_coach?.level ?? 0, franchise.staff?.tactician?.level ?? 0) > 0;
 
   const starters = startersList;
   const bench = benchList;
@@ -141,6 +158,7 @@ export const RosterView: React.FC = () => {
     const cooldownMs = getTrainingCooldownRemainingMs(athlete, now);
     const cond = getEffectiveCondition(athlete);
     const rarity = getAthleteRarity(athlete.overall);
+    const form = computeAthleteForm(athlete);
 
     return (
       <div
@@ -170,6 +188,16 @@ export const RosterView: React.FC = () => {
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-mono-num text-xs font-extrabold text-white">
                   {athlete.overall}
+                  {form.modifier !== 0 && (
+                    <span
+                      className={`ml-0.5 text-[10px] ${
+                        form.modifier > 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                      title={`Form: ${form.label}`}
+                    >
+                      {form.modifier > 0 ? `+${form.modifier}` : form.modifier}
+                    </span>
+                  )}
                 </span>
                 <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
                   {athlete.position}
@@ -186,6 +214,23 @@ export const RosterView: React.FC = () => {
                 <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${rarity.badgeClass}`}>
                   {rarity.label}
                 </span>
+                {form.modifier !== 0 && (
+                  <span className={`rounded border px-1 py-0.5 font-mono-num text-[8.5px] font-bold ${form.badgeClass}`}>
+                    {form.arrow} {form.label}
+                  </span>
+                )}
+                {athlete.transferRequested && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/25 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-rose-200">
+                    <AlertTriangle className="h-2.5 w-2.5" />
+                    Unsettled
+                  </span>
+                )}
+                {athlete.transferListed && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-amber-200">
+                    <Tag className="h-2.5 w-2.5" />
+                    Listed
+                  </span>
+                )}
                 {athlete.specialAbility && (
                   <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
                     ★ {SPECIAL_ABILITY_META[athlete.specialAbility].label}
@@ -478,6 +523,34 @@ export const RosterView: React.FC = () => {
 
           {/* Right Panel: Top Eleven-Style Split Tactical Playbook (Formation | Instructions — Never Cut Off!) */}
           <section className="surface-card flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl p-2.5">
+            {/* Control Mode Strip: Full Manual Mastery (+2.8% Edge) vs Head Coach Auto-Manage */}
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/90 px-2 py-1 text-[10px]">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1 font-extrabold text-white">
+                  <Bot className="h-3 w-3 text-sky-400" />
+                  {detailed.autoManage ? 'Coach Auto-Pilot' : 'Manual Mastery'}
+                </span>
+                <p className="truncate text-[9px] text-slate-400">
+                  {detailed.autoManage
+                    ? 'Auto-rotates fatigued starters & sets tactics'
+                    : 'Full control grants +2.8% tactical mastery edge'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleAutoManage(sportId, !detailed.autoManage)}
+                className={`shrink-0 rounded-md px-2 py-1 text-[9.5px] font-black uppercase transition ${
+                  detailed.autoManage
+                    ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                    : hasCoachForAuto
+                      ? 'border border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                      : 'border border-slate-700 bg-slate-900 text-slate-400'
+                }`}
+              >
+                {detailed.autoManage ? 'Take Control' : 'Auto-Manage'}
+              </button>
+            </div>
+
             {/* Clean 2-Tab Switcher so Football Passing/Pressing & Basketball Attacking Focus are spacious & readable */}
             <div className="grid shrink-0 grid-cols-2 gap-1 rounded-lg border border-sky-400/25 bg-[#0a1428] p-1">
               <button
@@ -507,6 +580,36 @@ export const RosterView: React.FC = () => {
             <div className="fm-scroll-pane min-h-0 flex-1 space-y-2.5 pr-1">
               {tacticsPaneTab === 'formation' ? (
                 <>
+                  {/* Next Opponent Ghost Intel & 1-Tap Counter Blueprint */}
+                  {nextScoutReport && (
+                    <div className="rounded-xl border border-amber-400/35 bg-amber-950/20 p-2 text-[10px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate font-bold uppercase text-amber-300">
+                            Next: {nextScoutReport.opponentName} ({nextScoutReport.opponentRating} OVR)
+                          </p>
+                          <p className="truncate text-[9.5px] text-slate-200">
+                            Setup: <strong>{nextScoutReport.opponentFormationName}</strong> ·{' '}
+                            {nextScoutReport.opponentTactics.mentality} / {nextScoutReport.opponentTactics.pressing} press /{' '}
+                            {nextScoutReport.opponentTactics.passing}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDetailedTactics(sportId, {
+                              ...nextScoutReport.recommendedCounterSetup,
+                              autoManage: false,
+                            })
+                          }
+                          className="shrink-0 rounded-lg bg-amber-400 px-2 py-1 text-[9.5px] font-black uppercase text-slate-950 hover:bg-amber-300"
+                        >
+                          Counter
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-display text-sm font-black uppercase text-white">
@@ -524,7 +627,7 @@ export const RosterView: React.FC = () => {
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => updateDetailedTactics(sportId, { formation: f.id })}
+                        onClick={() => updateDetailedTactics(sportId, { formation: f.id, autoManage: false })}
                         className={`mlbb-tile px-2.5 py-1.5 text-left text-[11px] ${
                           detailed.formation === f.id
                             ? 'border-sky-300 bg-gradient-to-b from-sky-500/35 to-blue-700/35 font-black text-white'
@@ -554,7 +657,9 @@ export const RosterView: React.FC = () => {
                           <button
                             key={m.id}
                             type="button"
-                            onClick={() => updateDetailedTactics(sportId, { mentality: m.id as TacticStyle })}
+                            onClick={() =>
+                              updateDetailedTactics(sportId, { mentality: m.id as TacticStyle, autoManage: false })
+                            }
                             className={`mlbb-tile inline-flex items-center justify-center gap-1 py-2 text-[11px] font-black ${
                               detailed.mentality === m.id
                                 ? 'border-amber-300 bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950'
@@ -580,8 +685,8 @@ export const RosterView: React.FC = () => {
                         <button
                           key={p}
                           type="button"
-                          onClick={() => updateDetailedTactics(sportId, { passing: p })}
-                          className={`mlbb-tile py-2 text-[11px] font-black capitalize ${
+                          onClick={() => updateDetailedTactics(sportId, { passing: p, autoManage: false })}
+                          className={`mlbb-tile py-1.5 text-[11px] font-black capitalize ${
                             detailed.passing === p
                               ? 'border-sky-200 bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950'
                               : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
@@ -602,8 +707,8 @@ export const RosterView: React.FC = () => {
                         <button
                           key={pr}
                           type="button"
-                          onClick={() => updateDetailedTactics(sportId, { pressing: pr })}
-                          className={`mlbb-tile py-2 text-[11px] font-black capitalize ${
+                          onClick={() => updateDetailedTactics(sportId, { pressing: pr, autoManage: false })}
+                          className={`mlbb-tile py-1.5 text-[11px] font-black capitalize ${
                             detailed.pressing === pr
                               ? 'border-amber-200 bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950'
                               : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
@@ -624,8 +729,8 @@ export const RosterView: React.FC = () => {
                         <button
                           key={z}
                           type="button"
-                          onClick={() => updateDetailedTactics(sportId, { focusZone: z })}
-                          className={`mlbb-tile py-2 text-[11px] font-black capitalize ${
+                          onClick={() => updateDetailedTactics(sportId, { focusZone: z, autoManage: false })}
+                          className={`mlbb-tile py-1.5 text-[11px] font-black capitalize ${
                             detailed.focusZone === z
                               ? 'border-emerald-200 bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950'
                               : 'border-sky-400/20 bg-[#0d1930] text-slate-200 hover:text-white'
@@ -634,6 +739,52 @@ export const RosterView: React.FC = () => {
                           {z}
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="mb-1 block text-[9.5px] font-black uppercase tracking-wider text-violet-200">
+                        Transition
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(['possession', 'balanced', 'counter'] as TransitionStyle[]).map((tr) => (
+                          <button
+                            key={tr}
+                            type="button"
+                            onClick={() => updateDetailedTactics(sportId, { transition: tr, autoManage: false })}
+                            className={`rounded-md py-1 text-[9.5px] font-black capitalize ${
+                              (detailed.transition ?? 'balanced') === tr
+                                ? 'bg-violet-400 text-slate-950'
+                                : 'border border-slate-700 bg-[#0d1930] text-slate-300'
+                            }`}
+                          >
+                            {tr === 'possession' ? 'Hold' : tr === 'balanced' ? 'Bal' : 'Cntr'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="mb-1 block text-[9.5px] font-black uppercase tracking-wider text-cyan-200">
+                        Match Tempo
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(['slow', 'balanced', 'fast'] as TempoStyle[]).map((tp) => (
+                          <button
+                            key={tp}
+                            type="button"
+                            onClick={() => updateDetailedTactics(sportId, { tempo: tp, autoManage: false })}
+                            className={`rounded-md py-1 text-[9.5px] font-black capitalize ${
+                              (detailed.tempo ?? 'balanced') === tp
+                                ? 'bg-cyan-400 text-slate-950'
+                                : 'border border-slate-700 bg-[#0d1930] text-slate-300'
+                            }`}
+                          >
+                            {tp === 'balanced' ? 'Med' : tp}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </>

@@ -8,15 +8,22 @@ import type {
   SeasonPassState,
   SponsorContractStyle,
   SportId,
+  StaffCandidate,
   StaffMemberState,
   StaffRoleId,
   SuppliesInventory,
   TrainingPrepState,
   TransferAuctionItem,
 } from '../types/game';
-import { generateAthlete } from './athlete';
+import { generateAthlete, getLineupAverageRating } from './athlete';
+import { getEffectiveAthleteStats } from './playerDepth';
 import { clamp, createId, createRng, type Rng } from './rng';
-import { pickDefaultAbilityForPosition } from './tactics';
+import {
+  buildCounterTacticsForOpponent,
+  deriveOpponentTacticsForTeam,
+  deriveSmartTeamTactics,
+  pickDefaultAbilityForPosition,
+} from './tactics';
 
 export const MAX_STAFF_LEVEL = 8;
 
@@ -25,15 +32,38 @@ export interface StaffRoleSpec {
   title: string;
   effect: string;
   baseHireCost: number;
+  baseWagePerMatch: number;
+  specialties: string[];
   defaultNames: string[];
 }
 
 export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
+  head_coach: {
+    role: 'head_coach',
+    title: 'Head Coach (Auto-Manage)',
+    effect: 'Unlocks Division Auto-Manage (auto-lineup, fatigue rotation & smart tactics) + locker room happiness',
+    baseHireCost: 190_000,
+    baseWagePerMatch: 5_500,
+    specialties: ['Squad Rotation', 'Counter-Attacking', 'Youth Integration', 'Man-Management'],
+    defaultNames: [
+      'Vacant',
+      'D. Simeone-V',
+      'S. Inzaghi-R',
+      'X. Alonso-M',
+      'U. Emery-K',
+      'L. Enrique-P',
+      'M. Arteta-G',
+      'C. Ancelotti-L',
+      'Z. Obradovic-S',
+    ],
+  },
   tactician: {
     role: 'tactician',
-    title: 'Head Tactician',
+    title: 'Tactical Coach',
     effect: '+1.5% Tactical Match IQ & Formation Chemistry per level across all sports',
     baseHireCost: 180_000,
+    baseWagePerMatch: 4_500,
+    specialties: ['Set-Piece Architect', 'High-Press Triggers', 'Defensive Shape', 'Mid-Game Adaptor'],
     defaultNames: [
       'Vacant',
       'M. Alonso',
@@ -48,9 +78,11 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
   },
   fitness_coach: {
     role: 'fitness_coach',
-    title: 'Fitness Director',
-    effect: '-20% training stamina drain & faster daily squad condition recovery',
+    title: 'Fitness Coach',
+    effect: '-20% training stamina drain & faster match-to-match condition recovery',
     baseHireCost: 150_000,
+    baseWagePerMatch: 3_500,
+    specialties: ['Peak Stamina', 'Explosive Speed', 'Load Management', 'Late-Game Engine'],
     defaultNames: [
       'Vacant',
       'A. Pintus-M',
@@ -63,11 +95,32 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
       'Dr. H. Muller-W',
     ],
   },
+  medical_coach: {
+    role: 'medical_coach',
+    title: 'Medical Director',
+    effect: '+4% post-match condition recovery per level & cuts in-match knock/injury risk',
+    baseHireCost: 160_000,
+    baseWagePerMatch: 3_800,
+    specialties: ['Cryotherapy Rehab', 'Injury Prevention', 'Physio Recovery', 'Sports Medicine'],
+    defaultNames: [
+      'Vacant',
+      'Dr. M. Novak',
+      'Dr. E. Costa',
+      'Dr. K. Takahashi',
+      'Dr. A. Petrovic',
+      'Dr. R. Cugat-M',
+      'Dr. L. Bahr',
+      'Dr. S. Kemp',
+      'Dr. H. Wohlfahrt',
+    ],
+  },
   chief_scout: {
     role: 'chief_scout',
     title: 'Chief Scout',
-    effect: '+3 OVR/POT floor on Regional Scout Missions & Transfer Auctions',
+    effect: '+3 OVR/POT floor on Regional Scout Missions, Transfer Market & Auctions',
     baseHireCost: 210_000,
+    baseWagePerMatch: 4_200,
+    specialties: ['Wonderkid Hunter', 'South America Wire', 'Balkan Gems', 'Bargain Finder'],
     defaultNames: [
       'Vacant',
       'M. Monchi-R',
@@ -80,11 +133,32 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
       'M. Edwards-L',
     ],
   },
+  analyst: {
+    role: 'analyst',
+    title: 'Performance Analyst',
+    effect: 'Reveals Ghost opponent formation & playstyle + adds up to +4% counter-tactic edge',
+    baseHireCost: 165_000,
+    baseWagePerMatch: 3_600,
+    specialties: ['Ghost Video Intel', 'xG Shot Modeling', 'Press-Trap Mapping', 'Live Telemetry'],
+    defaultNames: [
+      'Vacant',
+      'T. Lindqvist',
+      'I. Graham-D',
+      'M. Jovanovic',
+      'L. Morey-A',
+      'C. Biermann',
+      'S. Spearman-K',
+      'W. Spearman-M',
+      'B. Beane-V',
+    ],
+  },
   commercial_dir: {
     role: 'commercial_dir',
     title: 'Commercial Director',
-    effect: '+12% Sponsor payouts & Matchday Ticket Revenue per level',
+    effect: '+12% Sponsor payouts, clause bonuses & Matchday Ticket Revenue per level',
     baseHireCost: 200_000,
+    baseWagePerMatch: 4_000,
+    specialties: ['Global Sponsorships', 'Matchday Hospitality', 'Shirt Rights', 'Brand Deals'],
     defaultNames: [
       'Vacant',
       'E. Rossi',
@@ -100,8 +174,10 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
   youth_dir: {
     role: 'youth_dir',
     title: 'Academy Director',
-    effect: '+2 Potential on Youth Academy regens & +20% season XP',
+    effect: '+2 Potential on Youth Academy regens & +20% Season Pass XP',
     baseHireCost: 170_000,
+    baseWagePerMatch: 3_400,
+    specialties: ['Golden Generation', 'Technical Academy', 'Mentorship Pipelines', 'Pro Pathway'],
     defaultNames: [
       'Vacant',
       'J. Cruyff-N',
@@ -117,9 +193,12 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
 };
 
 export const STAFF_ROLES_ORDER: StaffRoleId[] = [
+  'head_coach',
   'tactician',
   'fitness_coach',
+  'medical_coach',
   'chief_scout',
+  'analyst',
   'commercial_dir',
   'youth_dir',
 ];
@@ -584,12 +663,31 @@ export function updateDivisionDetailedTactics(
   };
 }
 
+export function computeStaffWagePerMatch(role: StaffRoleId, level: number): number {
+  if (level <= 0) return 0;
+  const spec = STAFF_ROLE_SPECS[role];
+  return Math.round((spec.baseWagePerMatch * Math.pow(1.42, level - 1)) / 500) * 500;
+}
+
+export function getTotalStaffMatchWage(
+  staff: Partial<Record<StaffRoleId, StaffMemberState>> | undefined
+): number {
+  if (!staff) return 0;
+  let total = 0;
+  for (const role of STAFF_ROLES_ORDER) {
+    const m = staff[role];
+    if (!m || m.level <= 0) continue;
+    total += m.wagePerMatch ?? computeStaffWagePerMatch(role, m.level);
+  }
+  return total;
+}
+
 export function upgradeStaffRole(
   state: FranchiseState,
   role: StaffRoleId,
   now: number
 ): { ok: boolean; reason?: string; state: FranchiseState } {
-  const staff = { ...(state.staff ?? createInitialStaff()) };
+  const staff = { ...createInitialStaff(), ...(state.staff ?? {}) };
   const current = staff[role] ?? { role, level: 0, name: 'Vacant' };
   const spec = STAFF_ROLE_SPECS[role];
   if (current.level >= MAX_STAFF_LEVEL) {
@@ -604,6 +702,10 @@ export function upgradeStaffRole(
     role,
     level: nextLvl,
     name: spec.defaultNames[nextLvl] ?? `Director Lv.${nextLvl}`,
+    stars: Math.min(5, Math.max(1, Math.ceil((nextLvl / MAX_STAFF_LEVEL) * 5))),
+    wagePerMatch: computeStaffWagePerMatch(role, nextLvl),
+    specialty: spec.specialties[(nextLvl - 1) % spec.specialties.length],
+    contractSeasons: 3,
   };
   return {
     ok: true,
@@ -617,6 +719,296 @@ export function upgradeStaffRole(
       },
       45
     ),
+  };
+}
+
+const STAFF_MARKET_FIRST = [
+  'Marko', 'Carlos', 'Elena', 'Stefan', 'Lukas', 'Matteo', 'Kenji', 'Claire',
+  'Dragan', 'Rafael', 'Soren', 'Nadia', 'Hector', 'Tomas', 'Milan', 'Fabio',
+];
+const STAFF_MARKET_LAST = [
+  'Kovacevic', 'Mendoza', 'Vidal', 'Lindholm', 'Rossi', 'Nakamura', 'Mercier', 'Popovic',
+  'Alvarez', 'Bauer', 'Stojanovic', 'Moretti', 'Silva', 'Vargas', 'Novak', 'Jovic',
+];
+const STAFF_COUNTRIES = ['RS', 'ES', 'IT', 'DE', 'FR', 'BR', 'AR', 'JP', 'GB', 'NL', 'HR', 'US'];
+
+/**
+ * Generates a hireable staff candidate market scaled to club prestige.
+ * Better specialists cost higher signing fees and ongoing per-match salaries.
+ */
+export function generateStaffMarket(
+  prestige: number,
+  rng: Rng = createRng()
+): StaffCandidate[] {
+  const prestigeTier = clamp(Math.floor(prestige / 220), 0, 5);
+  const candidates: StaffCandidate[] = [];
+
+  for (const role of STAFF_ROLES_ORDER) {
+    const spec = STAFF_ROLE_SPECS[role];
+    const minLvl = clamp(1 + Math.floor(prestigeTier * 0.6), 1, 5);
+    const maxLvl = clamp(2 + prestigeTier + 1, 2, MAX_STAFF_LEVEL);
+    const level = rng.int(minLvl, maxLvl);
+    const stars = Math.min(5, Math.max(1, Math.ceil((level / MAX_STAFF_LEVEL) * 5)));
+    const hireFee = Math.round((spec.baseHireCost * Math.pow(1.48, level - 1) * rng.int(90, 112)) / 100 / 5000) * 5000;
+    const wagePerMatch = computeStaffWagePerMatch(role, level);
+    const name = `${rng.pick(STAFF_MARKET_FIRST)} ${rng.pick(STAFF_MARKET_LAST)}`;
+
+    candidates.push({
+      id: createId(`stf_${role.slice(0, 3)}`, rng),
+      role,
+      name,
+      nationality: rng.pick(STAFF_COUNTRIES),
+      stars,
+      level,
+      hireFee: Math.max(45_000, hireFee),
+      wagePerMatch,
+      specialty: rng.pick(spec.specialties),
+    });
+  }
+
+  return candidates;
+}
+
+export function hireStaffCandidate(
+  state: FranchiseState,
+  candidateId: string,
+  now: number,
+  rng: Rng = createRng()
+): { ok: boolean; reason?: string; state: FranchiseState } {
+  const market = state.staffMarket ?? [];
+  const candidate = market.find((c) => c.id === candidateId);
+  if (!candidate) {
+    return { ok: false, reason: 'Staff candidate is no longer available.', state };
+  }
+  if (state.treasury < candidate.hireFee) {
+    return {
+      ok: false,
+      reason: `Need €${candidate.hireFee.toLocaleString()} signing fee to hire ${candidate.name}.`,
+      state,
+    };
+  }
+
+  const staff = { ...createInitialStaff(), ...(state.staff ?? {}) };
+  staff[candidate.role] = {
+    role: candidate.role,
+    level: candidate.level,
+    name: candidate.name,
+    stars: candidate.stars,
+    wagePerMatch: candidate.wagePerMatch,
+    specialty: candidate.specialty,
+    nationality: candidate.nationality,
+    contractSeasons: 3,
+  };
+
+  const remaining = market.filter((c) => c.id !== candidateId);
+  const nextMarket = remaining.length >= 4 ? remaining : generateStaffMarket(state.prestige, rng);
+
+  return {
+    ok: true,
+    state: addSeasonPassXp(
+      {
+        ...state,
+        treasury: state.treasury - candidate.hireFee,
+        prestige: state.prestige + 10 + candidate.stars * 4,
+        staff,
+        staffMarket: nextMarket,
+        updatedAt: now,
+      },
+      45
+    ),
+  };
+}
+
+export function fireStaffRole(
+  state: FranchiseState,
+  role: StaffRoleId,
+  now: number
+): { ok: boolean; reason?: string; state: FranchiseState } {
+  const staff = { ...createInitialStaff(), ...(state.staff ?? {}) };
+  const current = staff[role];
+  if (!current || current.level <= 0) {
+    return { ok: false, reason: 'Position is already vacant.', state };
+  }
+  staff[role] = { role, level: 0, name: 'Vacant', stars: 0, wagePerMatch: 0 };
+
+  // If Head Coach and Tactician are both gone, disable division Auto-Manage safely
+  const nextSports = { ...state.sports };
+  if (role === 'head_coach' && (staff.tactician?.level ?? 0) <= 0) {
+    for (const sid of state.unlockedSports) {
+      const div = nextSports[sid];
+      if (div?.detailedTactics?.autoManage) {
+        nextSports[sid] = {
+          ...div,
+          detailedTactics: { ...div.detailedTactics, autoManage: false },
+        };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      staff,
+      sports: nextSports,
+      updatedAt: now,
+    },
+  };
+}
+
+export function refreshStaffMarket(
+  state: FranchiseState,
+  now: number,
+  rng: Rng = createRng()
+): { ok: boolean; reason?: string; state: FranchiseState } {
+  const fee = 15_000;
+  if (state.treasury < fee) {
+    return { ok: false, reason: `Need €${fee.toLocaleString()} to scout new staff candidates.`, state };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      treasury: state.treasury - fee,
+      staffMarket: generateStaffMarket(state.prestige, rng),
+      updatedAt: now,
+    },
+  };
+}
+
+/**
+ * Automated Coach Lineup & Tactic Picker: picks healthiest, best in-form starters per position
+ * and adapts formation/tactics to the squad + next opponent when Division Auto-Manage is ON.
+ * Manual managers retain a slight tactical mastery ceiling over Auto-Manage!
+ */
+export function applyCoachAutoManagePrep(
+  state: FranchiseState,
+  sportId: SportId,
+  now: number
+): FranchiseState {
+  const div = state.sports[sportId];
+  if (!div || !div.detailedTactics?.autoManage) return state;
+
+  const config = getSportConfig(sportId);
+  const available = div.roster.filter((a) => !a.onLoan);
+  if (available.length < config.starterCount) return state;
+
+  // Score each player by Form-adjusted OVR + Condition weight so tired players rotate cleanly
+  const scoreForStart = (a: Athlete) => {
+    const eff = getEffectiveAthleteStats(a).effectiveOverall;
+    const cond = a.condition ?? 90;
+    const fatiguePenalty = cond < 65 ? -9 : cond < 78 ? -3 : 0;
+    return eff + fatiguePenalty;
+  };
+
+  const chosenIds: string[] = [];
+  const used = new Set<string>();
+
+  for (const posSpec of config.positions) {
+    const posCandidates = available
+      .filter((a) => a.position === posSpec.code && !used.has(a.id))
+      .sort((a, b) => scoreForStart(b) - scoreForStart(a));
+    for (let i = 0; i < posSpec.starterSlots && i < posCandidates.length; i++) {
+      chosenIds.push(posCandidates[i].id);
+      used.add(posCandidates[i].id);
+    }
+  }
+
+  // Fill any remaining starter slots with highest-scoring remaining healthy players
+  if (chosenIds.length < config.starterCount) {
+    const extras = available
+      .filter((a) => !used.has(a.id))
+      .sort((a, b) => scoreForStart(b) - scoreForStart(a));
+    for (const ex of extras) {
+      if (chosenIds.length >= config.starterCount) break;
+      chosenIds.push(ex.id);
+      used.add(ex.id);
+    }
+  }
+
+  // Pick smart tactics: high-level Head Coach counters next opponent; entry coach fits squad profile
+  const coachLvl = Math.max(state.staff?.head_coach?.level ?? 0, state.staff?.tactician?.level ?? 0);
+  const userTeam = div.teams.find((t) => t.isUser);
+  const nextFix = div.fixtures.find(
+    (f) =>
+      f.round === div.currentRound &&
+      !f.played &&
+      userTeam &&
+      (f.homeTeamId === userTeam.id || f.awayTeamId === userTeam.id)
+  );
+  const oppId = nextFix && userTeam ? (nextFix.homeTeamId === userTeam.id ? nextFix.awayTeamId : nextFix.homeTeamId) : null;
+  const oppTeam = oppId ? div.teams.find((t) => t.id === oppId) : undefined;
+
+  let nextDetailed: DivisionTactics;
+  if (oppTeam && coachLvl >= 2) {
+    const oppTac = deriveOpponentTacticsForTeam(sportId, oppTeam);
+    nextDetailed = {
+      ...buildCounterTacticsForOpponent(sportId, oppTac, div.roster, chosenIds),
+      autoManage: true,
+    };
+  } else {
+    nextDetailed = {
+      ...deriveSmartTeamTactics(sportId, div.roster, chosenIds).tactics,
+      autoManage: true,
+    };
+  }
+
+  const nextRating = getLineupAverageRating(div.roster, chosenIds);
+  return {
+    ...state,
+    sports: {
+      ...state.sports,
+      [sportId]: {
+        ...div,
+        starterIds: chosenIds,
+        tactic: nextDetailed.mentality,
+        detailedTactics: nextDetailed,
+        teams: div.teams.map((t) =>
+          t.isUser ? { ...t, rating: nextRating, tactic: nextDetailed.mentality } : t
+        ),
+      },
+    },
+    updatedAt: now,
+  };
+}
+
+export function toggleDivisionAutoManage(
+  state: FranchiseState,
+  sportId: SportId,
+  enabled: boolean,
+  now: number
+): { ok: boolean; reason?: string; state: FranchiseState } {
+  const div = state.sports[sportId];
+  if (!div) return { ok: false, reason: 'Division not found.', state };
+
+  const coachLvl = Math.max(state.staff?.head_coach?.level ?? 0, state.staff?.tactician?.level ?? 0);
+  if (enabled && coachLvl <= 0) {
+    return {
+      ok: false,
+      reason: 'Hire a Head Coach (or Tactical Coach) in Club HQ → Staff to unlock Auto-Manage.',
+      state,
+    };
+  }
+
+  const baseTactics = div.detailedTactics ?? deriveSmartTeamTactics(sportId, div.roster, div.starterIds).tactics;
+  const updated: FranchiseState = {
+    ...state,
+    sports: {
+      ...state.sports,
+      [sportId]: {
+        ...div,
+        detailedTactics: {
+          ...baseTactics,
+          autoManage: enabled,
+        },
+      },
+    },
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    state: enabled ? applyCoachAutoManagePrep(updated, sportId, now) : updated,
   };
 }
 
