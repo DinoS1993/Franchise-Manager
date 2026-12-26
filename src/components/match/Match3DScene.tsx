@@ -281,7 +281,16 @@ function createHighResSurfaceTexture(sportId: SportId, homeColor: string): THREE
       ctx.arc(cx, cy, 108, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+    // Red goal lines aligned with the compact 3D NHL/IIHF goals & blue creases
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(135, 36);
+    ctx.lineTo(135, h - 36);
+    ctx.moveTo(w - 135, 36);
+    ctx.lineTo(w - 135, h - 36);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.44)';
     ctx.beginPath();
     ctx.arc(135, h / 2, 74, -Math.PI / 2, Math.PI / 2);
     ctx.fill();
@@ -511,6 +520,133 @@ function create3DTennisRacket(accentHex: string): THREE.Group {
   return racket;
 }
 
+function create3DHockeyHelmet(teamHex: string, isGoalie: boolean): THREE.Group {
+  const helmet = new THREE.Group();
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(teamHex),
+    roughness: 0.28,
+    metalness: 0.22,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.52,
+    metalness: 0.15,
+  });
+
+  // Curved pro hockey helmet shell
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
+    shellMat
+  );
+  dome.scale.set(0.95, 1.0, 1.1);
+  dome.position.set(0, 0.02, -0.005);
+  helmet.add(dome);
+
+  // Side ear-guard shells & rear occipital guard
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.11, 0.11), shellMat);
+    ear.position.set(side * 0.135, -0.02, -0.01);
+    helmet.add(ear);
+  }
+  const backGuard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.04), trimMat);
+  backGuard.position.set(0, -0.03, -0.145);
+  helmet.add(backGuard);
+
+  if (isGoalie) {
+    // Contoured goalie chin shield + steel cat-eye face cage
+    const chin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.085, 0.075), shellMat);
+    chin.position.set(0, -0.1, 0.125);
+    helmet.add(chin);
+
+    const cageMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.22,
+      metalness: 0.85,
+    });
+    for (let i = -1; i <= 1; i++) {
+      const vBar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.12, 6), cageMat);
+      vBar.position.set(i * 0.042, -0.03, 0.16);
+      helmet.add(vBar);
+    }
+    for (const hy of [-0.055, -0.015]) {
+      const hBar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.14, 6), cageMat);
+      hBar.rotation.z = Math.PI / 2;
+      hBar.position.set(0, hy, 0.16);
+      helmet.add(hBar);
+    }
+  } else {
+    // Sleek polycarbonate half-visor across eyes
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.46,
+      roughness: 0.12,
+      metalness: 0.25,
+      side: THREE.DoubleSide,
+    });
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.148, 0.148, 0.068, 14, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
+      visorMat
+    );
+    visor.position.set(0, -0.012, 0.012);
+    helmet.add(visor);
+  }
+  return helmet;
+}
+
+function create3DHockeyStick(teamHex: string, isGoalie: boolean): THREE.Group {
+  const stick = new THREE.Group();
+  const shaftMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.38,
+    metalness: 0.32,
+  });
+  const tapeMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.78,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(teamHex),
+    roughness: 0.35,
+  });
+
+  // Composite shaft extending down from grip (y = 0) toward ice (y = -1.32)
+  const shaftLen = 1.32;
+  const shaft = new THREE.Mesh(
+    new THREE.BoxGeometry(0.034, shaftLen, 0.026),
+    shaftMat
+  );
+  shaft.position.set(0, -shaftLen * 0.5 + 0.16, 0);
+  stick.add(shaft);
+
+  // White grip tape at top & team-colored accent wrap
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.032), tapeMat);
+  grip.position.set(0, 0.06, 0);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.18, 0.03), accentMat);
+  band.position.set(0, -0.45, 0);
+  stick.add(grip, band);
+
+  if (isGoalie) {
+    // Wider flat goalie blocker paddle along lower shaft
+    const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.52, 0.034), tapeMat);
+    paddle.position.set(0, -0.88, 0);
+    stick.add(paddle);
+  }
+
+  // Angled curved hockey blade taped cleanly at the bottom
+  const bladeLen = isGoalie ? 0.44 : 0.34;
+  const bladeH = isGoalie ? 0.115 : 0.088;
+  const blade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.024, bladeH, bladeLen),
+    tapeMat
+  );
+  blade.position.set(0, -shaftLen + 0.17, bladeLen * 0.46);
+  blade.rotation.set(0.34, 0.14, 0);
+  stick.add(blade);
+
+  return stick;
+}
+
 /**
  * Smooth sculpted anatomical silhouette (CapsuleGeometry limbs & tapered athletic torso)
  * with broadcast base halo. Automatically swapped for rigged GLB humans when /models/athlete.glb is present.
@@ -520,7 +656,9 @@ function buildArticulatedAthlete(
   shortHex: string,
   idx: number,
   isPool: boolean,
-  isTennis: boolean
+  isTennis: boolean,
+  isIce = false,
+  isGk = false
 ): Omit<
   ArticulatedPlayer,
   'baseX' | 'baseZ' | 'isHome' | 'phase' | 'prevX' | 'prevZ' | 'isGk' | 'playerIdx'
@@ -595,7 +733,7 @@ function buildArticulatedAthlete(
   shorts.castShadow = !isPool;
   fallbackGroup.add(shorts);
 
-  // Neck + Smooth Sculpted Head + Hair/Water Polo Cap
+  // Neck + Smooth Sculpted Head + Hair/Water Polo Cap/Hockey Helmet
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.14, 12), skinMat);
   neck.position.y = isPool ? 0.18 : 1.54;
   fallbackGroup.add(neck);
@@ -606,13 +744,20 @@ function buildArticulatedAthlete(
   head.castShadow = true;
   fallbackGroup.add(head);
 
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.21, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    isPool ? jerseyMat : hairMat
-  );
-  hair.scale.set(0.94, 1.04, 0.98);
-  hair.position.y = isPool ? 0.38 : 1.77;
-  fallbackGroup.add(hair);
+  if (isIce) {
+    const helmet = create3DHockeyHelmet(kitHex, isGk);
+    helmet.scale.setScalar(1.38);
+    helmet.position.set(0, 1.78, 0);
+    fallbackGroup.add(helmet);
+  } else {
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.21, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      isPool ? jerseyMat : hairMat
+    );
+    hair.scale.set(0.94, 1.04, 0.98);
+    hair.position.y = isPool ? 0.38 : 1.77;
+    fallbackGroup.add(hair);
+  }
 
   // Smooth Capsule Legs + Boots (fully underwater for Water Polo)
   const legGeo = new THREE.CapsuleGeometry(0.088, 0.46, 6, 12);
@@ -637,6 +782,11 @@ function buildArticulatedAthlete(
     racketHolder = create3DTennisRacket(kitHex);
     racketHolder.position.set(0.05, -0.22, 0.16);
     racketHolder.rotation.set(Math.PI * 0.38, 0, -0.18);
+    rightArm.add(racketHolder);
+  } else if (isIce) {
+    racketHolder = create3DHockeyStick(kitHex, isGk);
+    racketHolder.position.set(0.02, -0.14, 0.22);
+    racketHolder.rotation.set(-0.42, 0.12, 0.12);
     rightArm.add(racketHolder);
   }
 
@@ -978,33 +1128,118 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const netMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.38, wireframe: true });
 
     if (dims.hasGoals) {
-      const goalW = sportId === 'football' || sportId === 'womens_football' ? 5.6 : 3.2;
-      const goalH = sportId === 'football' || sportId === 'womens_football' ? 2.5 : dims.isPool ? 1.38 : 1.9;
-      for (const side of [-1, 1]) {
-        const frame = new THREE.Group();
-        const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, goalH, 10), whiteMat);
-        postL.position.set(0, goalH / 2, -goalW / 2);
-        const postR = postL.clone();
-        postR.position.z = goalW / 2;
-        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, goalW, 10), whiteMat);
-        bar.rotation.x = Math.PI / 2;
-        bar.position.set(0, goalH, 0);
-        const net = new THREE.Mesh(new THREE.BoxGeometry(1.6, goalH, goalW), netMat);
-        net.position.set(side * 0.8, goalH / 2, 0);
-        frame.add(postL, postR, bar, net);
-        if (dims.isPool) {
-          // Floating white water-polo goal pontoons sitting right on the waterline
-          const pontoonGeo = new THREE.BoxGeometry(1.75, 0.14, 0.22);
-          const pontoonL = new THREE.Mesh(pontoonGeo, whiteMat);
-          pontoonL.position.set(side * 0.78, 0.04, -goalW / 2);
-          const pontoonR = new THREE.Mesh(pontoonGeo, whiteMat);
-          pontoonR.position.set(side * 0.78, 0.04, goalW / 2);
-          const backFloat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, goalW + 0.2), whiteMat);
-          backFloat.position.set(side * 1.56, 0.04, 0);
-          frame.add(pontoonL, pontoonR, backFloat);
+      if (dims.isIce) {
+        // Pro NHL / IIHF Compact Hockey Goals: 2.15m wide x 1.32m tall x 1.05m deep,
+        // iconic NHL red steel pipes, white bottom skirt, crisp square-mesh white netting (zero diagonal wireframe!)
+        const goalW = 2.15;
+        const goalH = 1.32;
+        const goalD = 1.05;
+        const redPipeMat = new THREE.MeshStandardMaterial({
+          color: 0xdc2626,
+          roughness: 0.26,
+          metalness: 0.52,
+        });
+        const goalNetCanvas = document.createElement('canvas');
+        goalNetCanvas.width = 256;
+        goalNetCanvas.height = 128;
+        const gctx = goalNetCanvas.getContext('2d')!;
+        gctx.clearRect(0, 0, 256, 128);
+        gctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+        gctx.lineWidth = 2.6;
+        for (let c = 0; c <= 22; c++) {
+          const x = (c / 22) * 256;
+          gctx.beginPath();
+          gctx.moveTo(x, 0);
+          gctx.lineTo(x, 128);
+          gctx.stroke();
         }
-        frame.position.x = side * (halfLen - (dims.isPool ? 0.55 : 0.12));
-        scene.add(frame);
+        for (let r = 0; r <= 12; r++) {
+          const y = (r / 12) * 128;
+          gctx.beginPath();
+          gctx.moveTo(0, y);
+          gctx.lineTo(256, y);
+          gctx.stroke();
+        }
+        const goalNetTex = new THREE.CanvasTexture(goalNetCanvas);
+        goalNetTex.colorSpace = THREE.SRGBColorSpace;
+        const hockeyNetMat = new THREE.MeshBasicMaterial({
+          map: goalNetTex,
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          alphaTest: 0.08,
+        });
+        standDisposables.push(redPipeMat, goalNetTex, hockeyNetMat);
+
+        for (const side of [-1, 1]) {
+          const frame = new THREE.Group();
+          const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, goalH, 10), redPipeMat);
+          postL.position.set(0, goalH / 2, -goalW / 2);
+          const postR = postL.clone();
+          postR.position.z = goalW / 2;
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, goalW + 0.08, 10), redPipeMat);
+          bar.rotation.x = Math.PI / 2;
+          bar.position.set(0, goalH, 0);
+
+          // Rear base U-frame & white padded bottom skirt
+          const backBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, goalW * 0.9, 8), redPipeMat);
+          backBase.rotation.x = Math.PI / 2;
+          backBase.position.set(side * goalD, 0.045, 0);
+          const skirtBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, goalW * 0.92), whiteMat);
+          skirtBack.position.set(side * goalD, 0.12, 0);
+          const topDepthL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, goalD * 0.72, 8), redPipeMat);
+          topDepthL.rotation.z = Math.PI / 2;
+          topDepthL.position.set(side * goalD * 0.36, goalH - 0.04, -goalW * 0.46);
+          const topDepthR = topDepthL.clone();
+          topDepthR.position.z = goalW * 0.46;
+
+          // Clean square-mesh back, top, and side net panels
+          const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(goalW * 0.96, goalH * 0.94), hockeyNetMat);
+          backPanel.rotation.y = Math.PI / 2;
+          backPanel.position.set(side * goalD * 0.92, goalH * 0.5, 0);
+          const topPanel = new THREE.Mesh(new THREE.PlaneGeometry(goalD * 0.92, goalW * 0.98), hockeyNetMat);
+          topPanel.rotation.x = -Math.PI / 2;
+          topPanel.position.set(side * goalD * 0.46, goalH - 0.02, 0);
+          const sideNetL = new THREE.Mesh(new THREE.PlaneGeometry(goalD * 0.96, goalH * 0.96), hockeyNetMat);
+          sideNetL.position.set(side * goalD * 0.48, goalH * 0.5, -goalW * 0.49);
+          const sideNetR = sideNetL.clone();
+          sideNetR.position.z = goalW * 0.49;
+
+          frame.add(postL, postR, bar, backBase, skirtBack, topDepthL, topDepthR, backPanel, topPanel, sideNetL, sideNetR);
+          // Positioned squarely on the painted red goal line & blue crease with behind-the-net skating space!
+          frame.position.x = side * (halfLen - 2.5);
+          scene.add(frame);
+        }
+      } else {
+        const goalW = sportId === 'football' || sportId === 'womens_football' ? 5.6 : 3.2;
+        const goalH = sportId === 'football' || sportId === 'womens_football' ? 2.5 : dims.isPool ? 1.38 : 1.9;
+        for (const side of [-1, 1]) {
+          const frame = new THREE.Group();
+          const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, goalH, 10), whiteMat);
+          postL.position.set(0, goalH / 2, -goalW / 2);
+          const postR = postL.clone();
+          postR.position.z = goalW / 2;
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, goalW, 10), whiteMat);
+          bar.rotation.x = Math.PI / 2;
+          bar.position.set(0, goalH, 0);
+          const net = new THREE.Mesh(new THREE.BoxGeometry(1.6, goalH, goalW), netMat);
+          net.position.set(side * 0.8, goalH / 2, 0);
+          frame.add(postL, postR, bar, net);
+          if (dims.isPool) {
+            // Floating white water-polo goal pontoons sitting right on the waterline
+            const pontoonGeo = new THREE.BoxGeometry(1.75, 0.14, 0.22);
+            const pontoonL = new THREE.Mesh(pontoonGeo, whiteMat);
+            pontoonL.position.set(side * 0.78, 0.04, -goalW / 2);
+            const pontoonR = new THREE.Mesh(pontoonGeo, whiteMat);
+            pontoonR.position.set(side * 0.78, 0.04, goalW / 2);
+            const backFloat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, goalW + 0.2), whiteMat);
+            backFloat.position.set(side * 1.56, 0.04, 0);
+            frame.add(pontoonL, pontoonR, backFloat);
+          }
+          frame.position.x = side * (halfLen - (dims.isPool ? 0.55 : 0.12));
+          scene.add(frame);
+        }
       }
     }
 
@@ -1174,11 +1409,24 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           const lane = (i % 3) - 1; // -1, 0, +1
           bx = sideSign * (isFront ? 2.35 : 6.45);
           bz = lane * (halfWid * 0.46);
+        } else if (dims.isIce && isGk) {
+          // Stand squarely inside the painted blue goal crease right in front of the red hockey goal!
+          const sideSign = isHome ? -1 : 1;
+          bx = sideSign * (halfLen - 3.35);
+          bz = 0;
         }
-        const rig = buildArticulatedAthlete(playerKit, shorts, i + (isHome ? 0 : 12), dims.isPool, isTennis);
+        const rig = buildArticulatedAthlete(
+          playerKit,
+          shorts,
+          i + (isHome ? 0 : 12),
+          dims.isPool,
+          isTennis,
+          dims.isIce,
+          isGk
+        );
         rig.root.position.set(bx, 0, bz);
-        if (isVolleyball || isTennis) {
-          // Face cleanly toward the center net right from pre-kickoff!
+        if (isVolleyball || isTennis || (dims.isIce && isGk)) {
+          // Face cleanly toward the center net / center ice right from pre-kickoff!
           rig.root.rotation.y = isHome ? Math.PI / 2 : -Math.PI / 2;
         }
         if (isTennis && i > 0) {
@@ -1545,6 +1793,39 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               racketPivot.position.set(0.42, 0.96, 0.34);
               p.root.add(racketPivot);
               p.racketHolder = racketPivot;
+            } else if (dims.isIce) {
+              const gearColor = p.isGk
+                ? p.isHome
+                  ? '#84CC16'
+                  : '#F59E0B'
+                : p.isHome
+                  ? homeColor
+                  : awayColor;
+              // Attach curved hockey helmet (with visor or goalie cage) directly onto the animated headBone!
+              rig.container.updateMatrixWorld(true);
+              const helmet = create3DHockeyHelmet(gearColor, p.isGk);
+              if (rig.headBone) {
+                const ws = new THREE.Vector3(1, 1, 1);
+                rig.headBone.getWorldScale(ws);
+                const invX = 1 / Math.max(0.001, Math.abs(ws.x));
+                const invY = 1 / Math.max(0.001, Math.abs(ws.y));
+                const invZ = 1 / Math.max(0.001, Math.abs(ws.z));
+                helmet.scale.set(invX * 0.96, invY * 0.96, invZ * 0.96);
+                helmet.position.set(0, 0.105 * invY, 0.01 * invZ);
+                rig.headBone.add(helmet);
+              } else {
+                helmet.position.set(0, rig.height - 0.14, 0.01);
+                rig.container.add(helmet);
+              }
+
+              // Attach angled composite hockey stick whose taped blade skims cleanly right on the ice!
+              const stickPivot = new THREE.Group();
+              const stick = create3DHockeyStick(gearColor, p.isGk);
+              stick.rotation.set(-0.36, 0.12, 0.12);
+              stickPivot.add(stick);
+              stickPivot.position.set(0.32, 1.12, 0.22);
+              p.root.add(stickPivot);
+              p.racketHolder = stickPivot;
             }
 
             p.fallbackGroup.visible = false;
@@ -1642,16 +1923,25 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
     const ballTex = new THREE.CanvasTexture(ballCanvas);
 
+    const ballRestY = dims.isIce ? 0.045 : dims.ballRadius;
     const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(dims.ballRadius, 24, 24),
-      new THREE.MeshStandardMaterial({
-        map: ballTex,
-        roughness: 0.3,
-        metalness: 0.08,
-      })
+      dims.isIce
+        ? new THREE.CylinderGeometry(0.24, 0.24, 0.085, 22)
+        : new THREE.SphereGeometry(dims.ballRadius, 24, 24),
+      dims.isIce
+        ? new THREE.MeshStandardMaterial({
+            color: 0x0b1120,
+            roughness: 0.42,
+            metalness: 0.14,
+          })
+        : new THREE.MeshStandardMaterial({
+            map: ballTex,
+            roughness: 0.3,
+            metalness: 0.08,
+          })
     );
-    ball.castShadow = true;
-    ball.position.set(0, dims.ballRadius, 0);
+    ball.castShadow = !dims.isIce;
+    ball.position.set(0, ballRestY, 0);
     scene.add(ball);
 
     const carrierRing = new THREE.Mesh(
@@ -2197,8 +2487,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       const dir = attHome ? 1 : -1;
       const laneSeed = (ev.id.charCodeAt(ev.id.length - 1) % 3) - 1; // -1, 0, 1
-      const goalX = dir * (halfLen - 0.85);
-      const goalZ = laneSeed * Math.min(2.2, halfWid * 0.24);
+      const goalX = dir * (halfLen - (dims.isIce ? 2.05 : 0.85));
+      const goalZ = laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
       const shotX = dims.hasNetCenter
         ? dir * -Math.min(4.2, halfLen * 0.28)
         : dir * (halfLen * 0.62);
@@ -2768,8 +3058,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               } else if (p === play.defender) {
                 useSprint = true;
                 if (p.isGk) {
-                  tx = play.attackHome ? halfLen - 1.6 : -(halfLen - 1.6);
-                  tz = el >= 1.55 ? play.goalZ : play.shotZ * 0.45;
+                  tx = play.attackHome
+                    ? halfLen - (dims.isIce ? 3.35 : 1.6)
+                    : -(halfLen - (dims.isIce ? 3.35 : 1.6));
+                  tz = el >= 1.55 ? play.goalZ : play.shotZ * (dims.isIce ? 0.25 : 0.45);
                 } else {
                   tx = play.shotX + (play.attackHome ? 1.6 : -1.6);
                   tz = play.shotZ;
@@ -2782,6 +3074,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
             if (dims.hasNetCenter) {
               tx = p.isHome ? Math.min(-1.5, Math.max(-halfLen + 1.4, tx)) : Math.max(1.5, Math.min(halfLen - 1.4, tx));
+            } else if (dims.isIce && p.isGk) {
+              // Anchor Ice Hockey goalies cleanly inside the blue crease in front of the compact red net
+              tx = p.isHome ? -(halfLen - 3.35) : halfLen - 3.35;
+              tz = Math.max(-0.82, Math.min(0.82, tz));
             } else {
               tx = Math.max(-halfLen + 1.4, Math.min(halfLen - 1.4, tx));
             }
@@ -2852,6 +3148,28 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               p.leftArm.rotation.x = -swing * 0.85;
               p.rightArm.rotation.x = swing * 0.85;
             }
+
+            // Animate 3D hockey stick-handling, goalie butterfly sweep, and slapshot windup/follow-through
+            if (dims.isIce && p.racketHolder) {
+              let stickPitch = Math.sin(t * 6.8 + p.phase) * Math.min(0.14, speedPerSec * 0.025 + 0.03);
+              let stickYaw = Math.cos(t * 5.2 + p.phase) * 0.08;
+              if (p === carrier && !p.isGk) {
+                stickYaw = Math.sin(t * 13.5) * 0.24;
+              }
+              if (play && p === play.shooter) {
+                if (el >= 1.38 && el < 1.65) {
+                  // Crisp slapshot backswing windup
+                  const u = (el - 1.38) / 0.27;
+                  stickPitch = 0.72 * u;
+                } else if (el >= 1.65 && el < 2.02) {
+                  // Explosive slapshot follow-through
+                  const u = (el - 1.65) / 0.37;
+                  stickPitch = 0.72 - 1.48 * Math.sin(u * Math.PI * 0.5);
+                }
+              }
+              p.racketHolder.rotation.x += (stickPitch - p.racketHolder.rotation.x) * Math.min(1, dt * 14);
+              p.racketHolder.rotation.y += (stickYaw - p.racketHolder.rotation.y) * Math.min(1, dt * 14);
+            }
           }
 
           // 2. Choreograph 3D Ball Flight (Pass -> Drive -> Parabolic Shot -> Goal / Save!)
@@ -2869,7 +3187,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const tz = play.shooter.root.position.z;
               bx = sx + (tx - sx) * u;
               bz = sz + (tz - sz) * u;
-              by = dims.ballRadius + Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.8 : 1.1);
+              by =
+                ballRestY +
+                (dims.isIce ? 0 : Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.8 : 1.1));
               carrier = u > 0.7 ? play.shooter : play.passer;
               trailMat.color.setHex(0x38bdf8);
               goalFlash.intensity *= Math.exp(-4 * dt);
@@ -2882,24 +3202,25 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const bAlpha = 1 - Math.exp(-12 * dt);
               bx += (tx - bx) * bAlpha;
               bz += (tz - bz) * bAlpha;
-              by = dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 8)) * 1.15 : dims.ballRadius;
+              by = dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 8)) * 1.15 : ballRestY;
               carrier = play.shooter;
               trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
               impactRingMat.opacity = 0;
             } else if (el < 2.38) {
               // Phase 3: THE SHOT! Smooth, high-arc golden/cyan shot toward goal/hoop!
               const u = easeOutCubic((el - 1.62) / 0.76);
+              const saveOffset = dims.isIce ? 3.2 : 2.3;
               const stopX =
                 play.kind === 'defense'
                   ? play.attackHome
-                    ? halfLen - 2.3
-                    : -(halfLen - 2.3)
+                    ? halfLen - saveOffset
+                    : -(halfLen - saveOffset)
                   : play.goalX;
               bx = play.shotX + (stopX - play.shotX) * u;
               bz = play.shotZ + (play.goalZ - play.shotZ) * u;
-              const peak = dims.hasHoops ? 4.4 : dims.hasNetCenter ? 4.2 : 2.35;
-              const endY = dims.hasHoops ? 3.1 : dims.isIce ? dims.ballRadius : 1.25;
-              by = dims.ballRadius + (endY - dims.ballRadius) * u + Math.sin(u * Math.PI) * peak;
+              const peak = dims.hasHoops ? 4.4 : dims.isIce ? 0.38 : dims.hasNetCenter ? 4.2 : 2.35;
+              const endY = dims.hasHoops ? 3.1 : dims.isIce ? ballRestY + 0.18 : 1.25;
+              by = ballRestY + (endY - ballRestY) * u + Math.sin(u * Math.PI) * peak;
               trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
               impactRingMat.opacity = 0;
             } else if (play.kind === 'score') {
@@ -2907,7 +3228,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const settle = 1 - Math.exp(-6 * dt);
               bx += (play.goalX - bx) * settle;
               bz += (play.goalZ - bz) * settle;
-              by += (dims.ballRadius - by) * settle;
+              by += (ballRestY - by) * settle;
               const age = el - 2.38;
               goalFlash.intensity = Math.max(0, (1.8 - age) * 4.2);
               goalFlash.color.set(play.attackHome ? homeColor : awayColor);
@@ -2920,10 +3241,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               // Defense Save / Clearance rebound away from goal!
               const age = el - 2.38;
               const u = easeOutCubic(Math.min(1, age / 0.95));
-              const startX = play.attackHome ? halfLen - 2.3 : -(halfLen - 2.3);
+              const saveOffset = dims.isIce ? 3.2 : 2.3;
+              const startX = play.attackHome ? halfLen - saveOffset : -(halfLen - saveOffset);
               bx = startX + (play.clearX - startX) * u;
               bz = play.goalZ + (play.clearZ - play.goalZ) * u;
-              by = dims.ballRadius + Math.sin(u * Math.PI) * 2.1;
+              by = ballRestY + Math.sin(u * Math.PI) * (dims.isIce ? 0.28 : 2.1);
               carrier = play.defender;
               impactRing.position.set(startX, 0.09, play.goalZ);
               impactRingMat.color.setHex(0x38bdf8);
@@ -2962,22 +3284,27 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               bx = buildFromX + (carrier.root.position.x - buildFromX) * e;
               bz = buildFromZ + (carrier.root.position.z - buildFromZ) * e;
               by =
-                dims.ballRadius +
+                ballRestY +
                 (dims.isIce ? 0 : Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.7 : 0.75));
             } else {
               const follow = 1 - Math.exp(-10 * dt);
               const dir = carrier.isHome ? 1 : -1;
               bx += (carrier.root.position.x + dir * 0.85 - bx) * follow;
               bz += (carrier.root.position.z - bz) * follow;
-              by += ((dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 7)) * 0.95 : dims.ballRadius) - by) * follow;
+              by += ((dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 7)) * 0.95 : ballRestY) - by) * follow;
             }
           }
 
           const ballDx = bx - ball.position.x;
           const ballDz = bz - ball.position.z;
           ball.position.set(bx, by, bz);
-          ball.rotation.x += ballDz * 1.4;
-          ball.rotation.z -= ballDx * 1.4;
+          if (dims.isIce) {
+            // Hockey puck glides flat on the ice and spins cleanly around Y (never tumbles like a ball!)
+            ball.rotation.set(0, ball.rotation.y + Math.hypot(ballDx, ballDz) * 2.2, 0);
+          } else {
+            ball.rotation.x += ballDz * 1.4;
+            ball.rotation.z -= ballDx * 1.4;
+          }
           pushTrailPoint(bx, by, bz);
 
           if (dims.isPool && by < 0.75) {
