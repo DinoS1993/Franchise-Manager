@@ -118,6 +118,7 @@ interface Match3DSceneProps {
   userTactic: TacticStyle;
   userFormation?: string;
   cameraMode: CameraMode;
+  cameraZoom?: number;
   theme: StadiumThemeId;
   latestEvent: MatchEvent | null;
   isPlaying: boolean;
@@ -1022,6 +1023,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   userTactic,
   userFormation,
   cameraMode,
+  cameraZoom = 1,
   theme,
   latestEvent,
   isPlaying,
@@ -1035,6 +1037,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const stateRef = useRef({
     userTactic,
     cameraMode,
+    cameraZoom,
+    gestureZoom: 1,
     latestEvent,
     isPlaying,
     eventPulseAt: 0,
@@ -1043,6 +1047,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
   stateRef.current.userTactic = userTactic;
   stateRef.current.cameraMode = cameraMode;
+  if (stateRef.current.cameraZoom !== cameraZoom) {
+    stateRef.current.cameraZoom = cameraZoom;
+    stateRef.current.gestureZoom = 1;
+  }
   stateRef.current.isPlaying = isPlaying;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
     stateRef.current.lastEventId = latestEvent.id;
@@ -1067,8 +1075,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     const width = Math.max(320, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 280);
-    camera.position.set(0, dims.length * 0.64, dims.width * 1.24);
+    // 37° broadcast telephoto lens eliminates wide-angle mobile fisheye and brings players/pitch closer
+    const camera = new THREE.PerspectiveCamera(37, width / height, 0.5, 280);
+    camera.position.set(0, dims.length * 0.36, dims.width * 0.78);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -3907,19 +3916,34 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         (ballContactShadow.material as THREE.MeshBasicMaterial).opacity = 0.54 * (1 - hNorm * 0.55);
       }
 
-      // Smooth dt-independent camera tracking (works cleanly even while paused if switching camera mode)
-      const camAlpha = 1 - Math.exp(-3.4 * dt);
-      const lookAlpha = 1 - Math.exp(-4.6 * dt);
+      // Smooth dt-independent camera tracking (tighter TV-broadcast framing + live ball follow + user zoom)
+      const camAlpha = 1 - Math.exp(-3.8 * dt);
+      const lookAlpha = 1 - Math.exp(-5.0 * dt);
+      const zoomDiv = Math.max(0.8, Math.min(1.85, cur.cameraZoom * cur.gestureZoom));
       if (cur.cameraMode === 'tactical') {
-        camTarget.set(ball.position.x * 0.16, dims.length * 1.05, dims.width * 0.66);
+        camTarget.set(
+          ball.position.x * 0.22,
+          (dims.length * 0.78) / zoomDiv,
+          (dims.width * 0.50) / zoomDiv
+        );
+        desiredLook.set(ball.position.x * 0.24, 0.85, ball.position.z * 0.14);
       } else if (cur.cameraMode === 'endzone') {
-        camTarget.set(-(halfLen + 17), dims.length * 0.44, ball.position.z * 0.3);
+        camTarget.set(
+          -(halfLen + 9.5 / zoomDiv),
+          (dims.length * 0.28) / zoomDiv,
+          ball.position.z * 0.42
+        );
+        desiredLook.set(ball.position.x * 0.32, 1.05, ball.position.z * 0.35);
       } else {
-        const zoom = isScorePulse ? 0.86 : 1.0;
-        camTarget.set(ball.position.x * 0.36, dims.length * 0.6 * zoom, dims.width * 1.22 * zoom);
+        const scoreZoom = isScorePulse ? 0.84 : 1.0;
+        camTarget.set(
+          ball.position.x * 0.62,
+          (dims.length * 0.36 * scoreZoom) / zoomDiv,
+          (dims.width * 0.78 * scoreZoom) / zoomDiv
+        );
+        desiredLook.set(ball.position.x * 0.68, 1.0, ball.position.z * 0.36);
       }
       camera.position.lerp(camTarget, camAlpha);
-      desiredLook.set(ball.position.x * 0.38, 0.9, ball.position.z * 0.22);
       lookTarget.lerp(desiredLook, lookAlpha);
       camera.lookAt(lookTarget);
 
@@ -3928,6 +3952,41 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
+
+    // Interactive mouse-wheel & two-finger pinch zoom directly on the 3D pitch/court
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.08 : 0.08;
+      const next = Math.max(0.8, Math.min(1.8, stateRef.current.gestureZoom + delta));
+      stateRef.current.gestureZoom = next;
+    };
+    let lastPinchDist = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        lastPinchDist = Math.hypot(dx, dy);
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && lastPinchDist > 10) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const ratio = dist / lastPinchDist;
+        lastPinchDist = dist;
+        const next = Math.max(0.8, Math.min(1.8, stateRef.current.gestureZoom * ratio));
+        stateRef.current.gestureZoom = next;
+      }
+    };
+    const onTouchEnd = () => {
+      lastPinchDist = 0;
+    };
+    container.addEventListener('wheel', onWheel, { passive: false });
+    container.addEventListener('touchstart', onTouchStart, { passive: true });
+    container.addEventListener('touchmove', onTouchMove, { passive: false });
+    container.addEventListener('touchend', onTouchEnd, { passive: true });
 
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
@@ -3942,6 +4001,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
+      container.removeEventListener('wheel', onWheel);
+      container.removeEventListener('touchstart', onTouchStart);
+      container.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('touchend', onTouchEnd);
       resizeObserver.disconnect();
       waterPool?.dispose();
       ballTex.dispose();

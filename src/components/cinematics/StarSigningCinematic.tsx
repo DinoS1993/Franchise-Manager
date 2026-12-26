@@ -457,7 +457,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               <span className="absolute top-0 left-[33.3%] h-full w-0.5 bg-black/70" />
               <span className="absolute top-0 left-[63%] h-full w-0.5 bg-black/70" />
             </div>
-            <span className="w-16 text-right font-mono text-[11px] text-slate-300">
+            <span className="shrink-0 whitespace-nowrap text-right font-mono text-[11px] text-slate-300">
               00:{String(currentSec).padStart(2, '0')} / 00:{String(totalSec).padStart(2, '0')}
             </span>
           </div>

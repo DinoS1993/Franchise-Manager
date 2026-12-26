@@ -522,15 +522,15 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       // Smooth broadcast crane sweep showcasing the sculpted stage, arch & live cheering 3D stands behind
       const sweep = easeInOutQuad(clamp01(ms / 9000));
       const orbitAngle = -0.32 + sweep * 0.64;
-      const dist = 9.4 - Math.sin(sweep * Math.PI) * 1.35;
+      const dist = 9.2 - Math.sin(sweep * Math.PI) * 1.3;
       const breathX = Math.sin(sec * 0.9) * 0.04;
       const breathY = Math.cos(sec * 0.7) * 0.03;
       camera.position.set(
         Math.sin(orbitAngle) * dist + breathX,
-        1.78 + Math.sin(sweep * Math.PI) * 0.52 + breathY,
+        1.72 + Math.sin(sweep * Math.PI) * 0.48 + breathY,
         Math.cos(orbitAngle) * dist
       );
-      lookTarget.set(0, 1.45, -0.45);
+      lookTarget.set(0, 1.24, -0.45);
       camera.lookAt(lookTarget);
 
       post.render();

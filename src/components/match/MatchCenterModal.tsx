@@ -7,7 +7,9 @@ import {
   Camera,
   Clock,
   Flame,
+  Maximize2,
   Megaphone,
+  Minimize2,
   Pause,
   Play,
   Scale,
@@ -23,6 +25,8 @@ import {
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { getSportConfig } from '../../data/sports';
 import { useGame, type ActiveMatchSession } from '../../context/GameContext';
@@ -93,6 +97,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     }
   };
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
+  const [cameraZoom, setCameraZoom] = useState<number>(1);
+  const [expandedPitch, setExpandedPitch] = useState<boolean>(false);
   const [liveTactic, setLiveTactic] = useState<TacticStyle>(division?.tactic ?? 'balanced');
   const [liveFormation, setLiveFormation] = useState<string>(
     division?.detailedTactics?.formation ?? formations[0]?.id ?? 'default'
@@ -609,70 +615,74 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       ? userActiveKit.primary
       : (match.awayColor ?? '#EF4444');
 
+  const isPitchExpanded = expandedPitch && !isFinished;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-2 sm:p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-1 sm:p-2 [@media(max-height:540px)]:p-1"
       role="dialog"
       aria-modal="true"
       aria-label="3D Live Broadcast Match Center"
     >
-      <div className="flex h-[95dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0B101B] shadow-2xl">
-        {/* Top Broadcast Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#11192B] px-3.5 py-2">
-          <div className="flex items-center gap-2 text-xs">
+      <div className="flex h-[98dvh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-700/80 bg-[#0B101B] shadow-2xl sm:h-[96dvh] sm:rounded-2xl [@media(max-height:540px)]:h-[98dvh]">
+        {/* Compact Single-Row Top Broadcast Bar */}
+        <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-slate-800 bg-[#11192B] px-2.5 py-1.5 [@media(max-height:540px)]:py-1">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs">
             <span
-              className="h-2.5 w-2.5 rounded-full"
+              className="h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: config.accentColor }}
             />
-            <span className="font-display text-base font-bold uppercase tracking-wider text-white">
+            <span className="truncate font-display text-xs font-bold uppercase tracking-wider text-white sm:text-sm">
               {session.mode === 'pvp'
                 ? 'Online PvP 3D Broadcast'
                 : session.mode === 'cup'
                   ? `${config.shortName} Cup · ${
                       session.cupStage === 'final'
-                        ? 'CHAMPIONSHIP FINAL'
+                        ? 'FINAL'
                         : session.cupStage === 'semifinal'
                           ? 'Semifinal'
                           : 'Quarterfinal'
                     }`
                   : session.mode === 'scrimmage'
-                    ? `Tactical Scrimmage · ${config.shortName}`
-                    : `${config.name} · S${match.season} R${match.round}`}
+                    ? `Scrimmage · ${config.shortName}`
+                    : `${config.shortName} · S${match.season} R${match.round}`}
             </span>
             {match.isDerby && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/60 bg-rose-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
-                <Flame className="h-3 w-3 text-rose-400" />
-                Heated Derby
+              <span className="hidden shrink-0 items-center gap-1 rounded-md border border-rose-400/60 bg-rose-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider text-rose-200 md:inline-flex">
+                <Flame className="h-2.5 w-2.5 text-rose-400" />
+                Derby
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {/* Photorealistic TV Broadcast vs 3D Stadium (GLB) Switcher */}
             <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5">
               <button
                 type="button"
                 onClick={() => setVisualEngine('broadcast')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold transition sm:px-2 ${
                   visualEngine === 'broadcast'
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Tv className="h-3 w-3" />
-                <span>TV Broadcast</span>
+                <span className="hidden md:inline">TV Broadcast</span>
+                <span className="md:hidden">2D</span>
               </button>
               <button
                 type="button"
                 onClick={() => setVisualEngine('3d')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold transition sm:px-2 ${
                   visualEngine === '3d'
                     ? 'bg-sky-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Box className="h-3 w-3" />
-                <span>3D Engine</span>
+                <span className="hidden md:inline">3D Engine</span>
+                <span className="md:hidden">3D</span>
               </button>
             </div>
 
@@ -680,7 +690,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               <select
                 value={liveFormation}
                 onChange={(e) => handleFormationSwitch(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-bold text-sky-300 outline-none"
+                className="max-w-[116px] truncate rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 outline-none sm:max-w-[150px]"
                 aria-label="Live formation selector"
               >
                 {formations.map((f) => (
@@ -690,22 +700,53 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 ))}
               </select>
             )}
-            {visualEngine === '3d' &&
-              (['broadcast', 'tactical', 'endzone'] as CameraMode[]).map((cam) => (
+            {visualEngine === '3d' && (
+              <>
+                {(['broadcast', 'tactical', 'endzone'] as CameraMode[]).map((cam) => (
+                  <button
+                    key={cam}
+                    type="button"
+                    onClick={() => setCameraMode(cam)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold capitalize transition sm:px-2 ${
+                      cameraMode === cam
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Camera className="h-3 w-3" />
+                    <span className="hidden sm:inline">{cam}</span>
+                  </button>
+                ))}
                 <button
-                  key={cam}
                   type="button"
-                  onClick={() => setCameraMode(cam)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold capitalize transition ${
-                    cameraMode === cam
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'bg-slate-900 text-slate-400 hover:text-white'
+                  onClick={() => setCameraZoom((z) => (z > 1.1 ? 1 : 1.35))}
+                  title={cameraZoom > 1.1 ? 'Reset to Standard Broadcast Zoom' : 'Close-Up Pitch Zoom (or pinch/scroll)'}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                    cameraZoom > 1.1
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
                   }`}
                 >
-                  <Camera className="h-3 w-3" />
-                  <span className="hidden sm:inline">{cam}</span>
+                  {cameraZoom > 1.1 ? <ZoomOut className="h-3 w-3" /> : <ZoomIn className="h-3 w-3" />}
+                  <span className="hidden sm:inline">{cameraZoom > 1.1 ? '1.35x' : 'Close'}</span>
                 </button>
-              ))}
+              </>
+            )}
+            {!isFinished && (
+              <button
+                type="button"
+                onClick={() => setExpandedPitch((v) => !v)}
+                title={isPitchExpanded ? 'Show Commentary Panel' : 'Expand Pitch Full-Width'}
+                aria-label={isPitchExpanded ? 'Show Commentary Panel' : 'Expand Pitch Full-Width'}
+                className={`rounded-lg border p-1 transition ${
+                  isPitchExpanded
+                    ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                }`}
+              >
+                {isPitchExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+            )}
             <button
               type="button"
               data-sfx="none"
@@ -713,7 +754,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 const next = soundEngine.toggleMute();
                 if (!next.muted) soundEngine.play('ui_click');
               }}
-              className={`rounded-lg border p-1.5 transition ${
+              className={`rounded-lg border p-1 transition ${
                 audioMuted
                   ? 'border-rose-500/40 bg-rose-950/40 text-rose-300 hover:text-white'
                   : 'border-slate-700 bg-slate-900 text-emerald-300 hover:border-emerald-400/60 hover:text-white'
@@ -727,7 +768,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               id="close-match-modal-btn"
               type="button"
               onClick={onClose}
-              className="ml-1 rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
               aria-label="Close Match Center"
             >
               <X className="h-4 w-4" />
@@ -735,11 +776,15 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           </div>
         </div>
 
-        {/* Landscape 2-Pane Body (Always Horizontal — Never Collapses on Mobile Landscape) */}
-        <div className="grid min-h-0 flex-1 grid-cols-[1.55fr_1fr] overflow-hidden">
+        {/* Landscape 2-Pane Body (Wider 3D Viewport + Optional Full-Width Expand on Mobile) */}
+        <div
+          className={`grid min-h-0 flex-1 overflow-hidden ${
+            isPitchExpanded ? 'grid-cols-1' : 'grid-cols-[1.85fr_1fr]'
+          }`}
+        >
           {/* LEFT: Photorealistic Broadcast Tactical Cam OR 3D Stadium (GLB Rigged) + Touchline Controls */}
           <div className="relative flex min-h-0 flex-col overflow-hidden border-r border-slate-800">
-            <div className="relative min-h-0 flex-1 overflow-hidden bg-[#080F1D] p-1.5">
+            <div className="relative min-h-0 flex-1 overflow-hidden bg-[#080F1D] p-1">
               {visualEngine === 'broadcast' ? (
                 <MatchBroadcastView
                   sportId={match.sportId}
@@ -765,6 +810,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   userTactic={liveTactic}
                   userFormation={liveFormation}
                   cameraMode={cameraMode}
+                  cameraZoom={cameraZoom}
                   theme={franchise?.vip.theme ?? 'classic_night'}
                   latestEvent={latestEvent}
                   isPlaying={playing && !isFinished}
@@ -892,9 +938,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               />
             </div>
 
-            {/* Authentic Sport-Specific Touchline Bar */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-slate-800 bg-[#101829] px-2.5 py-1.5">
-              <div className="flex items-center gap-1">
+            {/* Compact Single-Row Touchline Controls Bar (maximizes 3D stadium height on mobile!) */}
+            <div className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-t border-slate-800 bg-[#101829] px-2 py-1 [@media(max-height:540px)]:py-0.5">
+              <div className="flex shrink-0 items-center gap-1">
                 {([
                   { id: 'attacking', label: 'ATT', icon: Swords },
                   { id: 'balanced', label: 'BAL', icon: Scale },
@@ -908,28 +954,28 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       type="button"
                       disabled={isFinished || isReplay}
                       onClick={() => handleTacticSwitch(t.id)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+                      className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-bold transition sm:px-2 ${
                         active
                           ? 'bg-sky-500 text-slate-950'
                           : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white disabled:opacity-40'
                       }`}
                     >
-                      <Icon className="h-3 w-3" />
+                      <Icon className="h-2.5 w-2.5" />
                       <span>{t.label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
                   onClick={() => handleShout('push_forward')}
                   title="+5 ATT surge this period"
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 text-[11px] font-bold text-amber-300 disabled:opacity-35"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-1 text-[10px] font-bold text-amber-300 disabled:opacity-35"
                 >
-                  <Flame className="h-3 w-3" />
+                  <Flame className="h-2.5 w-2.5" />
                   <span>Push!</span>
                 </button>
                 <button
@@ -937,9 +983,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
                   onClick={() => handleShout('demand_more')}
                   title="+4 ATT / +2 DEF comeback intensity"
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1.5 text-[11px] font-bold text-rose-300 disabled:opacity-35"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-1 text-[10px] font-bold text-rose-300 disabled:opacity-35"
                 >
-                  <Megaphone className="h-3 w-3" />
+                  <Megaphone className="h-2.5 w-2.5" />
                   <span>Demand!</span>
                 </button>
                 <button
@@ -947,9 +993,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
                   onClick={() => handleShout('tighten_up')}
                   title="+5 DEF lockdown this period"
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-emerald-300 disabled:opacity-35"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-1 text-[10px] font-bold text-emerald-300 disabled:opacity-35"
                 >
-                  <Shield className="h-3 w-3" />
+                  <Shield className="h-2.5 w-2.5" />
                   <span>Tighten!</span>
                 </button>
                 <button
@@ -957,9 +1003,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
                   onClick={() => handleShout('calm_control')}
                   title="+2 ATT / +4 DEF calm composure"
-                  className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1.5 text-[11px] font-bold text-sky-300 disabled:opacity-35"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-1 text-[10px] font-bold text-sky-300 disabled:opacity-35"
                 >
-                  <Scale className="h-3 w-3" />
+                  <Scale className="h-2.5 w-2.5" />
                   <span>Calm</span>
                 </button>
 
@@ -968,9 +1014,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     type="button"
                     disabled={timeoutsUsed >= subRules.timeoutsPerMatch || isFinished || isReplay}
                     onClick={handleTimeout}
-                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1.5 text-[11px] font-bold text-cyan-200 disabled:opacity-35"
+                    className="inline-flex items-center gap-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 text-[10px] font-bold text-cyan-200 disabled:opacity-35"
                   >
-                    <Clock className="h-3 w-3" />
+                    <Clock className="h-2.5 w-2.5" />
                     <span>TO ({subRules.timeoutsPerMatch - timeoutsUsed})</span>
                   </button>
                 )}
@@ -983,7 +1029,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     toggleSubsDrawer();
                   }}
                   title={subRules.ruleSummary}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-35 ${
+                  className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-1 text-[10px] font-bold disabled:opacity-35 ${
                     knockedStarterId && canSubMore
                       ? 'animate-pulse border-rose-400 bg-rose-500/25 text-rose-100'
                       : subsOpen
@@ -991,7 +1037,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                         : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
                   }`}
                 >
-                  <ArrowLeftRight className="h-3 w-3 text-sky-400" />
+                  <ArrowLeftRight className="h-2.5 w-2.5 text-sky-400" />
                   <span>
                     {knockedStarterId && canSubMore
                       ? 'Sub Knock!'
@@ -1004,7 +1050,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 </button>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   disabled={isFinished}
@@ -1015,17 +1061,17 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     }
                     setPlaying((p) => !p);
                   }}
-                  className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200 hover:border-sky-400"
+                  className="rounded-md border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-sky-400"
                   title={playing ? 'Pause Match & 3D Animations' : 'Resume Match'}
                 >
-                  {playing && !isFinished ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  {playing && !isFinished ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                 </button>
                 {([0.5, 1, 2, 4] as Speed[]).map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setSpeed(s)}
-                    className={`rounded-lg px-2 py-1 font-mono-num text-[11px] font-bold ${
+                    className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
                       speed === s ? 'bg-slate-100 text-slate-950' : 'bg-slate-900 text-slate-400 hover:text-white'
                     }`}
                   >
@@ -1042,9 +1088,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       setPeriodBreakPrompt(null);
                       setPlaying(false);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-950 disabled:opacity-35"
+                    className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 disabled:opacity-35"
                   >
-                    <SkipForward className="h-3 w-3" />
+                    <SkipForward className="h-2.5 w-2.5" />
                     <span>{canSkipToEnd ? 'Skip' : 'HT'}</span>
                   </button>
                 )}
@@ -1053,7 +1099,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
             {/* Authentic Sport-Rule Substitution Drawer (pick OUT starter -> pick IN bench player) */}
             {subsOpen && !isFinished && (
-              <div className="absolute inset-x-3 bottom-14 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl">
+              <div className="absolute inset-x-3 bottom-12 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl">
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <div>
                     <p className="font-bold text-white">Live Substitution Bench · Clock Paused</p>
@@ -1121,7 +1167,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           </div>
 
           {/* RIGHT PANE: Live Win Probability + Commentary / Box Score & Ratings */}
-          <div className="flex min-h-0 flex-col bg-[#0E1525]">
+          <div className={`${isPitchExpanded ? 'hidden' : 'flex'} min-h-0 flex-col bg-[#0E1525]`}>
             <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
               <div className="flex items-center gap-1 rounded-lg bg-slate-950/80 p-0.5 text-[11px]">
                 <button
