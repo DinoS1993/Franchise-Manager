@@ -761,6 +761,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     // Stadium Concrete Surround & Playing Surface (or Recessed 3D GLSL Olympic Pool for Water Polo!)
     const isTennis = sportId === 'tennis';
+    const isVolleyball = sportId === 'volleyball';
     const apron = new THREE.Mesh(
       new THREE.BoxGeometry(dims.length + 22, 0.8, dims.width + 20),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 })
@@ -1026,32 +1027,121 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
 
     if (dims.hasNetCenter) {
-      const netH = sportId === 'volleyball' ? 2.7 : 1.18;
-      const netSpan = isTennis ? dims.width * 0.88 : dims.width + 0.8;
-      const centerNet = new THREE.Mesh(
-        new THREE.PlaneGeometry(netSpan, netH, 24, 6),
-        new THREE.MeshBasicMaterial({
-          color: isTennis ? 0x1e293b : 0xf8fafc,
-          wireframe: true,
-          transparent: true,
-          opacity: isTennis ? 0.72 : 0.68,
-        })
-      );
-      centerNet.rotation.y = Math.PI / 2;
-      centerNet.position.set(0, netH / 2 + (sportId === 'volleyball' ? 0.65 : 0), 0);
-      scene.add(centerNet);
+      // Procedural crisp square-mesh cord texture (ZERO ugly diagonal wireframe triangles!)
+      const netCanvas = document.createElement('canvas');
+      netCanvas.width = 512;
+      netCanvas.height = 128;
+      const nctx = netCanvas.getContext('2d')!;
+      nctx.clearRect(0, 0, 512, 128);
+      nctx.strokeStyle = isVolleyball ? 'rgba(226, 232, 240, 0.82)' : 'rgba(30, 41, 59, 0.88)';
+      nctx.lineWidth = isVolleyball ? 2.2 : 2.6;
+      const cellCols = isVolleyball ? 44 : 48;
+      const cellRows = isVolleyball ? 8 : 10;
+      for (let c = 0; c <= cellCols; c++) {
+        const x = (c / cellCols) * 512;
+        nctx.beginPath();
+        nctx.moveTo(x, 0);
+        nctx.lineTo(x, 128);
+        nctx.stroke();
+      }
+      for (let r = 0; r <= cellRows; r++) {
+        const y = (r / cellRows) * 128;
+        nctx.beginPath();
+        nctx.moveTo(0, y);
+        nctx.lineTo(512, y);
+        nctx.stroke();
+      }
+      const squareNetTex = new THREE.CanvasTexture(netCanvas);
+      squareNetTex.colorSpace = THREE.SRGBColorSpace;
+      standDisposables.push(squareNetTex);
 
-      if (isTennis) {
-        // Crisp white Centre Court net headband tape + dark metal net posts
-        const tape = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, netSpan), whiteMat);
+      const squareNetMat = new THREE.MeshBasicMaterial({
+        map: squareNetTex,
+        transparent: true,
+        opacity: isVolleyball ? 0.9 : 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        alphaTest: 0.08,
+      });
+      standDisposables.push(squareNetMat);
+
+      if (isVolleyball) {
+        // Authentic Olympic Volleyball Net: 1.02m band suspended cleanly from y=1.42m to y=2.44m,
+        // spanning the inner yellow court with white top/bottom tapes, side bands, red/white antennas & padded posts!
+        const netSpan = dims.width * 0.85;
+        const netH = 1.02;
+        const netBottomY = 1.42;
+        const netTopY = netBottomY + netH; // 2.44m official men's/pro net height
+        const sidelineZ = dims.width * 0.402;
+
+        const netMesh = new THREE.Mesh(new THREE.PlaneGeometry(netSpan, netH), squareNetMat);
+        netMesh.rotation.y = Math.PI / 2;
+        netMesh.position.set(0, netBottomY + netH / 2, 0);
+        netMesh.renderOrder = 4;
+        scene.add(netMesh);
+
+        // Crisp white top canvas headband & bottom tape
+        const topTape = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.095, netSpan + 0.04), whiteMat);
+        topTape.position.set(0, netTopY, 0);
+        const botTape = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, netSpan + 0.04), whiteMat);
+        botTape.position.set(0, netBottomY, 0);
+        scene.add(topTape, botTape);
+
+        // Sideline vertical white tapes + red-and-white fiberglass antennas rising 0.80m above top tape
+        const redAntMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+        const postPadMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55, metalness: 0.12 });
+        const postSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.32, metalness: 0.72 });
+        standDisposables.push(redAntMat, postPadMat, postSteelMat);
+
+        for (const side of [-1, 1]) {
+          const sideBand = new THREE.Mesh(new THREE.BoxGeometry(0.065, netH + 0.06, 0.065), whiteMat);
+          sideBand.position.set(0, netBottomY + netH / 2, side * sidelineZ);
+          scene.add(sideBand);
+
+          // Red-and-white striped antenna (8 alternating segments above net tape)
+          const antBaseY = netBottomY;
+          const antTotalH = netH + 0.8;
+          const segCount = 10;
+          const segH = antTotalH / segCount;
+          for (let s = 0; s < segCount; s++) {
+            const seg = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.016, 0.016, segH, 6),
+              s % 2 === 0 ? redAntMat : whiteMat
+            );
+            seg.position.set(0, antBaseY + (s + 0.5) * segH, side * sidelineZ);
+            scene.add(seg);
+          }
+
+          // Padded steel net post anchored cleanly in the teal apron outside the sidelines
+          const postZ = side * (netSpan / 2 + 0.16);
+          const steelPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 2.6, 10), postSteelMat);
+          steelPost.position.set(0, 1.3, postZ);
+          const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 2.05, 10), postPadMat);
+          pad.position.set(0, 1.05, postZ);
+          scene.add(steelPost, pad);
+        }
+      } else {
+        // Crisp Centre Court Tennis Net with square-mesh netting, white headband, center strap & dark metal posts
+        const netH = 1.08;
+        const netSpan = dims.width * 0.88;
+        const centerNet = new THREE.Mesh(new THREE.PlaneGeometry(netSpan, netH), squareNetMat);
+        centerNet.rotation.y = Math.PI / 2;
+        centerNet.position.set(0, netH / 2, 0);
+        centerNet.renderOrder = 4;
+        scene.add(centerNet);
+
+        const tape = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, netSpan), whiteMat);
         tape.position.set(0, netH, 0);
+        const centerStrap = new THREE.Mesh(new THREE.BoxGeometry(0.075, netH, 0.06), whiteMat);
+        centerStrap.position.set(0, netH / 2, 0);
         const postGeo = new THREE.CylinderGeometry(0.06, 0.07, netH + 0.12, 10);
         const postMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 });
+        standDisposables.push(postGeo, postMat);
         const postN = new THREE.Mesh(postGeo, postMat);
         postN.position.set(0, (netH + 0.12) / 2, -netSpan / 2);
         const postS = new THREE.Mesh(postGeo, postMat);
         postS.position.set(0, (netH + 0.12) / 2, netSpan / 2);
-        scene.add(tape, postN, postS);
+        scene.add(tape, centerStrap, postN, postS);
       }
     }
 
@@ -1076,9 +1166,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           const sideSign = isHome ? -1 : 1;
           bx = i === 0 ? sideSign * (halfLen * 0.78) : sideSign * (halfLen * 0.34);
           bz = i === 0 ? (isHome ? 1.4 : -1.4) : isHome ? -2.0 : 2.0;
+        } else if (isVolleyball) {
+          // 6v6 Olympic Volleyball Rotation strictly on each team's own half of the net!
+          // Front Row (0=Left Wing, 1=Middle/Setter, 2=Right Wing) at 3m line; Back Row (3,4,5) in deep defense!
+          const sideSign = isHome ? -1 : 1;
+          const isFront = i < 3;
+          const lane = (i % 3) - 1; // -1, 0, +1
+          bx = sideSign * (isFront ? 2.35 : 6.45);
+          bz = lane * (halfWid * 0.46);
         }
         const rig = buildArticulatedAthlete(playerKit, shorts, i + (isHome ? 0 : 12), dims.isPool, isTennis);
         rig.root.position.set(bx, 0, bz);
+        if (isVolleyball || isTennis) {
+          // Face cleanly toward the center net right from pre-kickoff!
+          rig.root.rotation.y = isHome ? Math.PI / 2 : -Math.PI / 2;
+        }
         if (isTennis && i > 0) {
           // Rubbers 1–4 are 1v1 Singles; Rubber 5 automatically reveals the 2v2 Doubles partners!
           rig.root.visible = false;
@@ -1825,6 +1927,142 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       };
     };
 
+    // Dedicated 6v6 Olympic Volleyball 3-Touch Rally Engine (Serve -> Dig -> High Set -> Jump-Spike vs Block!)
+    interface VolleyballArc3D {
+      fromHome: boolean;
+      touch: 'serve' | 'dig' | 'set' | 'spike' | 'kill' | 'block_win' | 'ace';
+      startMs: number;
+      durMs: number;
+      fromX: number;
+      fromY: number;
+      fromZ: number;
+      toX: number;
+      toY: number;
+      toZ: number;
+      peakY: number;
+      hitter: SimPlayer;
+      receiver: SimPlayer;
+      blocker: SimPlayer | null;
+      landed: boolean;
+      pointOverUntilMs: number;
+    }
+
+    let volleyArc: VolleyballArc3D | null = null;
+    let volleyServeHome = true;
+    let volleySeq = 0;
+    let volleyScorePulseUntilMs = 0;
+    let pendingVolleyOutcome: {
+      kind: 'kill' | 'block_win' | 'ace';
+      sideHome: boolean;
+    } | null = null;
+
+    const launchVolleyballArc = (opts: {
+      fromHome: boolean;
+      touch: VolleyballArc3D['touch'];
+      startMs: number;
+      fromPlayer?: SimPlayer;
+      seed?: number;
+    }): VolleyballArc3D => {
+      volleySeq++;
+      const seq = (opts.seed ?? volleySeq) + volleySeq;
+      const fromTeam = opts.fromHome ? homePlayers : awayPlayers;
+      const toTeam = opts.fromHome ? awayPlayers : homePlayers;
+      const sideSign = opts.fromHome ? -1 : 1; // Home is -X, Away is +X
+      const oppSign = -sideSign;
+      const courtZMax = halfWid * 0.62;
+
+      let hitter = opts.fromPlayer ?? fromTeam[4] ?? fromTeam[0];
+      let receiver = toTeam[4] ?? toTeam[0];
+      let blocker: SimPlayer | null = null;
+      let fromX = hitter.root.position.x;
+      let fromY = 1.65;
+      let fromZ = hitter.root.position.z;
+      let toX = receiver.baseX;
+      let toY = 1.45;
+      let toZ = receiver.baseZ;
+      let peakY = 4.2;
+      let durMs = 920;
+
+      if (opts.touch === 'serve' || opts.touch === 'ace') {
+        hitter = fromTeam[3 + (seq % 3)] ?? fromTeam[0];
+        receiver = toTeam[3 + ((seq + 1) % 3)] ?? toTeam[0];
+        fromX = sideSign * (halfLen * 0.82);
+        fromY = 2.35;
+        fromZ = ((seq % 3) - 1) * (courtZMax * 0.62);
+        toX = oppSign * (opts.touch === 'ace' ? halfLen * 0.72 : 6.1);
+        toY = opts.touch === 'ace' ? dims.ballRadius : 1.35;
+        toZ = ((seq % 2 === 0 ? 1 : -1) * courtZMax * (opts.touch === 'ace' ? 0.82 : 0.56));
+        peakY = opts.touch === 'ace' ? 3.55 : 4.25;
+        durMs = opts.touch === 'ace' ? 760 : 980;
+      } else if (opts.touch === 'dig') {
+        // Touch 1: Back-row defender digs ball cleanly up to front-row Setter (idx 1) near 3m line
+        receiver = fromTeam[1] ?? fromTeam[0];
+        fromY = 1.15;
+        toX = sideSign * 2.1;
+        toY = 2.15;
+        toZ = ((seq % 2 === 0 ? 1 : -1) * 1.15);
+        peakY = 4.05;
+        durMs = 760;
+      } else if (opts.touch === 'set') {
+        // Touch 2: Setter lofts a high arching set to Left Wing (idx 0) or Right Wing (idx 2) attacker
+        const spikerIdx = seq % 2 === 0 ? 0 : 2;
+        receiver = fromTeam[spikerIdx] ?? fromTeam[0];
+        fromY = 2.25;
+        toX = sideSign * 1.65;
+        toY = 2.85;
+        toZ = (spikerIdx === 0 ? -1 : 1) * (courtZMax * 0.72);
+        peakY = 4.75;
+        durMs = 820;
+      } else if (opts.touch === 'block_win') {
+        // Monster Stuff Block at the net bouncing straight back down onto attacker's floor!
+        blocker = toTeam[seq % 3] ?? toTeam[1] ?? toTeam[0];
+        receiver = hitter;
+        fromX = sideSign * 0.45;
+        fromY = 2.75;
+        toX = sideSign * 2.8;
+        toY = dims.ballRadius;
+        toZ = Math.max(-courtZMax, Math.min(courtZMax, fromZ * 0.85));
+        peakY = 3.1;
+        durMs = 560;
+      } else {
+        // Touch 3: Jump-Spike cross-net attack (or unstoppable Kill slamming onto opponent's floor!)
+        const isKill = opts.touch === 'kill';
+        blocker = toTeam[fromZ < 0 ? 0 : 2] ?? toTeam[1] ?? toTeam[0];
+        receiver = toTeam[3 + (seq % 3)] ?? toTeam[0];
+        fromX = sideSign * 1.55;
+        fromY = 2.95;
+        toX = oppSign * (isKill ? 4.4 + (seq % 3) * 1.1 : 6.25);
+        toY = isKill ? dims.ballRadius : 1.25;
+        toZ = (seq % 2 === 0 ? -1 : 1) * (courtZMax * (isKill ? 0.78 : 0.62));
+        // Always clears the 2.44m top tape cleanly at x = 0!
+        peakY = isKill ? 3.25 : 3.65;
+        durMs = isKill ? 600 : 780;
+      }
+
+      carrier = hitter;
+      return {
+        fromHome: opts.fromHome,
+        touch: opts.touch,
+        startMs: opts.startMs,
+        durMs,
+        fromX,
+        fromY,
+        fromZ,
+        toX,
+        toY,
+        toZ,
+        peakY,
+        hitter,
+        receiver,
+        blocker,
+        landed: false,
+        pointOverUntilMs:
+          opts.touch === 'kill' || opts.touch === 'block_win' || opts.touch === 'ace'
+            ? opts.startMs + durMs + 950
+            : 0,
+      };
+    };
+
     const waterRipplesBuffer: WaterRippleSource[] = [];
 
     let simTimeMs = 0;
@@ -1900,6 +2138,38 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             fromHome: tennisServeHome,
             kind: 'serve',
             isDoubles,
+            startMs: simTimeMs,
+          });
+        }
+        return;
+      }
+
+      if (isVolleyball) {
+        const evText = `${ev.text ?? ''}`.toLowerCase();
+        if (ev.type === 'score') {
+          const winnerHome = ev.team === 'away' ? false : true;
+          const isAceEv = /ace|serve/i.test(evText);
+          const isBlockEv = /block|stuff|roof/i.test(evText);
+          pendingVolleyOutcome = {
+            kind: isAceEv ? 'ace' : isBlockEv ? 'block_win' : 'kill',
+            sideHome: winnerHome,
+          };
+          if (!volleyArc) {
+            volleyArc = launchVolleyballArc({
+              fromHome: winnerHome,
+              touch: isAceEv ? 'ace' : 'serve',
+              startMs: simTimeMs,
+              seed: ev.id.charCodeAt(ev.id.length - 1),
+            });
+            resetTrailAt(volleyArc.fromX, volleyArc.fromY, volleyArc.fromZ);
+          }
+        } else if (ev.type === 'defense') {
+          const defHome = ev.team === 'home';
+          pendingVolleyOutcome = { kind: 'block_win', sideHome: defHome };
+        } else if (!volleyArc) {
+          volleyArc = launchVolleyballArc({
+            fromHome: volleyServeHome,
+            touch: 'serve',
             startMs: simTimeMs,
           });
         }
@@ -2240,9 +2510,215 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           if (isScorePulse) {
             realCrowd3D.triggerReaction(1.2);
           }
+        } else if (isVolleyball) {
+          // =========================================================================
+          // DEDICATED 6v6 OLYMPIC VOLLEYBALL 3-TOUCH RALLY ENGINE
+          // Serve -> Back-Row Dig -> High Set -> Jump-Spike vs Net Block (ZERO net crossings!)
+          // =========================================================================
+          if (!volleyArc) {
+            volleyArc = launchVolleyballArc({
+              fromHome: volleyServeHome,
+              touch: 'serve',
+              startMs: simTimeMs,
+            });
+            resetTrailAt(volleyArc.fromX, volleyArc.fromY, volleyArc.fromZ);
+          }
+
+          const arc = volleyArc;
+          const uRaw = (simTimeMs - arc.startMs) / arc.durMs;
+          const isPointEnding =
+            arc.touch === 'kill' || arc.touch === 'block_win' || arc.touch === 'ace';
+
+          let bx = ball.position.x;
+          let by = ball.position.y;
+          let bz = ball.position.z;
+
+          if (uRaw <= 1.0) {
+            const u = Math.max(0, uRaw);
+            bx = arc.fromX + (arc.toX - arc.fromX) * u;
+            bz = arc.fromZ + (arc.toZ - arc.fromZ) * u;
+            const linearY = arc.fromY * (1 - u) + arc.toY * u;
+            const arcLift = Math.max(0, arc.peakY - Math.max(arc.fromY, arc.toY) * 0.72);
+            by = Math.max(dims.ballRadius, linearY + Math.sin(u * Math.PI) * arcLift);
+            // Guarantee cross-net arcs ALWAYS clear the 2.44m top headband tape cleanly!
+            if (
+              (arc.touch === 'serve' || arc.touch === 'ace' || arc.touch === 'spike' || arc.touch === 'kill') &&
+              Math.abs(bx) < 1.25
+            ) {
+              by = Math.max(by, 2.66);
+            }
+            trailMat.color.setHex(
+              arc.touch === 'kill' || arc.touch === 'ace'
+                ? 0xfacc15
+                : arc.touch === 'block_win'
+                  ? 0x38bdf8
+                  : 0xfef08a
+            );
+            carrier = u < 0.35 ? arc.hitter : arc.receiver;
+          } else if (isPointEnding && simTimeMs < arc.pointOverUntilMs) {
+            if (!arc.landed) {
+              arc.landed = true;
+              impactRing.position.set(arc.toX, 0.07, arc.toZ);
+              impactRingMat.color.setHex(arc.touch === 'block_win' ? 0x38bdf8 : 0xfacc15);
+              volleyScorePulseUntilMs = simTimeMs + 1500;
+              const winHome = arc.touch === 'block_win' ? !arc.fromHome : arc.fromHome;
+              goalFlash.color.set(winHome ? homeColor : awayColor);
+              goalFlash.intensity = 5.2;
+              realCrowd3D.triggerReaction(1.3);
+            }
+            const settle = 1 - Math.exp(-5 * dt);
+            bx += (arc.toX - bx) * settle;
+            bz += (arc.toZ - bz) * settle;
+            by += (dims.ballRadius - by) * settle;
+          } else {
+            // Advance cleanly through authentic 3-touch Volleyball sequence:
+            // serve/spike -> opponent dig -> same-side set -> jump-spike/kill/block!
+            if (isPointEnding) {
+              volleyServeHome = arc.touch === 'block_win' ? !arc.fromHome : arc.fromHome;
+              let nextServeTouch: VolleyballArc3D['touch'] = 'serve';
+              if (pendingVolleyOutcome && pendingVolleyOutcome.kind === 'ace') {
+                volleyServeHome = pendingVolleyOutcome.sideHome;
+                nextServeTouch = 'ace';
+                pendingVolleyOutcome = null;
+              }
+              volleyArc = launchVolleyballArc({
+                fromHome: volleyServeHome,
+                touch: nextServeTouch,
+                startMs: simTimeMs,
+              });
+              resetTrailAt(volleyArc.fromX, volleyArc.fromY, volleyArc.fromZ);
+            } else if (arc.touch === 'serve' || arc.touch === 'spike') {
+              // Receiver digs the ball up to their Setter!
+              volleyArc = launchVolleyballArc({
+                fromHome: !arc.fromHome,
+                touch: 'dig',
+                fromPlayer: arc.receiver,
+                startMs: simTimeMs,
+              });
+            } else if (arc.touch === 'dig') {
+              // Setter lofts high arching set to a Wing Spiker!
+              volleyArc = launchVolleyballArc({
+                fromHome: arc.fromHome,
+                touch: 'set',
+                fromPlayer: arc.receiver,
+                startMs: simTimeMs,
+              });
+            } else {
+              // Touch 3: Jump-Spike attack (or queued Kill / Stuff Block!)
+              let nextAttack: VolleyballArc3D['touch'] = 'spike';
+              if (pendingVolleyOutcome) {
+                if (pendingVolleyOutcome.kind === 'kill' && pendingVolleyOutcome.sideHome === arc.fromHome) {
+                  nextAttack = 'kill';
+                  pendingVolleyOutcome = null;
+                } else if (
+                  pendingVolleyOutcome.kind === 'block_win' &&
+                  pendingVolleyOutcome.sideHome !== arc.fromHome
+                ) {
+                  nextAttack = 'block_win';
+                  pendingVolleyOutcome = null;
+                }
+              }
+              volleyArc = launchVolleyballArc({
+                fromHome: arc.fromHome,
+                touch: nextAttack,
+                fromPlayer: arc.receiver,
+                startMs: simTimeMs,
+              });
+            }
+          }
+
+          // Animate all 12 Volleyball players strictly on their own side of the net, with real Spike & Block Jumps!
+          const curArc = volleyArc;
+          const uArc = Math.max(0, Math.min(1, (simTimeMs - curArc.startMs) / curArc.durMs));
+          const isVolleyScorePulse = simTimeMs < volleyScorePulseUntilMs;
+
+          for (const p of allPlayers) {
+            const sideSign = p.isHome ? -1 : 1;
+            let tx = p.baseX + Math.sin(t * 1.4 + p.phase) * 0.45;
+            let tz = p.baseZ + Math.cos(t * 1.3 + p.phase) * 0.55;
+            let jumpY = 0;
+
+            if (p === curArc.receiver && curArc.touch !== 'block_win') {
+              tx = curArc.toX;
+              tz = curArc.toZ;
+              // Spiker jumps right as the high Set arrives at the net!
+              if (curArc.touch === 'set' && uArc > 0.52) {
+                const ju = (uArc - 0.52) / 0.48;
+                jumpY = Math.sin(ju * Math.PI * 0.72) * 0.92;
+              }
+            } else if (p === curArc.hitter) {
+              tx = curArc.fromX;
+              tz = curArc.fromZ;
+              // Attacker descends cleanly from Spike/Jump-Serve apex
+              if ((curArc.touch === 'spike' || curArc.touch === 'kill' || curArc.touch === 'ace') && uArc < 0.48) {
+                const ju = uArc / 0.48;
+                jumpY = Math.cos(ju * Math.PI * 0.5) * 0.9;
+              }
+            } else if (p === curArc.blocker) {
+              // Opposing front-row blocker rushes the net and JUMPS to contest the spike!
+              tx = sideSign * 1.32;
+              tz = curArc.fromZ;
+              if (uArc < 0.55) {
+                const bu = uArc / 0.55;
+                jumpY = Math.sin(bu * Math.PI) * 0.82;
+              }
+            }
+
+            // Strictly lock every player to their own side of the net & inside court bounds!
+            tx = p.isHome
+              ? Math.min(-1.28, Math.max(-halfLen + 1.5, tx))
+              : Math.max(1.28, Math.min(halfLen - 1.5, tx));
+            tz = Math.max(-halfWid * 0.74, Math.min(halfWid * 0.74, tz));
+
+            const k = p === curArc.receiver || p === curArc.blocker ? sprintAlpha : moveAlpha;
+            const nx = p.root.position.x + (tx - p.root.position.x) * k;
+            const nz = p.root.position.z + (tz - p.root.position.z) * k;
+            const speedPerSec = Math.hypot(nx - p.prevX, nz - p.prevZ) / dt;
+
+            p.root.position.set(nx, jumpY, nz);
+            p.prevX = nx;
+            p.prevZ = nz;
+
+            // Always face the net / ball cleanly
+            const desiredYaw = Math.atan2(bx - nx, bz - nz);
+            p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
+
+            if (p.mixer) {
+              const runTempo =
+                jumpY > 0.15
+                  ? 0.25
+                  : speedPerSec < 0.45
+                    ? 0.1
+                    : Math.max(0.55, Math.min(1.4, speedPerSec * 0.24));
+              switchPlayerAnim(p, 'run', runTempo);
+              p.mixer.update(dt);
+            } else {
+              const swing = Math.sin(t * 9 + p.phase) * Math.min(0.6, speedPerSec * 0.15);
+              p.leftLeg.rotation.x = swing;
+              p.rightLeg.rotation.x = -swing;
+              // Raise both arms overhead when jumping to spike or block!
+              const armUp = jumpY > 0.1 ? -2.4 : -swing * 0.6;
+              p.leftArm.rotation.x = armUp;
+              p.rightArm.rotation.x = armUp;
+            }
+          }
+
+          const ballDx = bx - ball.position.x;
+          const ballDz = bz - ball.position.z;
+          ball.position.set(bx, by, bz);
+          ball.rotation.x += ballDz * 1.5;
+          ball.rotation.z -= ballDx * 1.5;
+          pushTrailPoint(bx, by, bz);
+
+          carrierRing.position.x = carrier.root.position.x;
+          carrierRing.position.z = carrier.root.position.z;
+
+          if (isVolleyScorePulse) {
+            realCrowd3D.triggerReaction(1.25);
+          }
         } else {
           // =========================================================================
-          // TEAM SPORTS 3D ENGINE (Football, Basketball, Handball, Volleyball, Hockey, Water Polo)
+          // TEAM SPORTS 3D ENGINE (Football, Basketball, Handball, Hockey, Water Polo)
           // =========================================================================
           const tacticShift =
             cur.userTactic === 'attacking'

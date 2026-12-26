@@ -108,21 +108,23 @@ function sampleSeatSlotsFromBayGeometry(
   widthX: number,
   depthZ: number,
   heightY: number,
-  targetRows: number
+  targetRows: number,
+  isIndoor = false
 ): BaySeatSlot[] {
   bayTemplate.updateMatrixWorld(true);
 
   const nx = 22;
-  const nz = 18;
+  const nz = 20;
   const minX = -widthX * 0.5;
   const minZ = -depthZ * 0.5;
   const cellMaxY = new Float32Array(nx * nz).fill(-999);
   const colVertCount = new Int32Array(nx);
   const v = new THREE.Vector3();
 
-  // Only inspect vertices inside the clear seating bowl (strictly below the roof canopy overhang!)
-  const seatMinY = heightY * 0.06;
-  const seatMaxY = heightY * 0.58;
+  // Outdoor stadiums have an upper roof canopy occupying the top ~40% of `heightY`;
+  // Indoor arena bleachers (`indoor-grandstand.glb`) have NO roof canopy — seats rise all the way to the top!
+  const seatMinY = heightY * 0.05;
+  const seatMaxY = heightY * (isIndoor ? 0.96 : 0.58);
 
   bayTemplate.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -166,23 +168,30 @@ function sampleSeatSlotsFromBayGeometry(
     }
   }
 
-  // Keep valid stepped seating depth slices (skip front glass barrier & back rows under roof canopy)
+  // Keep valid stepped seating depth slices:
+  // - Outdoor: skip front glass barrier & back rows under roof canopy (`iz = 3..nz-3`)
+  // - Indoor: fill all the way to the top upper-tier rows (`iz = 1..nz-2`)!
+  const minIz = isIndoor ? 1 : 3;
+  const maxIz = isIndoor ? nz - 2 : nz - 3;
+  const maxValidY = isIndoor ? seatMaxY * 0.99 : seatMaxY * 0.92;
   const validSlices: { iz: number; lz: number; y: number }[] = [];
-  for (let iz = 3; iz <= nz - 3; iz++) {
+  for (let iz = minIz; iz <= maxIz; iz++) {
     const y = sliceMedianY[iz];
-    if (y > seatMinY && y < seatMaxY * 0.92) {
+    if (y > seatMinY && y < maxValidY) {
       const lz = minZ + ((iz + 0.5) / nz) * depthZ;
       validSlices.push({ iz, lz, y });
     }
   }
 
+  const effectiveTargetRows = isIndoor ? Math.max(targetRows, 10) : targetRows;
+
   if (validSlices.length === 0) {
     // Clean geometric fallback inside exact bay bounds
     const fallback: BaySeatSlot[] = [];
-    for (let r = 0; r < targetRows; r++) {
-      const u = (r + 0.5) / Math.max(1, targetRows);
-      const lz = depthZ * 0.34 - u * (depthZ * 0.58);
-      const ly = heightY * (0.10 + u * 0.36);
+    for (let r = 0; r < effectiveTargetRows; r++) {
+      const u = (r + 0.5) / Math.max(1, effectiveTargetRows);
+      const lz = depthZ * 0.36 - u * (depthZ * (isIndoor ? 0.74 : 0.58));
+      const ly = heightY * (0.08 + u * (isIndoor ? 0.72 : 0.36));
       for (let c = 0; c < 8; c++) {
         const lx = -widthX * 0.42 + (c / 7) * (widthX * 0.72);
         fallback.push({ lx, ly, lz });
@@ -191,10 +200,10 @@ function sampleSeatSlotsFromBayGeometry(
     return fallback;
   }
 
-  // Pick up to `targetRows` evenly spaced seating tiers from front (+Z) to back (-Z)
+  // Pick up to `effectiveTargetRows` evenly spaced seating tiers from front (+Z) to back (-Z)
   validSlices.sort((a, b) => b.lz - a.lz); // Front row first
   const chosenSlices: typeof validSlices = [];
-  const desired = Math.min(targetRows, validSlices.length);
+  const desired = Math.min(effectiveTargetRows, validSlices.length);
   for (let r = 0; r < desired; r++) {
     const pickIdx = Math.min(
       validSlices.length - 1,
@@ -241,7 +250,8 @@ function buildSingleHumanScaleBay(
   baySpanX: number,
   maxHeightY: number,
   clubPrimary: string,
-  disposables: THREE.Material[]
+  disposables: THREE.Material[],
+  isIndoor = false
 ): { template: THREE.Group; widthX: number; depthZ: number; heightY: number } {
   const wrapper = new THREE.Group();
   const inner = rawScene.clone(true);
@@ -300,9 +310,14 @@ function buildSingleHumanScaleBay(
     meshBox.setFromObject(m);
     meshBox.getCenter(meshCenter);
     const nameLower = `${m.name} ${m.parent?.name ?? ''}`.toLowerCase();
-    const isRoofBand = meshBox.min.y > finalSize.y * 0.62 || /roof|truss|beam|canopy|pillar|column/.test(nameLower);
+    const isRoofBand =
+      (!isIndoor && meshBox.min.y > finalSize.y * 0.62) ||
+      /roof|truss|beam|canopy|pillar|column/.test(nameLower);
     const isSeatNamed = /seat|chair|bench|bleacher/.test(nameLower);
-    const isInSeatingBand = !isRoofBand && meshCenter.y > finalSize.y * 0.08 && meshCenter.y < finalSize.y * 0.68;
+    const isInSeatingBand =
+      !isRoofBand &&
+      meshCenter.y > finalSize.y * 0.08 &&
+      meshCenter.y < finalSize.y * (isIndoor ? 0.96 : 0.68);
 
     const origMats = Array.isArray(m.material) ? m.material : [m.material];
     const nextMats = origMats.map((mat) => {
@@ -496,7 +511,8 @@ export function mountReal3DGrandstands(params: {
       baySpanX,
       maxBayHeight,
       clubPrimary,
-      disposables
+      disposables,
+      isIndoor
     );
 
     const seatSlots = sampleSeatSlotsFromBayGeometry(
@@ -504,7 +520,8 @@ export function mountReal3DGrandstands(params: {
       bay.widthX,
       bay.depthZ,
       bay.heightY,
-      targetCrowdRows
+      targetCrowdRows,
+      isIndoor
     );
 
     const farSpan = halfL * 2 + 8;
