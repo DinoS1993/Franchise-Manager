@@ -382,6 +382,63 @@ def total_tris(meshes) -> int:
     return total
 
 
+def bake_shape_keys_and_mask(meshes):
+    """Bakes MPFB2 facial/body morph targets into static mesh vertices and clears shape-key
+    buffers (eliminating 4–5 MB of unused morph-target bloat and allowing Decimate to apply)."""
+    for obj in meshes:
+        if obj.type != "MESH" or not obj.data:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+
+        if obj.data.shape_keys and len(obj.data.shape_keys.key_blocks) > 0:
+            mod_states = [(m, m.show_viewport) for m in obj.modifiers]
+            for m, _ in mod_states:
+                m.show_viewport = False
+            try:
+                depsgraph = bpy.context.evaluated_depsgraph_get()
+                eval_obj = obj.evaluated_get(depsgraph)
+                eval_me = eval_obj.to_mesh()
+                if len(eval_me.vertices) == len(obj.data.vertices):
+                    coords = [0.0] * (len(eval_me.vertices) * 3)
+                    eval_me.vertices.foreach_get("co", coords)
+                    obj.shape_key_clear()
+                    obj.data.vertices.foreach_set("co", coords)
+                    obj.data.update()
+                eval_obj.to_mesh_clear()
+            except Exception as e:
+                print(f"[MPFB2] Warning baking shape keys on {obj.name}: {e}")
+            finally:
+                for m, prev in mod_states:
+                    m.show_viewport = prev
+
+        # Apply MASK modifiers (hides helper geometry cleanly) while keeping ARMATURE live
+        for mod in list(obj.modifiers):
+            if mod.type == "MASK":
+                try:
+                    bpy.ops.object.modifier_apply(modifier=mod.name)
+                except Exception:
+                    pass
+
+
+def cap_texture_resolution(max_dim: int):
+    """Downscales large MPFB2 textures so Hero (<=1024px) and Match LOD (<=512px) stay fast on phones."""
+    for img in bpy.data.images:
+        if img.source not in {"FILE", "GENERATED"}:
+            continue
+        w, h = img.size[0], img.size[1]
+        if w <= 0 or h <= 0 or max(w, h) <= max_dim:
+            continue
+        scale = max_dim / float(max(w, h))
+        new_w = max(64, int(round(w * scale)))
+        new_h = max(64, int(round(h * scale)))
+        try:
+            img.scale(new_w, new_h)
+        except Exception:
+            pass
+
+
 def decimate_meshes(meshes, target_tris: int):
     if target_tris <= 0:
         return
@@ -390,10 +447,23 @@ def decimate_meshes(meshes, target_tris: int):
         return
     ratio = max(0.14, min(0.95, target_tris / float(cur)))
     for obj in meshes:
+        if obj.type != "MESH" or not obj.data or len(obj.data.polygons) < 60:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
         mod = obj.modifiers.new(name="FM_MobileLOD", type="DECIMATE")
         mod.decimate_type = "COLLAPSE"
         mod.ratio = ratio
         mod.use_collapse_triangulate = True
+        try:
+            bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+        except Exception:
+            pass
+        try:
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        except Exception:
+            pass
 
 
 def export_glb(filepath: str, use_draco: bool):
@@ -407,10 +477,11 @@ def export_glb(filepath: str, use_draco: bool):
         export_skins=True,
         export_all_influences=False,
         export_animations=False,
+        export_morph=False,
         export_yup=True,
         export_apply=False,
         export_image_format="WEBP",
-        export_image_quality=78,
+        export_image_quality=76,
     )
     if use_draco:
         kwargs["export_draco_mesh_compression_enable"] = True
@@ -534,10 +605,11 @@ def generate_single_athlete(mpfb, gender: str, band: str, idx: int, rng: random.
 
     add_procedural_sport_kit_if_needed(basemesh, armature_obj, rng)
 
-    # 5. Clean widgets, remap bones to Mixamo, normalize height & ground boots flush on z=0
+    # 5. Clean widgets, remap bones to Mixamo, bake shape keys/mask, normalize height & ground boots flush on z=0
     strip_widgets()
     remap_armature_to_mixamo(armature_obj)
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    bake_shape_keys_and_mask(meshes)
     target_h = rng.uniform(1.76, 1.94) if gender == "male" else rng.uniform(1.64, 1.80)
     normalize_height_and_ground(armature_obj, meshes, target_h)
 
@@ -545,11 +617,13 @@ def generate_single_athlete(mpfb, gender: str, band: str, idx: int, rng: random.
     hero_path = os.path.join(args.out_dir, f"{key}.glb")
     lod_path = os.path.join(args.out_dir, f"{key}-lod.glb")
 
+    cap_texture_resolution(1024)
     if args.hero_tris > 0:
         decimate_meshes(meshes, args.hero_tris)
     export_glb(hero_path, args.draco)
 
     if not args.skip_lod:
+        cap_texture_resolution(512)
         decimate_meshes(meshes, args.lod_tris)
         export_glb(lod_path, args.draco)
 

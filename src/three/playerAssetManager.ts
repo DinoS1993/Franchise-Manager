@@ -126,6 +126,7 @@ let mpfb2FemaleModels: PlayerModelEntry[] = [];
 
 interface MPFB2ManifestEntry {
   key?: string;
+  path?: string;
   heroPath?: string;
   lodPath?: string;
   band?: string;
@@ -147,16 +148,28 @@ export function preloadMPFB2Manifest(): Promise<void> {
       if (typeof fetch !== 'function') return;
       const res = await fetch(resolveAssetUrl('models/players/mpfb2/manifest.json'));
       if (!res.ok) return;
-      const json = (await res.json()) as { entries?: MPFB2ManifestEntry[] };
-      if (!Array.isArray(json?.entries)) return;
+      const json = (await res.json()) as {
+        entries?: MPFB2ManifestEntry[];
+        male?: MPFB2ManifestEntry[];
+        female?: MPFB2ManifestEntry[];
+      };
+      const rawItems: MPFB2ManifestEntry[] = [
+        ...(Array.isArray(json?.entries) ? json.entries : []),
+        ...(Array.isArray(json?.male) ? json.male : []),
+        ...(Array.isArray(json?.female) ? json.female : []),
+      ];
+      if (rawItems.length === 0) return;
       const males: PlayerModelEntry[] = [];
       const females: PlayerModelEntry[] = [];
-      for (const item of json.entries) {
-        if (!item?.key || !item?.heroPath || !isValidBand(item.band)) continue;
+      const seenKeys = new Set<string>();
+      for (const item of rawItems) {
+        const heroPath = item?.path || item?.heroPath;
+        if (!item?.key || !heroPath || !isValidBand(item.band) || seenKeys.has(item.key)) continue;
+        seenKeys.add(item.key);
         const gender: 'male' | 'female' = item.gender === 'female' ? 'female' : 'male';
         const entry: PlayerModelEntry = {
           key: item.key,
-          path: item.heroPath,
+          path: heroPath,
           lodPath: item.lodPath || undefined,
           band: item.band,
           gender,
