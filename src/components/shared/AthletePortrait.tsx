@@ -128,6 +128,7 @@ const STUDIO_LOOKS: StudioLookPreset[] = [
 ];
 
 export type PortraitAppearanceBand = 'white' | 'black' | 'asian' | 'north_african';
+export type PortraitHairHint = 'dark' | 'brown' | 'blonde';
 
 const PORTRAIT_APPEARANCE_BAND: Record<string, PortraitAppearanceBand> = {
   '/assets/portraits/m1.jpg': 'white',
@@ -142,6 +143,19 @@ const PORTRAIT_APPEARANCE_BAND: Record<string, PortraitAppearanceBand> = {
   '/assets/portraits/f4.jpg': 'white',
 };
 
+const PORTRAIT_HAIR_HINT: Record<string, PortraitHairHint> = {
+  '/assets/portraits/m1.jpg': 'dark',
+  '/assets/portraits/m2.jpg': 'dark',
+  '/assets/portraits/m3.jpg': 'dark',
+  '/assets/portraits/m4.jpg': 'dark',
+  '/assets/portraits/m5.jpg': 'blonde',
+  '/assets/portraits/m6.jpg': 'dark',
+  '/assets/portraits/f1.jpg': 'brown',
+  '/assets/portraits/f2.jpg': 'dark',
+  '/assets/portraits/f3.jpg': 'dark',
+  '/assets/portraits/f4.jpg': 'blonde',
+};
+
 export interface AthletePortraitMeta {
   src: string;
   flipX: boolean;
@@ -152,10 +166,11 @@ export interface AthletePortraitMeta {
   region: AthleteRegion;
   isFemale: boolean;
   appearanceBand: PortraitAppearanceBand;
+  hairHint: PortraitHairHint;
 }
 
 /**
- * Single source of truth for an athlete's 2D portrait photo, gender, and 3D appearance band
+ * Single source of truth for an athlete's 2D portrait photo, gender, hair tone, and 3D appearance band
  * so 3D cinematics (Star Signing, Trophy Lift) ALWAYS match the athlete shown on the card.
  */
 export function resolveAthletePortraitMeta(athlete: Athlete): AthletePortraitMeta {
@@ -178,6 +193,7 @@ export function resolveAthletePortraitMeta(athlete: Athlete): AthletePortraitMet
       : origin.region === 'asia'
         ? 'asian'
         : 'white');
+  const hairHint: PortraitHairHint = PORTRAIT_HAIR_HINT[src] ?? 'dark';
   return {
     src,
     flipX,
@@ -188,6 +204,7 @@ export function resolveAthletePortraitMeta(athlete: Athlete): AthletePortraitMet
     region: origin.region,
     isFemale,
     appearanceBand,
+    hairHint,
   };
 }
 

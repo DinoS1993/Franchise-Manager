@@ -119,90 +119,16 @@ const gltfCache = new Map<string, Promise<GLTF | null>>();
 let sharedAnimPackPromise: Promise<THREE.AnimationClip[]> | null = null;
 const tintedPbrCache = new Map<string, PlayerPBRMaps>();
 
-// Optional MPFB2 batch-generated athlete library (`public/models/players/mpfb2/manifest.json`)
-let mpfb2ManifestPromise: Promise<void> | null = null;
-let mpfb2MaleModels: PlayerModelEntry[] = [];
-let mpfb2FemaleModels: PlayerModelEntry[] = [];
-
-interface MPFB2ManifestEntry {
-  key?: string;
-  path?: string;
-  heroPath?: string;
-  lodPath?: string;
-  band?: string;
-  gender?: string;
-}
-
-function isValidBand(b: unknown): b is AppearanceBand {
-  return b === 'white' || b === 'black' || b === 'asian' || b === 'north_african';
-}
-
-/**
- * Discovers optional Blender MPFB2 batch-generated athletes (`public/models/players/mpfb2/manifest.json`)
- * once per session. Silently no-ops if not generated yet so base pools work with zero errors.
- */
-export function preloadMPFB2Manifest(): Promise<void> {
-  if (mpfb2ManifestPromise) return mpfb2ManifestPromise;
-  mpfb2ManifestPromise = (async () => {
-    try {
-      if (typeof fetch !== 'function') return;
-      const res = await fetch(resolveAssetUrl('models/players/mpfb2/manifest.json'));
-      if (!res.ok) return;
-      const json = (await res.json()) as {
-        entries?: MPFB2ManifestEntry[];
-        male?: MPFB2ManifestEntry[];
-        female?: MPFB2ManifestEntry[];
-      };
-      const rawItems: MPFB2ManifestEntry[] = [
-        ...(Array.isArray(json?.entries) ? json.entries : []),
-        ...(Array.isArray(json?.male) ? json.male : []),
-        ...(Array.isArray(json?.female) ? json.female : []),
-      ];
-      if (rawItems.length === 0) return;
-      const males: PlayerModelEntry[] = [];
-      const females: PlayerModelEntry[] = [];
-      const seenKeys = new Set<string>();
-      for (const item of rawItems) {
-        const heroPath = item?.path || item?.heroPath;
-        if (!item?.key || !heroPath || !isValidBand(item.band) || seenKeys.has(item.key)) continue;
-        seenKeys.add(item.key);
-        const gender: 'male' | 'female' = item.gender === 'female' ? 'female' : 'male';
-        const entry: PlayerModelEntry = {
-          key: item.key,
-          path: heroPath,
-          lodPath: item.lodPath || undefined,
-          band: item.band,
-          gender,
-        };
-        if (gender === 'female') females.push(entry);
-        else males.push(entry);
-      }
-      mpfb2MaleModels = males;
-      mpfb2FemaleModels = females;
-    } catch {
-      // Optional local pack absent — continue cleanly with base player pools
-    }
-  })();
-  return mpfb2ManifestPromise;
-}
-
 function getActiveModelPool(
   effectiveSport: SportId,
   genderOverride?: 'male' | 'female'
 ): PlayerModelEntry[] {
-  const isFemale = genderOverride === 'female' || (!genderOverride && effectiveSport === 'womens_football');
+  const isFemale =
+    genderOverride === 'female' || (!genderOverride && effectiveSport === 'womens_football');
   if (isFemale) {
-    return mpfb2FemaleModels.length > 0
-      ? [...mpfb2FemaleModels, ...SOCCER_FEMALE_MODELS]
-      : SOCCER_FEMALE_MODELS;
+    return SOCCER_FEMALE_MODELS;
   }
-
-  const basePool = SPORT_PLAYER_MODEL_POOLS[effectiveSport] ?? SOCCER_MALE_MODELS;
-  // Keep specialized gear/swimwear pools for Ice Hockey & Water Polo
-  if (effectiveSport === 'water_polo' || effectiveSport === 'ice_hockey') {
-    return basePool;
-  }
-  return mpfb2MaleModels.length > 0 ? [...mpfb2MaleModels, ...basePool] : basePool;
+  return SPORT_PLAYER_MODEL_POOLS[effectiveSport] ?? SOCCER_MALE_MODELS;
 }
 
 function hashString(input: string): number {
@@ -623,18 +549,146 @@ export function crossFadeAction(
   return to;
 }
 
+export type HairToneHint = 'dark' | 'brown' | 'blonde';
+type AccessoryStyle = 'none' | 'wristbands' | 'wrist_tape' | 'shooter_sleeve' | 'armband';
+
+interface PlayerIdentityProfile {
+  variantIdx: number;
+  hairHex: string | null;
+  hairBlend: number;
+  hairLift: number;
+  skinBrightness: number;
+  skinWarmth: number;
+  cleatHex: string;
+  buildWidth: number;
+  buildDepth: number;
+  accessory: AccessoryStyle;
+  accessorySide: 'left' | 'right' | 'both';
+  accessoryColorHex: string;
+}
+
+const BAND_IDENTITY_PRESETS: Record<
+  AppearanceBand,
+  { hairHex: string | null; hairBlend: number; hairLift: number; skinBrightness: number; skinWarmth: number }[]
+> = {
+  white: [
+    { hairHex: null, hairBlend: 0, hairLift: 0, skinBrightness: 1.0, skinWarmth: 0.0 },
+    { hairHex: '#5C3A21', hairBlend: 0.46, hairLift: 0.08, skinBrightness: 0.96, skinWarmth: 0.02 },
+    { hairHex: '#C29B61', hairBlend: 0.56, hairLift: 0.22, skinBrightness: 1.04, skinWarmth: -0.01 },
+    { hairHex: '#7A4628', hairBlend: 0.48, hairLift: 0.12, skinBrightness: 0.93, skinWarmth: 0.025 },
+  ],
+  north_african: [
+    { hairHex: null, hairBlend: 0, hairLift: 0, skinBrightness: 1.0, skinWarmth: 0.0 },
+    { hairHex: '#3B2618', hairBlend: 0.36, hairLift: 0.05, skinBrightness: 0.94, skinWarmth: 0.02 },
+    { hairHex: '#4E3422', hairBlend: 0.4, hairLift: 0.07, skinBrightness: 1.05, skinWarmth: 0.01 },
+    { hairHex: null, hairBlend: 0, hairLift: 0, skinBrightness: 0.91, skinWarmth: 0.025 },
+  ],
+  asian: [
+    { hairHex: null, hairBlend: 0, hairLift: 0, skinBrightness: 1.0, skinWarmth: 0.0 },
+    { hairHex: '#3A271B', hairBlend: 0.34, hairLift: 0.05, skinBrightness: 1.04, skinWarmth: -0.01 },
+    { hairHex: '#553B29', hairBlend: 0.4, hairLift: 0.08, skinBrightness: 0.95, skinWarmth: 0.02 },
+    { hairHex: null, hairBlend: 0, hairLift: 0, skinBrightness: 0.97, skinWarmth: 0.015 },
+  ],
+  black: [
+    { hairHex: null, hairBlend: 0, hairLift: 0, skinBrightness: 1.0, skinWarmth: 0.0 },
+    { hairHex: '#4A3422', hairBlend: 0.28, hairLift: 0.05, skinBrightness: 1.06, skinWarmth: 0.015 },
+    { hairHex: '#281B12', hairBlend: 0.22, hairLift: 0.02, skinBrightness: 0.92, skinWarmth: 0.01 },
+    { hairHex: '#84643A', hairBlend: 0.34, hairLift: 0.1, skinBrightness: 0.98, skinWarmth: 0.02 },
+  ],
+};
+
+const PRO_CLEAT_COLORS = ['#F8FAFC', '#1E293B', '#A3E635', '#EF4444', '#38BDF8', '#F97316'];
+const BUILD_PROFILES: [number, number][] = [
+  [0.93, 0.94], // lean agile winger / guard
+  [1.0, 1.0],   // balanced pro athlete
+  [1.06, 1.04], // broad-shouldered center / defender
+  [0.97, 1.02], // compact strong midfielder
+];
+
+function resolvePlayerIdentityProfile(
+  seed: string,
+  band: AppearanceBand,
+  sportId: SportId,
+  primaryColor?: string,
+  secondaryColor?: string,
+  hairHint?: HairToneHint
+): PlayerIdentityProfile {
+  const h = hashString(`${seed}_${band}`);
+  const presets = BAND_IDENTITY_PRESETS[band] ?? BAND_IDENTITY_PRESETS.white;
+
+  let variantIdx = h % presets.length;
+  if (hairHint) {
+    if (hairHint === 'blonde' && band === 'white') variantIdx = 2;
+    else if (hairHint === 'brown') variantIdx = 1;
+    else if (hairHint === 'dark') variantIdx = 0;
+  }
+  const preset = presets[variantIdx] ?? presets[0];
+
+  const [buildWidth, buildDepth] = BUILD_PROFILES[(h >> 3) % BUILD_PROFILES.length];
+  const cleatHex = PRO_CLEAT_COLORS[(h >> 5) % PRO_CLEAT_COLORS.length];
+
+  // Authentic pro athletic accessories (skipped for ice hockey gloves & water polo swimmers)
+  let accessory: AccessoryStyle = 'none';
+  let accessorySide: 'left' | 'right' | 'both' = 'both';
+  let accessoryColorHex = '#F8FAFC';
+
+  if (sportId !== 'ice_hockey' && sportId !== 'water_polo') {
+    const accRoll = (h >> 7) % 10;
+    const isCourtArmSport =
+      sportId === 'basketball' || sportId === 'handball' || sportId === 'volleyball';
+    if (accRoll < 5) {
+      accessory = 'none';
+    } else if (accRoll === 5 || accRoll === 6) {
+      accessory = 'wrist_tape';
+      accessorySide = accRoll === 5 ? 'right' : 'both';
+      accessoryColorHex = '#F8FAFC';
+    } else if (accRoll === 7) {
+      accessory = 'wristbands';
+      accessorySide = sportId === 'tennis' ? 'both' : 'left';
+      accessoryColorHex = primaryColor || '#F8FAFC';
+    } else if (accRoll === 8) {
+      accessory = isCourtArmSport ? 'shooter_sleeve' : 'wristbands';
+      accessorySide = (h >> 11) % 2 === 0 ? 'right' : 'left';
+      accessoryColorHex = isCourtArmSport
+        ? secondaryColor || '#0F172A'
+        : primaryColor || '#F8FAFC';
+    } else {
+      accessory = sportId === 'tennis' ? 'wristbands' : 'armband';
+      accessorySide = 'left';
+      accessoryColorHex = '#FACC15';
+    }
+  }
+
+  return {
+    variantIdx,
+    hairHex: preset.hairHex,
+    hairBlend: preset.hairBlend,
+    hairLift: preset.hairLift,
+    skinBrightness: preset.skinBrightness,
+    skinWarmth: preset.skinWarmth,
+    cleatHex,
+    buildWidth,
+    buildDepth,
+    accessory,
+    accessorySide,
+    accessoryColorHex,
+  };
+}
+
 /**
  * Generates a cached PBR texture trio (`map`, `roughnessMap`, `bumpMap`) from an athlete's
  * diffuse map in a single fast canvas pass:
- * - Preserves warm skin tones and gives them soft athletic specular sheen (`roughness ~0.48`)
+ * - Preserves warm skin tones (including darker skin shadows) with subtle per-player undertone shifts
+ *   and soft athletic specular sheen (`roughness ~0.48`)
+ * - Applies natural band-authentic hair color variation so teammates never look like clones
  * - Tints neutral/light kit panels to `primaryHex` with matte woven athletic fabric (`roughness ~0.84`)
  *   plus subtle micro-weave `bumpMap` detail so jerseys never look like shiny plastic
- * - Keeps dark hair (`roughness ~0.76`) and boots (`roughness ~0.40`) distinct and realistic
  */
 function getEnhancedPlayerPBRMaps(
   sourceTex: THREE.Texture,
   cacheKey: string,
-  primaryHex?: string
+  primaryHex?: string,
+  identity?: PlayerIdentityProfile
 ): PlayerPBRMaps | null {
   const existing = tintedPbrCache.get(cacheKey);
   if (existing) return existing;
@@ -680,6 +734,15 @@ function getEnhancedPlayerPBRMaps(
     const tg = target?.g ?? 1;
     const tb = target?.b ?? 1;
 
+    const hairCol = identity?.hairHex ? new THREE.Color(identity.hairHex) : null;
+    const hr = hairCol?.r ?? 0;
+    const hg = hairCol?.g ?? 0;
+    const hb = hairCol?.b ?? 0;
+    const hairBlend = identity?.hairBlend ?? 0;
+    const hairLift = identity?.hairLift ?? 0;
+    const skinBright = identity?.skinBrightness ?? 1.0;
+    const skinWarmth = identity?.skinWarmth ?? 0.0;
+
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
@@ -700,12 +763,28 @@ function getEnhancedPlayerPBRMaps(
         const sat = maxC > 0.001 ? (maxC - minC) / maxC : 0;
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        // Preserve skin tones (warm red > green > blue with moderate saturation) & dark hair
-        const isSkin = r > 0.28 && r > g * 1.07 && g > b * 1.04 && sat > 0.14 && sat < 0.68;
-        const isDarkHairOrShoes = lum < 0.22;
+        // Classify skin (including deep warm shadows on darker skin tones), dark hair, and light kit fabric
+        const isSkin = r > 0.18 && r > g * 1.07 && g > b * 1.04 && sat > 0.14 && sat < 0.72;
+        const isDarkHairOrShoes = !isSkin && lum < 0.22;
         const isLightKitFabric = !isSkin && !isDarkHairOrShoes && sat < 0.24 && lum > 0.42;
 
-        if (target && isLightKitFabric) {
+        if (isSkin && (skinBright !== 1.0 || skinWarmth !== 0.0)) {
+          const sr = Math.max(0, Math.min(1, r * skinBright + skinWarmth));
+          const sg = Math.max(0, Math.min(1, g * skinBright + skinWarmth * 0.45));
+          const sb = Math.max(0, Math.min(1, b * skinBright - skinWarmth * 0.35));
+          data[i] = Math.round(sr * 255);
+          data[i + 1] = Math.round(sg * 255);
+          data[i + 2] = Math.round(sb * 255);
+        } else if (hairCol && hairBlend > 0 && isDarkHairOrShoes && lum > 0.025) {
+          // Gently tint dark hair strands while preserving root depth & natural shading
+          const strandShade = Math.min(1.15, lum * 2.4 + hairLift);
+          const nr = Math.min(1, r * (1 - hairBlend) + hr * strandShade * hairBlend);
+          const ng = Math.min(1, g * (1 - hairBlend) + hg * strandShade * hairBlend);
+          const nb = Math.min(1, b * (1 - hairBlend) + hb * strandShade * hairBlend);
+          data[i] = Math.round(nr * 255);
+          data[i + 1] = Math.round(ng * 255);
+          data[i + 2] = Math.round(nb * 255);
+        } else if (target && isLightKitFabric) {
           const shade = Math.min(1.08, lum * 1.05);
           const blend = 0.78;
           data[i] = Math.min(255, Math.round((r * (1 - blend) + tr * shade * blend) * 255));
@@ -769,6 +848,52 @@ function getEnhancedPlayerPBRMaps(
   }
 }
 
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Wraps a lightweight athletic band/sleeve coaxially around `parentBone -> childBone` using the
+ * child bone's exact local vector and inverse world scale — works identically on cm-scaled (0.01)
+ * and m-scaled (1.0) Mixamo rigs without ever floating, clipping, or distorting animations.
+ */
+function attachLimbBand(
+  parentBone: THREE.Object3D | null,
+  childBone: THREE.Object3D | null,
+  cfg: {
+    tStart: number;
+    tEnd: number;
+    radiusBottomM: number;
+    radiusTopM: number;
+    colorHex: string;
+  }
+): void {
+  if (!parentBone || !childBone || childBone.parent !== parentBone) return;
+  const childLocal = childBone.position.clone();
+  const localLen = childLocal.length();
+  if (localLen < 1e-4) return;
+
+  const worldScale = new THREE.Vector3();
+  parentBone.getWorldScale(worldScale);
+  const avgWorldScale = (worldScale.x + worldScale.y + worldScale.z) / 3;
+  if (avgWorldScale < 1e-5) return;
+  const invScale = 1 / avgWorldScale;
+
+  const segLenLocal = Math.max(localLen * Math.abs(cfg.tEnd - cfg.tStart), 0.025 * invScale);
+  const rTop = cfg.radiusTopM * invScale;
+  const rBot = cfg.radiusBottomM * invScale;
+  const geo = new THREE.CylinderGeometry(rTop, rBot, segLenLocal, 12, 1, false);
+  const mat = new THREE.MeshStandardMaterial({
+    color: cfg.colorHex,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(childLocal).multiplyScalar((cfg.tStart + cfg.tEnd) * 0.5);
+  mesh.quaternion.setFromUnitVectors(UP_AXIS, childLocal.clone().normalize());
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  parentBone.add(mesh);
+}
+
 export interface NormalizedPlayerRig {
   container: THREE.Group;
   modelRoot: THREE.Object3D;
@@ -817,15 +942,16 @@ export function applyOrganicHeroMotion(
  * - Strictly uses `SkeletonUtils.clone` after `updateMatrixWorld(true)`
  * - Runs `skeleton.update()` and `frustumCulled = false` on every `SkinnedMesh`
  * - Measures rig height strictly from Bone world positions (`(maxY - minY) * 1.08`) to prevent 100x scaling glitches
- * - Normalizes to `1.80m` (with optional height variance & athletic head/hand/basketball scaling)
+ * - Normalizes to `1.80m` (with optional height variance & athletic build diversity)
  * - Grounds boot soles flush on `y = 0`
- * - Applies skin-safe PBR albedo + per-pixel skin/cloth roughness + fabric micro-weave bump maps
+ * - Applies skin-safe PBR albedo + per-player hair/skin/cleat identity variations + bone-locked pro accessories
  */
 export async function instantiateNormalizedPlayer(opts: {
   sportId: SportId | 'pvp';
   seed: string;
   nationality?: string;
   appearanceBand?: AppearanceBand;
+  hairHint?: HairToneHint;
   gender?: 'male' | 'female';
   modelEntry?: PlayerModelEntry;
   qualityTier?: 'hero' | 'match';
@@ -843,6 +969,15 @@ export async function instantiateNormalizedPlayer(opts: {
       appearanceBand: opts.appearanceBand,
       gender: opts.gender,
     });
+
+  const identity = resolvePlayerIdentityProfile(
+    opts.seed,
+    opts.appearanceBand ?? entry.band,
+    effectiveSport,
+    opts.primaryColor,
+    opts.secondaryColor,
+    opts.hairHint
+  );
 
   let gltf: GLTF | null = null;
   let usedKey = entry.key;
@@ -879,6 +1014,9 @@ export async function instantiateNormalizedPlayer(opts: {
   let headBone: THREE.Object3D | null = null;
   let neckBone: THREE.Object3D | null = null;
   let spineBone: THREE.Object3D | null = null;
+  let leftArmBone: THREE.Object3D | null = null;
+  let leftForeArmBone: THREE.Object3D | null = null;
+  let rightForeArmBone: THREE.Object3D | null = null;
   let rightHandBone: THREE.Object3D | null = null;
   let leftHandBone: THREE.Object3D | null = null;
 
@@ -895,6 +1033,12 @@ export async function instantiateNormalizedPlayer(opts: {
         neckBone = obj;
       } else if (cleanBone === 'spine1' || (!spineBone && cleanBone === 'spine')) {
         spineBone = obj;
+      } else if (cleanBone === 'leftarm' || cleanBone === 'upperarml') {
+        leftArmBone = obj;
+      } else if (cleanBone === 'leftforearm' || cleanBone === 'lowerarml') {
+        leftForeArmBone = obj;
+      } else if (cleanBone === 'rightforearm' || cleanBone === 'lowerarmr') {
+        rightForeArmBone = obj;
       } else if (cleanBone === 'righthand' || cleanBone === 'handr' || cleanBone === 'rhand') {
         rightHandBone = obj;
       } else if (cleanBone === 'lefthand' || cleanBone === 'handl' || cleanBone === 'lhand') {
@@ -920,10 +1064,12 @@ export async function instantiateNormalizedPlayer(opts: {
         mat.metalness = Math.min(0.12, mat.metalness ?? 0.04);
         const nameLower = `${mesh.name} ${mat.name}`.toLowerCase();
 
-        // Preserve skin/hair/eyes, tint neutral jersey panels, AND apply per-pixel PBR skin/cloth roughness + bump
+        // Preserve skin/hair/eyes, apply per-player hair/skin variety, tint kit panels, and add PBR roughness/bump
         if (mat.map && !/eye|teeth|tongue|lash/i.test(nameLower)) {
-          const cacheKey = `${usedKey}_${mesh.name}_${idx}_${opts.primaryColor ?? 'raw'}`;
-          const pbr = getEnhancedPlayerPBRMaps(mat.map, cacheKey, opts.primaryColor);
+          const isShoeMesh = /shoe|boot|cleat|sneaker|footwear/i.test(nameLower);
+          const tintHex = isShoeMesh ? identity.cleatHex : opts.primaryColor;
+          const cacheKey = `${usedKey}_${mesh.name}_${idx}_${tintHex ?? 'raw'}_v${identity.variantIdx}`;
+          const pbr = getEnhancedPlayerPBRMaps(mat.map, cacheKey, tintHex, isShoeMesh ? undefined : identity);
           if (pbr) {
             mat.map = pbr.map;
             mat.roughness = 1.0;
@@ -947,6 +1093,12 @@ export async function instantiateNormalizedPlayer(opts: {
         ) {
           mat.color.set(opts.secondaryColor);
           mat.roughness = 0.82;
+        } else if (!mat.map && /shoe|boot|cleat|sneaker/i.test(nameLower)) {
+          mat.color.set(identity.cleatHex);
+          mat.roughness = 0.42;
+        } else if (!mat.map && identity.hairHex && /hair|beard|brow/i.test(nameLower)) {
+          mat.color.set(identity.hairHex);
+          mat.roughness = 0.72;
         }
         return mat;
       });
@@ -993,6 +1145,66 @@ export async function instantiateNormalizedPlayer(opts: {
     }
   }
 
+  // Mount bone-locked pro athletic accessories (wrist tape, wristbands, shooter sleeves, captain armband)
+  cloned.updateMatrixWorld(true);
+  if (identity.accessory === 'wrist_tape') {
+    if (identity.accessorySide === 'left' || identity.accessorySide === 'both') {
+      attachLimbBand(leftForeArmBone, leftHandBone, {
+        tStart: 0.84,
+        tEnd: 0.96,
+        radiusBottomM: 0.038,
+        radiusTopM: 0.036,
+        colorHex: identity.accessoryColorHex,
+      });
+    }
+    if (identity.accessorySide === 'right' || identity.accessorySide === 'both') {
+      attachLimbBand(rightForeArmBone, rightHandBone, {
+        tStart: 0.84,
+        tEnd: 0.96,
+        radiusBottomM: 0.038,
+        radiusTopM: 0.036,
+        colorHex: identity.accessoryColorHex,
+      });
+    }
+  } else if (identity.accessory === 'wristbands') {
+    if (identity.accessorySide === 'left' || identity.accessorySide === 'both') {
+      attachLimbBand(leftForeArmBone, leftHandBone, {
+        tStart: 0.78,
+        tEnd: 0.94,
+        radiusBottomM: 0.041,
+        radiusTopM: 0.039,
+        colorHex: identity.accessoryColorHex,
+      });
+    }
+    if (identity.accessorySide === 'right' || identity.accessorySide === 'both') {
+      attachLimbBand(rightForeArmBone, rightHandBone, {
+        tStart: 0.78,
+        tEnd: 0.94,
+        radiusBottomM: 0.041,
+        radiusTopM: 0.039,
+        colorHex: identity.accessoryColorHex,
+      });
+    }
+  } else if (identity.accessory === 'shooter_sleeve') {
+    const sleeveForearm = identity.accessorySide === 'left' ? leftForeArmBone : rightForeArmBone;
+    const sleeveHand = identity.accessorySide === 'left' ? leftHandBone : rightHandBone;
+    attachLimbBand(sleeveForearm, sleeveHand, {
+      tStart: 0.14,
+      tEnd: 0.88,
+      radiusBottomM: 0.048,
+      radiusTopM: 0.037,
+      colorHex: identity.accessoryColorHex,
+    });
+  } else if (identity.accessory === 'armband') {
+    attachLimbBand(leftArmBone, leftForeArmBone, {
+      tStart: 0.48,
+      tEnd: 0.64,
+      radiusBottomM: 0.059,
+      radiusTopM: 0.056,
+      colorHex: identity.accessoryColorHex,
+    });
+  }
+
   // Athletic proportion polish (subtly trims oversized default heads/hands on generated rigs)
   if (headBone) {
     (headBone as THREE.Object3D).scale.multiplyScalar(0.88);
@@ -1007,12 +1219,20 @@ export async function instantiateNormalizedPlayer(opts: {
   const container = new THREE.Group();
   container.add(cloned);
 
-  // Sport-tuned athletic build + optional roster height variance (0.93–1.07)
+  // Sport-tuned athletic build + per-player shoulder/chest silhouette + height variance
   const variance = opts.heightVariance ?? 1.0;
   if (effectiveSport === 'basketball') {
-    container.scale.set(0.94 * variance, 1.09 * variance, 0.94 * variance);
+    container.scale.set(
+      0.94 * variance * identity.buildWidth,
+      1.09 * variance,
+      0.94 * variance * identity.buildDepth
+    );
   } else {
-    container.scale.set(0.95 * variance, 1.05 * variance, 0.95 * variance);
+    container.scale.set(
+      0.95 * variance * identity.buildWidth,
+      1.05 * variance,
+      0.95 * variance * identity.buildDepth
+    );
   }
 
   const mixer = new THREE.AnimationMixer(cloned);

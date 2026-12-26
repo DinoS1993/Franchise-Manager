@@ -10,7 +10,6 @@ import {
   instantiateNormalizedPlayer,
   loadSharedAnimationClips,
   pickSquadModelEntries,
-  preloadMPFB2Manifest,
 } from '../../three/playerAssetManager';
 import { createReal3DInstancedCrowd, mountReal3DGrandstands } from '../../three/crowd3D';
 import { getGraphicsQuality, makeContactShadow } from '../../three/renderCore';
@@ -2119,7 +2118,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const hasExplicitCustom = modelUrl !== '/models/athlete.glb' || Boolean(persistedCustom);
 
       if (!hasExplicitCustom) {
-        const [sharedClips] = await Promise.all([loadSharedAnimationClips(), preloadMPFB2Manifest()]);
+        const [sharedClips] = await Promise.all([loadSharedAnimationClips()]);
         if (disposed) return;
         const squadEntries = pickSquadModelEntries(sportId, allPlayers.length, `${sportId}_match`);
         const rigs = await Promise.all(

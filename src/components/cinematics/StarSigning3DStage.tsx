@@ -21,7 +21,6 @@ import {
   instantiateNormalizedPlayer,
   loadCachedGLB,
   loadSharedAnimationClips,
-  preloadMPFB2Manifest,
 } from '../../three/playerAssetManager';
 import { createFull3DVenueEnvironment } from '../../three/venue3DBuilder';
 import type { ClubIdentity, SportId } from '../../types/game';
@@ -618,9 +617,6 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     };
 
     void (async () => {
-      await preloadMPFB2Manifest();
-      if (disposed) return;
-
       const seed = `${payload.athlete.id}_${payload.athlete.name}`;
       const portraitMeta = resolveAthletePortraitMeta(payload.athlete);
       const [rig, clips] = await Promise.all([
@@ -629,6 +625,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
           seed,
           nationality: portraitMeta.nationality,
           appearanceBand: portraitMeta.appearanceBand,
+          hairHint: portraitMeta.hairHint,
           gender: portraitMeta.isFemale ? 'female' : 'male',
           qualityTier: 'hero',
           primaryColor: kit.primary,
