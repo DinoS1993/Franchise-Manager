@@ -286,23 +286,13 @@ function buildLuxuryFallbackPressStudio(
  * Sculpted 3D Presentation Dais for Act 3 Stadium/Arena Unveiling so the athlete stands
  * cleanly grounded inside the real 3D stadium, arena, or aquatic hall (zero flat sticker floor!).
  */
-function buildUnveilingDais(sportId: SportId, clubPrimary: string): THREE.Group {
+function buildUnveilingDais(_sportId: SportId, clubPrimary: string): THREE.Group {
   const dais = new THREE.Group();
   const darkMetal = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.28, metalness: 0.78 });
   const chrome = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.2, metalness: 0.9 });
 
-  if (sportId === 'water_polo') {
-    // Architectural floating tiled poolside presentation pier cleanly supporting the dais (top at y = 0.08, zero z-fighting with base top at y = 0.18!)
-    const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(3.3, 0.24, 3.3),
-      new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.28, metalness: 0.12 })
-    );
-    deck.position.y = -0.04;
-    dais.add(deck);
-  }
-
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.7, 0.18, 48), darkMetal);
-  base.position.y = 0.09;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.7, 0.172, 48), darkMetal);
+  base.position.y = 0.094;
   dais.add(base);
 
   const rim = new THREE.Mesh(

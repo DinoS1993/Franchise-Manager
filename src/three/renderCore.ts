@@ -349,6 +349,9 @@ export function makeContactShadow(radius = 0.65, opacity = 0.72): THREE.Mesh {
     transparent: true,
     opacity,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), mat);
   mesh.rotation.x = -Math.PI / 2;

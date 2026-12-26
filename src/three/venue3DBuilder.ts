@@ -531,15 +531,130 @@ export function createFull3DVenueEnvironment(params: {
   let surf: ReturnType<typeof createTiledSurfaceMaps> | null = null;
 
   if (isPool) {
+    // Redesign Water Polo ceremony venues so players & trophy podium stand on a SOLID dry
+    // Olympic Aquatic Center poolside promenade deck (z = -3.65..+14.35, y = 0.0), while the
+    // gleaming recessed 3D swimming pool stretches cleanly BEHIND the stage (z = -4.07..-11.07)!
+    const tileCanvas = document.createElement('canvas');
+    tileCanvas.width = 512;
+    tileCanvas.height = 512;
+    const tctx = tileCanvas.getContext('2d')!;
+    tctx.fillStyle = '#334155';
+    tctx.fillRect(0, 0, 512, 512);
+    const tileRand = seededRand(9021);
+    const tGrid = 8;
+    const tStep = 512 / tGrid;
+    for (let gx = 0; gx < tGrid; gx++) {
+      for (let gy = 0; gy < tGrid; gy++) {
+        const lum = 68 + Math.floor((tileRand() - 0.5) * 16);
+        tctx.fillStyle = `rgb(${lum}, ${lum + 12}, ${lum + 24})`;
+        tctx.fillRect(gx * tStep + 2, gy * tStep + 2, tStep - 4, tStep - 4);
+      }
+    }
+    for (let i = 0; i < 1600; i++) {
+      const sx = tileRand() * 512;
+      const sy = tileRand() * 512;
+      tctx.fillStyle = tileRand() > 0.5 ? 'rgba(226,232,240,0.08)' : 'rgba(15,23,42,0.12)';
+      tctx.fillRect(sx, sy, 2, 2);
+    }
+    tctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+    tctx.lineWidth = 3;
+    for (let i = 0; i <= tGrid; i++) {
+      const p = i * tStep;
+      tctx.beginPath();
+      tctx.moveTo(p, 0);
+      tctx.lineTo(p, 512);
+      tctx.moveTo(0, p);
+      tctx.lineTo(512, p);
+      tctx.stroke();
+    }
+    const deckTex = new THREE.CanvasTexture(tileCanvas);
+    deckTex.colorSpace = THREE.SRGBColorSpace;
+    deckTex.wrapS = THREE.RepeatWrapping;
+    deckTex.wrapT = THREE.RepeatWrapping;
+    deckTex.repeat.set(16, 7);
+    deckTex.anisotropy = 8;
+
+    const poolDeckMat = new THREE.MeshStandardMaterial({
+      map: deckTex,
+      roughness: 0.38,
+      metalness: 0.1,
+    });
+    const copingMat = new THREE.MeshStandardMaterial({
+      color: '#CBD5E1',
+      roughness: 0.3,
+      metalness: 0.12,
+    });
+    const grateMat = new THREE.MeshStandardMaterial({
+      color: '#64748B',
+      roughness: 0.24,
+      metalness: 0.82,
+    });
+    const clubTrimMat = new THREE.MeshStandardMaterial({
+      color: club.primaryColor,
+      emissive: new THREE.Color(club.primaryColor),
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+    });
+    const frontDeckGeo = new THREE.BoxGeometry(44, 0.8, 18.7);
+    const rearDeckGeo = new THREE.BoxGeometry(44, 0.8, 6.2);
+    const sideDeckGeo = new THREE.BoxGeometry(10, 0.8, 6.6);
+    const copingGeo = new THREE.BoxGeometry(44, 0.08, 0.42);
+    const grateGeo = new THREE.BoxGeometry(44, 0.016, 0.18);
+    const trimGeo = new THREE.BoxGeometry(44, 0.012, 0.07);
+    disposables.push(
+      deckTex,
+      poolDeckMat,
+      copingMat,
+      grateMat,
+      clubTrimMat,
+      frontDeckGeo,
+      rearDeckGeo,
+      sideDeckGeo,
+      copingGeo,
+      grateGeo,
+      trimGeo
+    );
+
+    // Solid dry poolside ceremony deck (top strictly at y = 0.0 from z = -4.35 to +14.35 — clears entire r=4.1m stage!)
+    const frontDeck = new THREE.Mesh(frontDeckGeo, poolDeckMat);
+    frontDeck.position.set(0, -0.4, 5.0);
+    frontDeck.receiveShadow = true;
+    root.add(frontDeck);
+
+    // Crisp white ceramic pool lip + brushed stainless drainage grate + subtle club edge stripe
+    const frontCoping = new THREE.Mesh(copingGeo, copingMat);
+    frontCoping.position.set(0, -0.025, -4.56);
+    frontCoping.receiveShadow = true;
+    const frontGrate = new THREE.Mesh(grateGeo, grateMat);
+    frontGrate.position.set(0, 0.004, -4.24);
+    const frontTrim = new THREE.Mesh(trimGeo, clubTrimMat);
+    frontTrim.position.set(0, 0.004, -4.11);
+    root.add(frontCoping, frontGrate, frontTrim);
+
+    // Recessed gleaming 3D Olympic swimming pool positioned cleanly BEHIND the poolside deck (z = -4.77..-11.37)
+    const poolLength = Math.max(halfL * 2, 26.4);
+    const poolWidth = 6.6;
+    const poolCenterZ = -8.07;
     waterPool = createWaterPoloPool3D({
-      length: halfL * 2,
-      width: halfW * 2,
+      length: poolLength,
+      width: poolWidth,
       depth: 1.55,
-      deckBorder: 2.2,
+      deckBorder: 0,
       showZones: true,
     });
-    waterPool.group.position.y = -0.12;
+    waterPool.group.position.set(0, -0.14, poolCenterZ);
     root.add(waterPool.group);
+
+    // Matching far-side Olympic deck & side aprons framing the recessed pool cleanly up to the stands (zero overlap!)
+    const rearCoping = new THREE.Mesh(copingGeo, copingMat);
+    rearCoping.position.set(0, -0.025, -11.58);
+    const rearDeck = new THREE.Mesh(rearDeckGeo, poolDeckMat);
+    rearDeck.position.set(0, -0.4, -14.89);
+    const leftDeck = new THREE.Mesh(sideDeckGeo, poolDeckMat);
+    leftDeck.position.set(-(poolLength * 0.5 + 5), -0.4, poolCenterZ);
+    const rightDeck = new THREE.Mesh(sideDeckGeo, poolDeckMat);
+    rightDeck.position.set(poolLength * 0.5 + 5, -0.4, poolCenterZ);
+    root.add(rearCoping, rearDeck, leftDeck, rightDeck);
   } else {
     surf = createTiledSurfaceMaps(sportId);
     disposables.push(surf.map, surf.bumpMap);
@@ -581,7 +696,7 @@ export function createFull3DVenueEnvironment(params: {
   disposables.push(ledTex);
 
   // Curved glowing LED fascia hugging the foot of the stadium stands
-  const bowlRadius = Math.max(halfW + 1.5, 11.4);
+  const bowlRadius = Math.max(halfW + 1.5, isPool ? 12.6 : 11.4);
   const bowlHeight = 13.6;
   const rAvg = bowlRadius + 3.2;
   const arcLen = bowlHeight * 2.5;
@@ -622,21 +737,20 @@ export function createFull3DVenueEnvironment(params: {
   root.add(frontRail);
 
   if (isPool) {
-    const deckMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.28, metalness: 0.1 });
-    const blkMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.38, metalness: 0.55 });
-    disposables.push(deckMat, blkMat);
-    const copingGeo = new THREE.BoxGeometry(halfL * 1.8, 0.24, 2.2);
-    disposables.push(copingGeo);
-    const coping = new THREE.Mesh(copingGeo, deckMat);
-    coping.position.set(0, -0.02, -(bowlRadius - 1.2));
-    root.add(coping);
-    const blkGeo = new THREE.BoxGeometry(0.54, 0.54, 0.64);
-    disposables.push(blkGeo);
+    // 6 Olympic starting blocks mounted cleanly along the far pool coping (zero overlapping coping slab!)
+    const blkMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.36, metalness: 0.55 });
+    const blkTopMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.35, metalness: 0.15 });
+    const blkGeo = new THREE.BoxGeometry(0.54, 0.48, 0.62);
+    const blkTopGeo = new THREE.BoxGeometry(0.56, 0.06, 0.66);
+    disposables.push(blkMat, blkTopMat, blkGeo, blkTopGeo);
     for (let i = 0; i < 6; i++) {
       const bx = -7.5 + i * 3.0;
       const blk = new THREE.Mesh(blkGeo, blkMat);
-      blk.position.set(bx, 0.32, -(bowlRadius - 0.85));
-      root.add(blk);
+      blk.position.set(bx, 0.24, -11.68);
+      const top = new THREE.Mesh(blkTopGeo, blkTopMat);
+      top.position.set(bx, 0.5, -11.68);
+      top.rotation.x = 0.14;
+      root.add(blk, top);
     }
   }
 

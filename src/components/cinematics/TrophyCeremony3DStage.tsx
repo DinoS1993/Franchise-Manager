@@ -155,8 +155,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     keyLight.shadow.camera.right = 5.5;
     keyLight.shadow.camera.top = 5.5;
     keyLight.shadow.camera.bottom = -5.5;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.022;
+    keyLight.shadow.bias = -0.0008;
+    keyLight.shadow.normalBias = 0.036;
     keyLight.shadow.radius = 3.5;
     scene.add(keyLight);
 
@@ -168,8 +168,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     clubAccent.position.set(0, 3.4, -3.4);
     scene.add(clubAccent);
 
-    const podiumShadow = makeContactShadow(4.8, 0.82);
-    podiumShadow.position.y = 0.01;
+    const podiumShadow = makeContactShadow(4.8, 0.72);
+    podiumShadow.position.y = 0.006;
     scene.add(podiumShadow);
 
     // Front Stage LED banner texture (`CHAMPIONS · CLUB NAME`)
@@ -183,14 +183,47 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     });
 
     // Sculpted Architectural Championship Stage (swaps seamlessly to Cycles-baked `trophy-podium-baked.glb` when present)
+    // Raised by 0.012m above y=0 floor/poolside deck so LowerTier base NEVER coplanar-flickers!
+    const STAGE_Y_OFFSET = 0.012;
     const podiumHolder = new THREE.Group();
+    podiumHolder.position.y = STAGE_Y_OFFSET;
     scene.add(podiumHolder);
     const fallbackPodium = buildArchitecturalTrophyStage(club, stageLedTex);
     fallbackPodium.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (m.isMesh) m.receiveShadow = true;
+      if (m.isMesh) {
+        m.receiveShadow = true;
+        m.castShadow = false;
+      }
     });
     podiumHolder.add(fallbackPodium);
+
+    // Solid architectural brushed-titanium footing plinths anchoring both curved ends of the overhead arch cleanly onto the deck!
+    const archFootingMat = new THREE.MeshStandardMaterial({
+      color: '#1E293B',
+      roughness: 0.34,
+      metalness: 0.72,
+    });
+    const archCapMat = new THREE.MeshStandardMaterial({
+      color: '#94A3B8',
+      roughness: 0.24,
+      metalness: 0.86,
+    });
+    for (const side of [-1, 1]) {
+      const footing = new THREE.Group();
+      const basePlate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.76), archFootingMat);
+      basePlate.position.y = 0.07;
+      basePlate.receiveShadow = true;
+      const column = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, 0.56), archFootingMat);
+      column.position.y = 0.5;
+      column.receiveShadow = true;
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.08, 0.62), archCapMat);
+      collar.position.y = 0.9;
+      footing.add(basePlate, column, collar);
+      footing.position.set(side * 4.2, STAGE_Y_OFFSET, -2.45);
+      scene.add(footing);
+    }
+
     scene.add(buildArchSpotlightCones(club.primaryColor));
     venueHandle.triggerCrowdReaction(0.85);
 
@@ -204,6 +237,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.receiveShadow = true;
+        mesh.castShadow = false;
         const n = mesh.name.toLowerCase();
         if (n.includes('ringclub')) {
           mesh.material = new THREE.MeshStandardMaterial({
@@ -261,7 +295,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
     // Center Trophy Mount (normalized `public/models/stadiums/trophy.glb` @ 0.95m tall)
     const trophyMount = new THREE.Group();
-    trophyMount.position.set(0, 1.02, 0);
+    trophyMount.position.set(0, 1.02 + STAGE_Y_OFFSET, 0);
     scene.add(trophyMount);
     const fallbackTrophy = create3DTrophyMesh(payload.category);
     fallbackTrophy.scale.setScalar(0.85);
@@ -341,14 +375,14 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         const angle = -Math.PI * 0.42 + t * (Math.PI * 0.84);
         const x = Math.sin(angle) * 1.95;
         const z = -Math.cos(angle) * 1.15 - 0.65;
-        placements.push({ x, y: 0.4, z, yaw: Math.atan2(-x * 0.22, 4.5 - z) });
+        placements.push({ x, y: 0.4 + STAGE_Y_OFFSET, z, yaw: Math.atan2(-x * 0.22, 4.5 - z) });
       }
       for (let i = 0; i < backCount; i++) {
         const t = backCount === 1 ? 0.5 : i / (backCount - 1);
         const angle = -Math.PI * 0.48 + t * (Math.PI * 0.96);
         const x = Math.sin(angle) * 3.12;
         const z = -Math.cos(angle) * 1.52 - 1.32;
-        placements.push({ x, y: 0.22, z, yaw: Math.atan2(-x * 0.2, 4.8 - z) });
+        placements.push({ x, y: 0.22 + STAGE_Y_OFFSET, z, yaw: Math.atan2(-x * 0.2, 4.8 - z) });
       }
 
       const rigs = await Promise.all(

@@ -121,12 +121,14 @@ const WATER_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform vec2 uHalfSize;
   varying vec3 vWorldPos;
+  varying vec2 vLocalXZ;
   varying vec2 vUv;
   varying float vWaveH;
 
   void main() {
     vUv = uv;
     vec3 pos = position;
+    vLocalXZ = pos.xz;
     vec4 wp = modelMatrix * vec4(pos, 1.0);
 
     // Multi-directional gentle Olympic pool surface undulations
@@ -135,9 +137,9 @@ const WATER_VERTEX_SHADER = /* glsl */ `
     float w3 = cos((wp.x * 1.25 + wp.z * 0.92) + uTime * 3.1);
     float waveH = (w1 * 0.022 + w2 * 0.015 + w3 * 0.009);
 
-    // Dampen vertical displacement smoothly at the pool wall edges
-    float edgeX = smoothstep(0.0, 0.9, uHalfSize.x - abs(wp.x));
-    float edgeZ = smoothstep(0.0, 0.9, uHalfSize.y - abs(wp.z));
+    // Dampen vertical displacement smoothly at the local pool wall edges
+    float edgeX = smoothstep(0.0, 0.9, uHalfSize.x - abs(pos.x));
+    float edgeZ = smoothstep(0.0, 0.9, uHalfSize.y - abs(pos.z));
     waveH *= edgeX * edgeZ;
 
     wp.y += waveH;
@@ -154,6 +156,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform int uRippleCount;
 
   varying vec3 vWorldPos;
+  varying vec2 vLocalXZ;
   varying vec2 vUv;
   varying float vWaveH;
 
@@ -303,8 +306,8 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     waterCol += vec3(0.56, 0.93, 1.0) * caustic;
     waterCol = mix(waterCol, skyReflect, fresnel * 0.48);
 
-    // Subtle organic meniscus foam along all 4 inner pool walls
-    float edgeDist = min(uHalfSize.x - abs(p.x), uHalfSize.y - abs(p.y));
+    // Subtle organic meniscus foam along all 4 inner pool walls (local pool space!)
+    float edgeDist = min(uHalfSize.x - abs(vLocalXZ.x), uHalfSize.y - abs(vLocalXZ.y));
     float wallFoam = (1.0 - smoothstep(0.0, 0.38, edgeDist)) * (0.22 + 0.24 * nFast);
     foam = clamp(foam + wallFoam, 0.0, 0.95);
 
