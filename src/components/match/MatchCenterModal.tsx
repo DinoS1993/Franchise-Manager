@@ -611,7 +611,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-2 backdrop-blur-md sm:p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-2 sm:p-3"
       role="dialog"
       aria-modal="true"
       aria-label="3D Live Broadcast Match Center"
@@ -772,7 +772,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               )}
 
               {/* Compact TV Broadcast Scorebug */}
-              <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-slate-950/92 px-2.5 py-1 shadow-xl backdrop-blur-md">
+              <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-slate-950/92 px-2.5 py-1 shadow-xl">
                 <div className="flex items-center gap-1">
                   <span
                     className="h-3 w-1.5 rounded-sm"
@@ -827,7 +827,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
               {/* Pre-Match Kickoff Prompt (Always Visible in BOTH TV Broadcast & 3D Engine) */}
               {!teamTalkDone && !isReplay && !isFinished && !playing && (
-                <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-lg border border-amber-400/70 bg-slate-950/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+                <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-lg border border-amber-400/70 bg-slate-950/95 px-3 py-1.5 shadow-2xl">
                   <div className="min-w-0">
                     <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
                       Ready for Kickoff
@@ -852,7 +852,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
               {/* Half-Time / Period-Break Auto-Pause Coaching Banner */}
               {periodBreakPrompt && !isFinished && !playing && (
-                <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-lg border border-sky-400/70 bg-slate-950/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+                <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-lg border border-sky-400/70 bg-slate-950/95 px-3 py-1.5 shadow-2xl">
                   <div className="min-w-0">
                     <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
                       Tactical Break · Paused
@@ -1053,7 +1053,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
             {/* Authentic Sport-Rule Substitution Drawer (pick OUT starter -> pick IN bench player) */}
             {subsOpen && !isFinished && (
-              <div className="absolute inset-x-3 bottom-14 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl backdrop-blur-md">
+              <div className="absolute inset-x-3 bottom-14 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl">
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <div>
                     <p className="font-bold text-white">Live Substitution Bench · Clock Paused</p>

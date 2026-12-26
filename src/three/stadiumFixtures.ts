@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadCachedGLB } from './playerAssetManager';
+import { markSharedAsset } from './renderCore';
 
 export interface StadiumFixtureHandle {
   group: THREE.Group;
@@ -13,10 +14,33 @@ const STADIUM_FIXTURE_PATHS = {
   jumbotron: '/models/stadiums/jumbotron.glb',
 } as const;
 
+const squareNetTexCache = new Map<string, THREE.CanvasTexture>();
+let cachedHandballPostTex: THREE.CanvasTexture | null = null;
+let cachedBackboardTex: THREE.CanvasTexture | null = null;
+
+interface GoalOrientationMeta {
+  mouthIsX: boolean;
+  widthSpan: number;
+  heightSpan: number;
+  backSign: 1 | -1;
+}
+const goalOrientationCache = new Map<string, GoalOrientationMeta>();
+
+interface HoopOrientationMeta {
+  dx: number;
+  dz: number;
+  rawH: number;
+}
+const hoopOrientationCache = new Map<string, HoopOrientationMeta>();
+
 /**
  * Crisp white square-mesh netting texture (ZERO ugly diagonal wireframe triangles!).
  */
 function createSquareNetTexture(cols = 24, rows = 14): THREE.CanvasTexture {
+  const key = `${cols}_${rows}`;
+  const cached = squareNetTexCache.get(key);
+  if (cached) return cached;
+
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
@@ -42,6 +66,8 @@ function createSquareNetTexture(cols = 24, rows = 14): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  markSharedAsset(tex);
+  squareNetTexCache.set(key, tex);
   return tex;
 }
 
@@ -49,6 +75,7 @@ function createSquareNetTexture(cols = 24, rows = 14): THREE.CanvasTexture {
  * Authentic IHF/EHF alternating red-and-white striped Handball goalpost texture.
  */
 function createHandballPostTexture(): THREE.CanvasTexture {
+  if (cachedHandballPostTex) return cachedHandballPostTex;
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 512;
@@ -63,6 +90,8 @@ function createHandballPostTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  markSharedAsset(tex);
+  cachedHandballPostTex = tex;
   return tex;
 }
 
@@ -70,6 +99,7 @@ function createHandballPostTexture(): THREE.CanvasTexture {
  * Tempered-glass NBA/EuroLeague basketball backboard texture with crisp white border & shooter's box.
  */
 function createBackboardTexture(): THREE.CanvasTexture {
+  if (cachedBackboardTex) return cachedBackboardTex;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 320;
@@ -94,33 +124,21 @@ function createBackboardTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  markSharedAsset(tex);
+  cachedBackboardTex = tex;
   return tex;
 }
 
 /**
- * Automatically detects goal width axis, depth axis, and net-back direction via a bidirectional
- * raycast grid through the open central goal mouth (immune to high-poly front posts/crossbars
- * skewing naive vertex centroids!), rotates the GLB cleanly so its open mouth faces center
- * pitch/pool (`-side * +X`), normalizes width, grounds `min.y` to `groundY`, and seats the
- * front posts squarely on `goalLineX`.
+ * Detects goal orientation ONCE per raw GLB scene (mouth axis, width/height spans, and rear net side)
+ * and caches the result so subsequent goals & matches skip the 40-ray bidirectional raycast grid completely.
  */
-function normalizeAndOrientGoalGLB(
-  rawScene: THREE.Object3D,
-  opts: {
-    side: -1 | 1;
-    targetWidth: number;
-    targetHeightMax: number;
-    groundY: number;
-    goalLineX: number;
-  }
-): THREE.Group {
-  const wrapper = new THREE.Group();
-  const pivot = new THREE.Group();
-  const clone = rawScene.clone(true);
-  pivot.add(clone);
-  pivot.updateMatrixWorld(true);
+function detectGoalOrientationMeta(rawScene: THREE.Object3D): GoalOrientationMeta {
+  const cached = goalOrientationCache.get(rawScene.uuid);
+  if (cached) return cached;
 
-  const rawBox = new THREE.Box3().setFromObject(pivot);
+  rawScene.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(rawScene);
   const rawSize = rawBox.getSize(new THREE.Vector3());
   const rawCenter = rawBox.getCenter(new THREE.Vector3());
 
@@ -156,7 +174,7 @@ function normalizeAndOrientGoalGLB(
           rayDir.set(dirSign, 0, 0);
         }
         raycaster.set(rayOrigin, rayDir);
-        const hits = raycaster.intersectObject(pivot, true);
+        const hits = raycaster.intersectObject(rawScene, true);
         for (const hit of hits) {
           rayDepthSum += mouthIsX ? hit.point.z : hit.point.x;
           rayHitCount++;
@@ -188,7 +206,7 @@ function normalizeAndOrientGoalGLB(
     let areaDepthSum = 0;
     let totalArea = 0;
 
-    pivot.traverse((obj) => {
+    rawScene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
       const pos = mesh.geometry.getAttribute('position');
@@ -236,7 +254,7 @@ function normalizeAndOrientGoalGLB(
     let depthSum = 0;
     let depthCount = 0;
     const v = new THREE.Vector3();
-    pivot.traverse((obj) => {
+    rawScene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
       const pos = mesh.geometry.getAttribute('position');
@@ -251,7 +269,34 @@ function normalizeAndOrientGoalGLB(
     detectedBackDepth = depthCount > 0 ? depthSum / depthCount : centerDepth;
   }
 
-  const backSign = detectedBackDepth >= centerDepth ? 1 : -1;
+  const backSign: 1 | -1 = detectedBackDepth >= centerDepth ? 1 : -1;
+  const meta: GoalOrientationMeta = { mouthIsX, widthSpan, heightSpan, backSign };
+  goalOrientationCache.set(rawScene.uuid, meta);
+  return meta;
+}
+
+/**
+ * Automatically detects goal width axis, depth axis, and net-back direction via a cached bidirectional
+ * raycast grid through the open central goal mouth (immune to high-poly front posts/crossbars
+ * skewing naive vertex centroids!), rotates the GLB cleanly so its open mouth faces center
+ * pitch/pool (`-side * +X`), normalizes width, grounds `min.y` to `groundY`, and seats the
+ * front posts squarely on `goalLineX`.
+ */
+function normalizeAndOrientGoalGLB(
+  rawScene: THREE.Object3D,
+  opts: {
+    side: -1 | 1;
+    targetWidth: number;
+    targetHeightMax: number;
+    groundY: number;
+    goalLineX: number;
+  }
+): THREE.Group {
+  const { mouthIsX, widthSpan, heightSpan, backSign } = detectGoalOrientationMeta(rawScene);
+  const wrapper = new THREE.Group();
+  const pivot = new THREE.Group();
+  const clone = rawScene.clone(true);
+  pivot.add(clone);
 
   // Compute Y rotation so the back of the net points OUTWARD (`opts.side * +X`) and mouth opens INWARD (`-opts.side * +X`)
   let rotY = 0;
@@ -286,24 +331,12 @@ function normalizeAndOrientGoalGLB(
   return wrapper;
 }
 
-/**
- * Automatically detects the overhanging rim/backboard direction relative to the weighted stanchion base,
- * rotates `basketball-hoop-stanchion.glb` so the hoop faces strictly inward toward center court (-side * +X),
- * scales cleanly to pro height (~4.05m), grounds min.y = 0, and aligns the front rim edge at rimX!
- */
-function normalizeAndOrientHoopGLB(
-  rawScene: THREE.Object3D,
-  opts: {
-    side: -1 | 1;
-    targetHeight: number;
-    rimCenterX: number;
-  }
-): THREE.Group {
-  const wrapper = new THREE.Group();
-  const clone = rawScene.clone(true);
-  clone.updateMatrixWorld(true);
+function detectHoopOrientationMeta(rawScene: THREE.Object3D): HoopOrientationMeta {
+  const cached = hoopOrientationCache.get(rawScene.uuid);
+  if (cached) return cached;
 
-  const rawBox = new THREE.Box3().setFromObject(clone);
+  rawScene.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(rawScene);
   const rawSize = rawBox.getSize(new THREE.Vector3());
   const rawH = Math.max(0.1, rawSize.y);
 
@@ -318,7 +351,7 @@ function normalizeAndOrientHoopGLB(
   const lowThresh = rawBox.min.y + rawH * 0.36;
   const highThresh = rawBox.min.y + rawH * 0.65;
 
-  clone.traverse((obj) => {
+  rawScene.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry) return;
     const pos = mesh.geometry.getAttribute('position');
@@ -340,6 +373,27 @@ function normalizeAndOrientHoopGLB(
 
   const dx = lowN > 0 && highN > 0 ? highX / highN - lowX / lowN : 0;
   const dz = lowN > 0 && highN > 0 ? highZ / highN - lowZ / lowN : 1;
+  const meta: HoopOrientationMeta = { dx, dz, rawH };
+  hoopOrientationCache.set(rawScene.uuid, meta);
+  return meta;
+}
+
+/**
+ * Automatically detects the overhanging rim/backboard direction relative to the weighted stanchion base,
+ * rotates `basketball-hoop-stanchion.glb` so the hoop faces strictly inward toward center court (-side * +X),
+ * scales cleanly to pro height (~4.05m), grounds min.y = 0, and aligns the front rim edge at rimX!
+ */
+function normalizeAndOrientHoopGLB(
+  rawScene: THREE.Object3D,
+  opts: {
+    side: -1 | 1;
+    targetHeight: number;
+    rimCenterX: number;
+  }
+): THREE.Group {
+  const { dx, dz, rawH } = detectHoopOrientationMeta(rawScene);
+  const wrapper = new THREE.Group();
+  const clone = rawScene.clone(true);
 
   // Desired overhang vector in world space points INWARD toward center court: (-opts.side, 0)
   let rotY = 0;
@@ -416,7 +470,7 @@ export function mountSportGoals3D(opts: {
     color: 0xdc2626,
     roughness: 0.32,
   });
-  disposables.push(netTex, netMat, whitePostMat, strutMat, redAccentMat);
+  disposables.push(netMat, whitePostMat, strutMat, redAccentMat);
 
   let postMat: THREE.Material = whitePostMat;
   if (isHandball) {
@@ -426,7 +480,7 @@ export function mountSportGoals3D(opts: {
       roughness: 0.32,
       metalness: 0.18,
     });
-    disposables.push(stripeTex, stripeMat);
+    disposables.push(stripeMat);
     postMat = stripeMat;
   }
 
@@ -603,9 +657,7 @@ export function mountBasketballHoops3D(opts: {
     rimMat,
     clockBoxMat,
     clockGlowMat,
-    boardTex,
     boardMat,
-    netTex,
     hoopNetMat
   );
 

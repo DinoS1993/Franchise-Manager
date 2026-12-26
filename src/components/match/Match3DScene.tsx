@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
@@ -10,9 +9,16 @@ import {
   instantiateNormalizedPlayer,
   loadSharedAnimationClips,
   pickSquadModelEntries,
+  preloadPlayerModels,
 } from '../../three/playerAssetManager';
 import { createReal3DInstancedCrowd, mountReal3DGrandstands } from '../../three/crowd3D';
-import { getGraphicsQuality, makeContactShadow } from '../../three/renderCore';
+import {
+  compileSceneSafe,
+  createStudioEnvironment,
+  makeContactShadow,
+  markSharedAsset,
+  yieldToMainFrame,
+} from '../../three/renderCore';
 import {
   mountArenaJumbotron3D,
   mountBasketballHoops3D,
@@ -150,10 +156,14 @@ function getVenueDimensions(sportId: SportId): VenueDimensions {
   }
 }
 
+const highResSurfaceCache = new Map<string, THREE.CanvasTexture>();
+let cachedLedBoardTex: THREE.CanvasTexture | null = null;
+
 /**
  * Ultra-crisp 4K (4096x2048 when GPU supports it, else 2048x1024) procedural PBR playing-surface
  * texture with true sRGB color space, max anisotropic filtering, fine maple hardwood planks,
  * mowed stadium turf grain, aquatic caustics, clay grit, or brushed ice.
+ * Cached (bounded LRU of 2) so repeated matches open instantaneously without redrawing 4K Canvas2D.
  */
 function createHighResSurfaceTexture(
   sportId: SportId,
@@ -162,6 +172,15 @@ function createHighResSurfaceTexture(
   maxAniso = 16
 ): THREE.CanvasTexture {
   const hiRes = maxTexSize >= 4096;
+  const cacheKey = `${sportId}_${homeColor}_${hiRes ? '4k' : '2k'}`;
+  const cached = highResSurfaceCache.get(cacheKey);
+  if (cached) {
+    // Refresh LRU recency
+    highResSurfaceCache.delete(cacheKey);
+    highResSurfaceCache.set(cacheKey, cached);
+    return cached;
+  }
+
   const scale = hiRes ? 2 : 1;
   const w = 2048;
   const h = 1024;
@@ -484,10 +503,21 @@ function createHighResSurfaceTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(16, maxAniso);
+  markSharedAsset(tex);
+  highResSurfaceCache.set(cacheKey, tex);
+  if (highResSurfaceCache.size > 2) {
+    const oldestKey = highResSurfaceCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldestTex = highResSurfaceCache.get(oldestKey);
+      highResSurfaceCache.delete(oldestKey);
+      oldestTex?.dispose();
+    }
+  }
   return tex;
 }
 
 function createLedBoardTexture(maxAniso = 16): THREE.CanvasTexture {
+  if (cachedLedBoardTex) return cachedLedBoardTex;
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 160;
@@ -578,6 +608,8 @@ function createLedBoardTexture(maxAniso = 16): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.repeat.set(2, 1);
   tex.anisotropy = Math.min(16, maxAniso);
+  markSharedAsset(tex);
+  cachedLedBoardTex = tex;
   return tex;
 }
 
@@ -1038,23 +1070,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 280);
     camera.position.set(0, dims.length * 0.64, dims.width * 1.24);
 
-    const isHighQuality = getGraphicsQuality() === 'high';
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = isHighQuality;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Athletes & ball use lightweight radial contact shadows — skip full-stadium real-time shadow map pass
+    renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.94;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     // Subtle HDR Studio / Stadium Reflections (kept low so night turf stays rich deep emerald!)
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    scene.environmentIntensity = 0.25;
-    pmrem.dispose();
+    const envRT = createStudioEnvironment(renderer, scene, 0.25);
 
     // Rich Night Stadium Lighting
     const hemi = new THREE.HemisphereLight(
@@ -1069,13 +1096,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       1.05
     );
     sunLight.position.set(18, 42, 24);
-    sunLight.castShadow = isHighQuality;
-    sunLight.shadow.mapSize.width = 1024;
-    sunLight.shadow.mapSize.height = 1024;
-    sunLight.shadow.camera.left = -halfLen - 8;
-    sunLight.shadow.camera.right = halfLen + 8;
-    sunLight.shadow.camera.top = halfWid + 8;
-    sunLight.shadow.camera.bottom = -halfWid - 8;
     scene.add(sunLight);
 
     const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.28);
@@ -1090,11 +1110,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 })
     );
     apron.position.y = dims.isPool ? -2.08 : -0.42;
-    apron.receiveShadow = isHighQuality;
     scene.add(apron);
 
     let waterPool: WaterPool3DHandle | null = null;
-    let courtTex: THREE.CanvasTexture | null = null;
     if (dims.isPool) {
       waterPool = createWaterPoloPool3D({
         length: dims.length,
@@ -1105,7 +1123,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       });
       scene.add(waterPool.group);
     } else {
-      courtTex = createHighResSurfaceTexture(
+      const courtTex = createHighResSurfaceTexture(
         sportId,
         homeColor,
         renderer.capabilities.maxTextureSize,
@@ -1120,7 +1138,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         })
       );
       surface.rotation.x = -Math.PI / 2;
-      surface.receiveShadow = isHighQuality;
       scene.add(surface);
     }
 
@@ -2118,118 +2135,132 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const hasExplicitCustom = modelUrl !== '/models/athlete.glb' || Boolean(persistedCustom);
 
       if (!hasExplicitCustom) {
-        const [sharedClips] = await Promise.all([loadSharedAnimationClips()]);
-        if (disposed) return;
         const squadEntries = pickSquadModelEntries(sportId, allPlayers.length, `${sportId}_match`);
-        const rigs = await Promise.all(
-          allPlayers.map((p, idx) => {
-            const kitHex = p.isGk
+        const [sharedClips] = await Promise.all([
+          loadSharedAnimationClips(),
+          preloadPlayerModels(squadEntries, 'match'),
+        ]);
+        if (disposed) return;
+
+        const locoRole = dims.isPool ? 'swimming' : 'run';
+        const runRaw =
+          findBestClip(sharedClips, locoRole, 0) ??
+          findBestClip(sharedClips, 'jog', 0) ??
+          findBestClip(sharedClips, 'walk', 0) ??
+          sharedClips[0] ??
+          null;
+        const kickRaw = findBestClip(sharedClips, 'kick', 0);
+
+        let loadedAny = false;
+        let chunkStart = performance.now();
+        let chunkCount = 0;
+
+        for (let idx = 0; idx < allPlayers.length; idx++) {
+          if (disposed) return;
+          const p = allPlayers[idx];
+          const kitHex = p.isGk
+            ? p.isHome
+              ? '#84CC16'
+              : '#F59E0B'
+            : p.isLibero
+              ? p.isHome
+                ? homeLiberoColor
+                : awayLiberoColor
+              : p.isHome
+                ? homeColor
+                : awayColor;
+          const secHex = p.isHome ? '#0F172A' : '#F8FAFC';
+          const rig = await instantiateNormalizedPlayer({
+            sportId,
+            seed: `${squadEntries[idx]?.key ?? 'p'}_${p.isHome ? 'H' : 'A'}_${p.playerIdx}`,
+            modelEntry: squadEntries[idx],
+            qualityTier: 'match',
+            primaryColor: kitHex,
+            secondaryColor: secHex,
+            heightVariance: 0.94 + ((p.playerIdx * 17) % 13) * 0.01,
+            targetHeight: isFemaleSport ? 1.78 : 1.88,
+          });
+          if (disposed) return;
+          if (!rig) continue;
+
+          loadedAny = true;
+          if (dims.isPool) rig.container.position.y = -1.04;
+
+          // Lightweight radial contact shadow under each athlete (zero shadow-map GPU overhead)
+          if (!dims.isPool) {
+            const footShadow = makeContactShadow(0.58, 0.62);
+            p.root.add(footShadow);
+          }
+
+          p.headBone = rig.headBone;
+          p.rightHandBone = rig.rightHandBone;
+
+          if (isTennis) {
+            const racketPivot = new THREE.Group();
+            const racket = create3DTennisRacket(p.isHome ? homeColor : awayColor);
+            racket.rotation.set(Math.PI * 0.42, 0.12, -0.22);
+            racketPivot.add(racket);
+            racketPivot.position.set(0.42, 0.96, 0.34);
+            p.root.add(racketPivot);
+            p.racketHolder = racketPivot;
+          } else if (dims.isIce) {
+            const gearColor = p.isGk
               ? p.isHome
                 ? '#84CC16'
                 : '#F59E0B'
-              : p.isLibero
-                ? p.isHome
-                  ? homeLiberoColor
-                  : awayLiberoColor
-                : p.isHome
-                  ? homeColor
-                  : awayColor;
-            const secHex = p.isHome ? '#0F172A' : '#F8FAFC';
-            return instantiateNormalizedPlayer({
-              sportId,
-              seed: `${squadEntries[idx]?.key ?? 'p'}_${p.isHome ? 'H' : 'A'}_${p.playerIdx}`,
-              modelEntry: squadEntries[idx],
-              qualityTier: 'match',
-              primaryColor: kitHex,
-              secondaryColor: secHex,
-              heightVariance: 0.94 + ((p.playerIdx * 17) % 13) * 0.01,
-              targetHeight: isFemaleSport ? 1.78 : 1.88,
-            });
-          })
-        );
+              : p.isHome
+                ? homeColor
+                : awayColor;
+            // Keep helmet & stick cleanly in meter-scale p.root space and track live animated Head & RightHand bones!
+            const helmet = create3DHockeyHelmet(gearColor, p.isGk);
+            helmet.position.set(0, rig.height - 0.18, 0.01);
+            p.root.add(helmet);
+            p.helmetHolder = helmet;
+
+            const stickPivot = new THREE.Group();
+            const stick = create3DHockeyStick(gearColor, p.isGk);
+            stickPivot.add(stick);
+            stickPivot.position.set(-0.22, 1.0, 0.16);
+            stickPivot.rotation.set(-0.56, 0, 0.18);
+            p.root.add(stickPivot);
+            p.racketHolder = stickPivot;
+          }
+
+          p.fallbackGroup.visible = false;
+          p.modelRoot = rig.container;
+          p.root.add(rig.container);
+          p.mixer = rig.mixer;
+
+          if (runRaw) {
+            const boundRun = bindClipToSkeleton(runRaw, rig.modelRoot, { stripAllPosition: true });
+            const runAct = rig.mixer.clipAction(boundRun);
+            runAct.setLoop(THREE.LoopRepeat, Infinity);
+            p.actionPools.run = [runAct];
+            switchPlayerAnim(p, 'run', 1);
+            rig.mixer.update(0.016);
+          }
+          if (kickRaw) {
+            const boundKick = bindClipToSkeleton(kickRaw, rig.modelRoot, { stripAllPosition: true });
+            const kickAct = rig.mixer.clipAction(boundKick);
+            kickAct.setLoop(THREE.LoopOnce, 1);
+            kickAct.clampWhenFinished = false;
+            p.actionPools.tackle = [kickAct];
+          }
+          if (dims.isIce) {
+            syncHockeyGearToBones(p);
+          }
+
+          chunkCount++;
+          if (idx + 1 < allPlayers.length && (chunkCount >= 3 || performance.now() - chunkStart >= 6)) {
+            await yieldToMainFrame();
+            chunkStart = performance.now();
+            chunkCount = 0;
+          }
+        }
 
         if (disposed) return;
-        const loadedAny = rigs.some(Boolean);
         if (loadedAny) {
-          const locoRole = dims.isPool ? 'swimming' : 'run';
-          const runRaw =
-            findBestClip(sharedClips, locoRole, 0) ??
-            findBestClip(sharedClips, 'jog', 0) ??
-            findBestClip(sharedClips, 'walk', 0) ??
-            sharedClips[0] ??
-            null;
-          const kickRaw = findBestClip(sharedClips, 'kick', 0);
-
-          allPlayers.forEach((p, idx) => {
-            const rig = rigs[idx];
-            if (!rig) return;
-            if (dims.isPool) rig.container.position.y = -1.04;
-
-            // Lightweight radial contact shadow under each athlete (zero shadow-map GPU overhead)
-            if (!dims.isPool) {
-              const footShadow = makeContactShadow(0.58, 0.62);
-              p.root.add(footShadow);
-            }
-
-            p.headBone = rig.headBone;
-            p.rightHandBone = rig.rightHandBone;
-
-            if (isTennis) {
-              const racketPivot = new THREE.Group();
-              const racket = create3DTennisRacket(p.isHome ? homeColor : awayColor);
-              racket.rotation.set(Math.PI * 0.42, 0.12, -0.22);
-              racketPivot.add(racket);
-              racketPivot.position.set(0.42, 0.96, 0.34);
-              p.root.add(racketPivot);
-              p.racketHolder = racketPivot;
-            } else if (dims.isIce) {
-              const gearColor = p.isGk
-                ? p.isHome
-                  ? '#84CC16'
-                  : '#F59E0B'
-                : p.isHome
-                  ? homeColor
-                  : awayColor;
-              // Keep helmet & stick cleanly in meter-scale p.root space and track live animated Head & RightHand bones!
-              const helmet = create3DHockeyHelmet(gearColor, p.isGk);
-              helmet.position.set(0, rig.height - 0.18, 0.01);
-              p.root.add(helmet);
-              p.helmetHolder = helmet;
-
-              const stickPivot = new THREE.Group();
-              const stick = create3DHockeyStick(gearColor, p.isGk);
-              stickPivot.add(stick);
-              stickPivot.position.set(-0.22, 1.0, 0.16);
-              stickPivot.rotation.set(-0.56, 0, 0.18);
-              p.root.add(stickPivot);
-              p.racketHolder = stickPivot;
-            }
-
-            p.fallbackGroup.visible = false;
-            p.modelRoot = rig.container;
-            p.root.add(rig.container);
-            p.mixer = rig.mixer;
-
-            if (runRaw) {
-              const boundRun = bindClipToSkeleton(runRaw, rig.modelRoot, { stripAllPosition: true });
-              const runAct = rig.mixer.clipAction(boundRun);
-              runAct.setLoop(THREE.LoopRepeat, Infinity);
-              p.actionPools.run = [runAct];
-              switchPlayerAnim(p, 'run', 1);
-              rig.mixer.update(0.016);
-            }
-            if (kickRaw) {
-              const boundKick = bindClipToSkeleton(kickRaw, rig.modelRoot, { stripAllPosition: true });
-              const kickAct = rig.mixer.clipAction(boundKick);
-              kickAct.setLoop(THREE.LoopOnce, 1);
-              kickAct.clampWhenFinished = false;
-              p.actionPools.tackle = [kickAct];
-            }
-            if (dims.isIce) {
-              syncHockeyGearToBones(p);
-            }
-          });
-
+          void compileSceneSafe(renderer, scene, camera);
           setTotalClipCount(sharedClips.length);
           setLoadedAnims(sharedClips.slice(0, 6).map((c) => c.name || 'Anim'));
           setGlbStatus('loaded');
@@ -2383,9 +2414,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             metalness: 0.08,
           })
     );
-    ball.castShadow = !dims.isIce;
     ball.position.set(0, ballRestY, 0);
     scene.add(ball);
+
+    const ballShadowRadius = Math.max(0.26, dims.ballRadius * 1.9);
+    const ballContactShadow =
+      !dims.isPool && !dims.isIce ? makeContactShadow(ballShadowRadius, 0.52) : null;
+    if (ballContactShadow) {
+      ballContactShadow.position.set(0, 0.025, 0);
+      scene.add(ballContactShadow);
+    }
 
     const carrierRing = new THREE.Mesh(
       new THREE.RingGeometry(0.65, 0.9, 28),
@@ -3861,6 +3899,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         waterPool.update(cur.isPlaying ? simTimeMs * 0.001 : timeMs * 0.001, dt, waterRipplesBuffer);
       }
 
+      if (ballContactShadow) {
+        ballContactShadow.position.set(ball.position.x, 0.025, ball.position.z);
+        const hNorm = Math.min(1, Math.max(0, (ball.position.y - ballRestY) / 4.5));
+        const s = ballShadowRadius * (1 + hNorm * 0.55);
+        ballContactShadow.scale.set(s, s, 1);
+        (ballContactShadow.material as THREE.MeshBasicMaterial).opacity = 0.54 * (1 - hNorm * 0.55);
+      }
+
       // Smooth dt-independent camera tracking (works cleanly even while paused if switching camera mode)
       const camAlpha = 1 - Math.exp(-3.4 * dt);
       const lookAlpha = 1 - Math.exp(-4.6 * dt);
@@ -3880,6 +3926,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       renderer.render(scene, camera);
     };
 
+    void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
 
     const resizeObserver = new ResizeObserver(() => {
@@ -3896,11 +3943,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       disposed = true;
       window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
-      courtTex?.dispose();
       waterPool?.dispose();
-      ledTex.dispose();
       ballTex.dispose();
-      envTex.dispose();
+      if (ballContactShadow) {
+        (ballContactShadow.material as THREE.Material).dispose();
+      }
+      envRT.dispose();
       trailGeo.dispose();
       trailMat.dispose();
       impactRingMat.dispose();

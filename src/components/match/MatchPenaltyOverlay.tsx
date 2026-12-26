@@ -248,7 +248,7 @@ export const MatchPenaltyOverlay: React.FC<MatchPenaltyOverlayProps> = ({
       )}
 
       <div
-        className={`animate-penalty-banner relative flex max-w-md items-center gap-4 overflow-hidden rounded-2xl border-2 bg-gradient-to-r px-5 py-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] backdrop-blur-md ${spec.accentBg} ${spec.accentBorder}`}
+        className={`animate-penalty-banner relative flex max-w-md items-center gap-4 overflow-hidden rounded-2xl border-2 bg-gradient-to-r px-5 py-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] ${spec.accentBg} ${spec.accentBorder}`}
       >
         {/* Left: Sport-Specific Animated Visual Graphic */}
         <div className="relative flex h-16 w-14 shrink-0 items-center justify-center">

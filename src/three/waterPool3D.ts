@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedAsset } from './renderCore';
 
 export interface WaterRippleSource {
   x: number;
@@ -17,7 +18,14 @@ export interface WaterPool3DHandle {
 
 const MAX_RIPPLES = 16;
 
-function createPoolTileTexture(isWall: boolean): THREE.CanvasTexture {
+let cachedPoolFloorTex: THREE.CanvasTexture | null = null;
+const cachedPoolWallCanvas = new Map<boolean, HTMLCanvasElement>();
+const cachedPoolWallTex = new Map<string, THREE.CanvasTexture>();
+
+function getPoolTileCanvas(isWall: boolean): HTMLCanvasElement {
+  const existing = cachedPoolWallCanvas.get(isWall);
+  if (existing) return existing;
+
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -61,15 +69,28 @@ function createPoolTileTexture(isWall: boolean): THREE.CanvasTexture {
     ctx.fillRect(0, size * 0.16, size, 6);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
+  cachedPoolWallCanvas.set(isWall, canvas);
+  return canvas;
+}
+
+function createPoolTileTexture(isWall: boolean, repeatX = 1): THREE.CanvasTexture {
+  const key = `${isWall ? 1 : 0}_${repeatX}`;
+  const cached = cachedPoolWallTex.get(key);
+  if (cached) return cached;
+
+  const tex = new THREE.CanvasTexture(getPoolTileCanvas(isWall));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, 1);
   tex.anisotropy = 4;
+  markSharedAsset(tex);
+  cachedPoolWallTex.set(key, tex);
   return tex;
 }
 
 function createPoolBottomFloorTexture(): THREE.CanvasTexture {
+  if (cachedPoolFloorTex) return cachedPoolFloorTex;
   const w = 1024;
   const h = 512;
   const canvas = document.createElement('canvas');
@@ -114,6 +135,8 @@ function createPoolBottomFloorTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  markSharedAsset(tex);
+  cachedPoolFloorTex = tex;
   return tex;
 }
 
@@ -352,22 +375,20 @@ export function createWaterPoloPool3D(params: {
     roughness: 0.42,
     metalness: 0.05,
   });
-  disposables.push(floorTex, floorGeo, floorMat);
+  disposables.push(floorGeo, floorMat);
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.y = -depth;
   group.add(floorMesh);
 
   // 2. Four Recessed Tiled Inner Pool Walls
-  const wallTexLong = createPoolTileTexture(true);
-  wallTexLong.repeat.set(Math.max(4, Math.round(length / 2.2)), 1);
-  const wallTexShort = createPoolTileTexture(true);
-  wallTexShort.repeat.set(Math.max(3, Math.round(width / 2.2)), 1);
+  const wallTexLong = createPoolTileTexture(true, Math.max(4, Math.round(length / 2.2)));
+  const wallTexShort = createPoolTileTexture(true, Math.max(3, Math.round(width / 2.2)));
   const wallMatLong = new THREE.MeshStandardMaterial({ map: wallTexLong, roughness: 0.34, metalness: 0.06 });
   const wallMatShort = new THREE.MeshStandardMaterial({ map: wallTexShort, roughness: 0.34, metalness: 0.06 });
   const wallGeoLong = new THREE.PlaneGeometry(length, wallH);
   const wallGeoShort = new THREE.PlaneGeometry(width, wallH);
-  disposables.push(wallTexLong, wallTexShort, wallMatLong, wallMatShort, wallGeoLong, wallGeoShort);
+  disposables.push(wallMatLong, wallMatShort, wallGeoLong, wallGeoShort);
 
   const wallCenterY = -depth + wallH * 0.5;
   const northWall = new THREE.Mesh(wallGeoLong, wallMatLong);

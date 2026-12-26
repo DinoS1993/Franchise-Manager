@@ -8,7 +8,7 @@ import {
   loadCachedGLB,
   loadSharedAnimationClips,
 } from './playerAssetManager';
-import { markSharedAsset } from './renderCore';
+import { markSharedAsset, yieldToMainFrame } from './renderCore';
 
 export interface BaySeatSlot {
   /** Local coordinates inside a single bay template */
@@ -59,12 +59,18 @@ export interface GrandstandMountResult {
   dispose: () => void;
 }
 
+const grandstandFlipCache = new Map<string, boolean>();
+const grandstandSeatSlotsCache = new Map<string, BaySeatSlot[]>();
+
 /**
  * Inspects a grandstand model's vertex distribution along its depth axis (Z) and returns
  * `true` if the front (lower-height seating rows) is facing -Z so we can rotate it 180°
  * to guarantee the seats ALWAYS face +Z (toward the pitch & broadcast camera!).
  */
-function shouldFlipGrandstandToFacePlusZ(root: THREE.Object3D): boolean {
+function shouldFlipGrandstandToFacePlusZ(root: THREE.Object3D, cacheKey?: string): boolean {
+  if (cacheKey && grandstandFlipCache.has(cacheKey)) {
+    return grandstandFlipCache.get(cacheKey)!;
+  }
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const midZ = (box.min.z + box.max.z) * 0.5;
@@ -92,8 +98,9 @@ function shouldFlipGrandstandToFacePlusZ(root: THREE.Object3D): boolean {
     }
   });
 
-  if (posCount === 0 || negCount === 0) return false;
-  return negYSum / negCount < posYSum / posCount;
+  const flip = posCount > 0 && negCount > 0 && negYSum / negCount < posYSum / posCount;
+  if (cacheKey) grandstandFlipCache.set(cacheKey, flip);
+  return flip;
 }
 
 /**
@@ -271,7 +278,7 @@ function buildSingleHumanScaleBay(
   }
 
   // Auto-orient front seating rows toward +Z
-  if (shouldFlipGrandstandToFacePlusZ(inner)) {
+  if (shouldFlipGrandstandToFacePlusZ(inner, rawScene.uuid)) {
     inner.rotation.y += Math.PI;
     wrapper.updateMatrixWorld(true);
     box = new THREE.Box3().setFromObject(inner);
@@ -476,8 +483,12 @@ export function mountReal3DGrandstands(params: {
   });
 
   const loaded = (async () => {
-    // Priority 1: Prepared full venue GLB from `scripts/blender/prepare_venue_glb.py`
-    const prepared = await loadCachedGLB(preparedPath);
+    // Load prepared full-venue GLB and modular bay GLB in parallel so missing venue-*.glb
+    // never adds a 404 waterfall round-trip before starting modular grandstand loading.
+    const [prepared, modular] = await Promise.all([
+      loadCachedGLB(preparedPath),
+      loadCachedGLB(modularPath),
+    ]);
     if (disposed) {
       resolveLayout(null);
       return false;
@@ -497,8 +508,7 @@ export function mountReal3DGrandstands(params: {
     }
 
     // Priority 2: Stitch multiple human-scale modular bays from `public/models/stadiums/`!
-    const modular = await loadCachedGLB(modularPath);
-    if (disposed || !modular) {
+    if (!modular) {
       resolveLayout(null);
       return false;
     }
@@ -515,14 +525,19 @@ export function mountReal3DGrandstands(params: {
       isIndoor
     );
 
-    const seatSlots = sampleSeatSlotsFromBayGeometry(
-      bay.template,
-      bay.widthX,
-      bay.depthZ,
-      bay.heightY,
-      targetCrowdRows,
-      isIndoor
-    );
+    const slotCacheKey = `${modularPath}_${isIndoor ? 1 : 0}_${targetCrowdRows}`;
+    let seatSlots = grandstandSeatSlotsCache.get(slotCacheKey);
+    if (!seatSlots) {
+      seatSlots = sampleSeatSlotsFromBayGeometry(
+        bay.template,
+        bay.widthX,
+        bay.depthZ,
+        bay.heightY,
+        targetCrowdRows,
+        isIndoor
+      );
+      grandstandSeatSlotsCache.set(slotCacheKey, seatSlots);
+    }
 
     const farSpan = halfL * 2 + 8;
     const sideSpan = halfW * 2 + 6;
@@ -921,6 +936,33 @@ interface CrowdFanVariant {
   parts: ExtractedFanPart[];
 }
 
+const extractedFanPartsCache = new Map<string, ExtractedFanPart[] | null>();
+
+function getCachedExtractedFanParts(
+  cacheKey: string,
+  root: THREE.Object3D,
+  targetHeight: number
+): ExtractedFanPart[] | null {
+  if (extractedFanPartsCache.has(cacheKey)) {
+    return extractedFanPartsCache.get(cacheKey) ?? null;
+  }
+  const parts = extractFanParts(root, targetHeight);
+  if (parts) {
+    for (const p of parts) {
+      markSharedAsset(p.geometry);
+      markSharedAsset(p.material);
+      if (p.material instanceof THREE.MeshStandardMaterial) {
+        markSharedAsset(p.material.map);
+        markSharedAsset(p.material.normalMap);
+        markSharedAsset(p.material.roughnessMap);
+        markSharedAsset(p.material.metalnessMap);
+      }
+    }
+  }
+  extractedFanPartsCache.set(cacheKey, parts);
+  return parts;
+}
+
 const bakedPlayerCrowdCache = new Map<string, Promise<CrowdFanVariant[] | null>>();
 
 /**
@@ -1190,6 +1232,9 @@ function bakeRealPlayerCrowdVariants(
       const tmpV = new THREE.Vector3();
 
       for (let idx = 0; idx < specs.length; idx++) {
+        if (idx > 0) {
+          await yieldToMainFrame();
+        }
         const rig = rigs[idx];
         if (!rig) continue;
 
@@ -1415,9 +1460,17 @@ export function createReal3DInstancedCrowd(params: {
       ]);
       if (disposed) return;
 
-      // Priority 1: Clean Blender-baked `crowd-fan-1/2/3.glb` (passes real-human silhouette check)
+      // Priority 1: Clean Blender-baked `crowd-fan-1/2/3.glb` (passes real-human silhouette check, cached per session!)
+      const fanPaths = [
+        BAKED_SET_PATHS.crowdFan1,
+        BAKED_SET_PATHS.crowdFan2,
+        BAKED_SET_PATHS.crowdFan3,
+      ];
+      const heightKey = Math.round(fanHeight * 100);
       const cleanBaked = glbs
-        .map((g) => (g ? extractFanParts(g.scene, fanHeight) : null))
+        .map((g, gi) =>
+          g ? getCachedExtractedFanParts(`${fanPaths[gi]}_${heightKey}`, g.scene, fanHeight) : null
+        )
         .filter((x): x is ExtractedFanPart[] => x !== null && x.length > 0);
 
       let variants: CrowdFanVariant[];
@@ -1426,6 +1479,7 @@ export function createReal3DInstancedCrowd(params: {
 
       if (cleanBaked.length > 0) {
         variants = cleanBaked.map((parts) => ({ role: 'casual' as CrowdFanRole, parts }));
+        ownsResources = false; // Shared across matches/ceremonies in `extractedFanPartsCache`
       } else {
         // Priority 2: Reuse the user's ACTUAL photorealistic `public/models/players/*.glb` models
         // dressed in real-world jeans/chinos/sneakers + club top jerseys OR normal street clothes!
@@ -1600,7 +1654,14 @@ export function createReal3DInstancedCrowd(params: {
 
       if (disposed) return;
 
-      (Object.keys(sides) as (keyof typeof sides)[]).forEach((sideKey) => {
+      const sideOrder: (keyof typeof sides)[] = ['north', 'west', 'east', 'south'];
+      for (let si = 0; si < sideOrder.length; si++) {
+        const sideKey = sideOrder[si];
+        const hasAny = perSidePose[sideKey].some((s) => s.length > 0);
+        if (!hasAny) continue;
+        await yieldToMainFrame();
+        if (disposed) return;
+
         variants.forEach((variant, bi) => {
           const spots = perSidePose[sideKey][bi];
           if (spots.length === 0) return;
@@ -1625,7 +1686,7 @@ export function createReal3DInstancedCrowd(params: {
           });
           buckets.push({ sideKey, meshes: poseMeshes, spots });
         });
-      });
+      }
     } catch {
       // Never leave an unhandled promise rejection from async crowd hydration
     }

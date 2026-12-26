@@ -46,9 +46,12 @@ export function getSigningVideoCandidates(sportId: SportId): string[] {
   return urls;
 }
 
+const videoProbeCache = new Map<string, boolean>();
+
 /**
  * Probes candidate video URLs via HTTP HEAD and ensures the response has a real `video/*`
  * Content-Type (avoiding false positives from Vite's SPA HTML fallback).
+ * Results are cached per URL so repeated cinematic opens never saturate HTTP connections.
  */
 export async function probeFirstAvailableVideo(
   candidates: string[],
@@ -56,13 +59,21 @@ export async function probeFirstAvailableVideo(
 ): Promise<string | null> {
   if (typeof fetch !== 'function') return null;
   for (const url of candidates) {
+    const cached = videoProbeCache.get(url);
+    if (cached === true) return url;
+    if (cached === false) continue;
     try {
       const res = await fetch(url, { method: 'HEAD', signal });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        videoProbeCache.set(url, false);
+        continue;
+      }
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (contentType.startsWith('video/') || contentType === 'application/octet-stream') {
+        videoProbeCache.set(url, true);
         return url;
       }
+      videoProbeCache.set(url, false);
     } catch {
       if (signal?.aborted) return null;
     }

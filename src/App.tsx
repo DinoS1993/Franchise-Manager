@@ -13,6 +13,7 @@ import { useGame } from './context/GameContext';
 import { FACILITY_ORDER, getFacilityRemainingMs } from './engine/facilities';
 import { useI18n } from './i18n';
 import { soundEngine, type SoundEffectId } from './services/soundEngine';
+import { prewarmShared3DAssets } from './three/playerAssetManager';
 import { CampusView } from './views/CampusView';
 import { DashboardView } from './views/DashboardView';
 import { LeagueView } from './views/LeagueView';
@@ -43,6 +44,15 @@ export const App: React.FC = () => {
   } = useGame();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
+
+  // Gently pre-parse core shared 3D GLBs (animations, crowd fans, grandstands, trophy, press studio)
+  // during browser idle time after franchise boot so opening 3D Match & Cinematics hits warm caches.
+  const hasFranchise = Boolean(franchise);
+  useEffect(() => {
+    if (hasFranchise) {
+      prewarmShared3DAssets();
+    }
+  }, [hasFranchise]);
 
   // Global tactile menu click & tab switch SFX (unlocks Web Audio on first user gesture)
   useEffect(() => {

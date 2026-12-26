@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import {
+  compileSceneSafe,
   createMobileRenderer,
   createPostProcessingPipeline,
   createStudioEnvironment,
@@ -9,6 +10,7 @@ import {
   getGraphicsQuality,
   makeContactShadow,
   subscribeGraphicsQuality,
+  yieldToMainFrame,
   type GraphicsQuality,
   type PostProcessingHandle,
 } from '../../three/renderCore';
@@ -22,6 +24,7 @@ import {
   loadNormalizedTrophyGLB,
   loadSharedAnimationClips,
   pickSquadModelEntries,
+  preloadPlayerModels,
   type NormalizedPlayerRig,
 } from '../../three/playerAssetManager';
 import {
@@ -37,7 +40,8 @@ import type { TrophyCeremonyPayload } from './cinematicTypes';
 interface TrophyCeremony3DStageProps {
   payload: TrophyCeremonyPayload;
   club: ClubIdentity;
-  elapsedMs: number;
+  elapsedMs?: number;
+  elapsedMsRef?: React.RefObject<number>;
   paused: boolean;
   runKey: number;
   quality?: GraphicsQuality;
@@ -78,10 +82,11 @@ function getCelebrationSquadCount(sportId: SportId | 'pvp', quality: GraphicsQua
   }
 }
 
-export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
+export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React.memo(({
   payload,
   club,
-  elapsedMs,
+  elapsedMs = 0,
+  elapsedMsRef,
   paused,
   runKey,
   quality,
@@ -91,6 +96,10 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
   const clockRef = useRef({ elapsedMs, paused });
   clockRef.current.elapsedMs = elapsedMs;
   clockRef.current.paused = paused;
+  const elapsedMsRefHolder = useRef(elapsedMsRef);
+  elapsedMsRefHolder.current = elapsedMsRef;
+  const clubRef = useRef(club);
+  clubRef.current = club;
   const onAssetStatusRef = useRef(onAssetStatus);
   onAssetStatusRef.current = onAssetStatus;
   const postRef = useRef<PostProcessingHandle | null>(null);
@@ -105,9 +114,10 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    const activeClub = clubRef.current;
     let disposed = false;
     let rafId = 0;
-    const { kit } = resolveHomeKit(club);
+    const { kit } = resolveHomeKit(activeClub);
     const width = Math.max(300, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
     const activeQuality = quality ?? getGraphicsQuality();
@@ -127,7 +137,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     let usedBakedVenue = false;
     const venueHandle = createFull3DVenueEnvironment({
       sportId: payload.sportId,
-      club,
+      club: activeClub,
       headline: payload.trophyName,
       compactForCeremony: true,
       onBakedLoaded: () => {
@@ -164,7 +174,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     goldRim.position.set(-5.5, 7.5, -5.5);
     scene.add(goldRim);
 
-    const clubAccent = new THREE.PointLight(club.primaryColor, 8.5, 16);
+    const clubAccent = new THREE.PointLight(activeClub.primaryColor, 8.5, 16);
     clubAccent.position.set(0, 3.4, -3.4);
     scene.add(clubAccent);
 
@@ -173,7 +183,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     scene.add(podiumShadow);
 
     // Front Stage LED banner texture (`CHAMPIONS · CLUB NAME`)
-    const stageLedTex = createPerimeterLedTexture(club, `CHAMPIONS · S${payload.season}`);
+    const stageLedTex = createPerimeterLedTexture(activeClub, `CHAMPIONS · S${payload.season}`);
     const stageLedMat = new THREE.MeshStandardMaterial({
       map: stageLedTex,
       emissive: new THREE.Color('#FFFFFF'),
@@ -188,7 +198,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const podiumHolder = new THREE.Group();
     podiumHolder.position.y = STAGE_Y_OFFSET;
     scene.add(podiumHolder);
-    const fallbackPodium = buildArchitecturalTrophyStage(club, stageLedTex);
+    const fallbackPodium = buildArchitecturalTrophyStage(activeClub, stageLedTex);
     fallbackPodium.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.isMesh) {
@@ -224,7 +234,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       scene.add(footing);
     }
 
-    scene.add(buildArchSpotlightCones(club.primaryColor));
+    scene.add(buildArchSpotlightCones(activeClub.primaryColor));
     venueHandle.triggerCrowdReaction(0.85);
 
     let usedBakedPodium = false;
@@ -241,8 +251,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         const n = mesh.name.toLowerCase();
         if (n.includes('ringclub')) {
           mesh.material = new THREE.MeshStandardMaterial({
-            color: club.primaryColor,
-            emissive: new THREE.Color(club.primaryColor),
+            color: activeClub.primaryColor,
+            emissive: new THREE.Color(activeClub.primaryColor),
             emissiveIntensity: 1.4,
             roughness: 0.22,
           });
@@ -267,13 +277,14 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         }
       });
       podiumHolder.add(setClone);
+      void compileSceneSafe(renderer, scene, camera);
     });
 
     // 4 custom GLSL Fresnel Volumetric Uplight Cones around the stage rim
     const beamConfigs = [
-      { angle: -Math.PI * 0.72, color: club.primaryColor },
+      { angle: -Math.PI * 0.72, color: activeClub.primaryColor },
       { angle: -Math.PI * 0.28, color: '#FBBF24' },
-      { angle: Math.PI * 0.28, color: club.primaryColor },
+      { angle: Math.PI * 0.28, color: activeClub.primaryColor },
       { angle: Math.PI * 0.72, color: '#FBBF24' },
     ];
     const beams: THREE.Mesh[] = [];
@@ -318,8 +329,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     });
     const confettiMesh = new THREE.InstancedMesh(confettiGeo, confettiMat, confettiCount);
     const confettiColors = [
-      new THREE.Color(club.primaryColor),
-      new THREE.Color(club.secondaryColor),
+      new THREE.Color(activeClub.primaryColor),
+      new THREE.Color(activeClub.secondaryColor),
       new THREE.Color('#FBBF24'),
       new THREE.Color('#FFFFFF'),
     ];
@@ -355,15 +366,18 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const squadCount = getCelebrationSquadCount(payload.sportId, activeQuality);
 
     void (async () => {
-      const [clips] = await Promise.all([loadSharedAnimationClips()]);
-      if (disposed) return;
-
-      const celebrationClips = findMatchingClips(clips, ['cheering', 'victory', 'clapping', 'waving']);
       const entries = pickSquadModelEntries(
         payload.sportId,
         squadCount,
-        `${club.shortCode}_${payload.sportId}_${payload.season}`
+        `${activeClub.shortCode}_${payload.sportId}_${payload.season}`
       );
+      const [clips] = await Promise.all([
+        loadSharedAnimationClips(),
+        preloadPlayerModels(entries, 'hero'),
+      ]);
+      if (disposed) return;
+
+      const celebrationClips = findMatchingClips(clips, ['cheering', 'victory', 'clapping', 'waving']);
 
       // Symmetric arc around x=0 (front row on upper tier y=0.40, back row on lower tier y=0.22)
       const frontCount = Math.min(squadCount, squadCount <= 2 ? squadCount : Math.ceil(squadCount * 0.48));
@@ -385,27 +399,28 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         placements.push({ x, y: 0.22 + STAGE_Y_OFFSET, z, yaw: Math.atan2(-x * 0.2, 4.8 - z) });
       }
 
-      const rigs = await Promise.all(
-        entries.map((entry, idx) =>
-          instantiateNormalizedPlayer({
-            sportId: payload.sportId,
-            seed: `${entry.key}_${idx}`,
-            modelEntry: entry,
-            qualityTier: 'hero',
-            primaryColor: kit.primary,
-            secondaryColor: kit.secondary,
-            heightVariance: 0.95 + ((idx * 37) % 11) * 0.01,
-            targetHeight: 1.8,
-            castShadow: true,
-          })
-        )
-      );
-
-      if (disposed) return;
-
+      // Time-slice hero rig instantiation & PBR tinting across frames so the opening crane sweep never stutters
       let loadedCount = 0;
-      rigs.forEach((rig, idx) => {
-        if (!rig) return;
+      let chunkStart = performance.now();
+      let chunkCount = 0;
+
+      for (let idx = 0; idx < entries.length; idx++) {
+        if (disposed) return;
+        const entry = entries[idx];
+        const rig = await instantiateNormalizedPlayer({
+          sportId: payload.sportId,
+          seed: `${entry.key}_${idx}`,
+          modelEntry: entry,
+          qualityTier: 'hero',
+          primaryColor: kit.primary,
+          secondaryColor: kit.secondary,
+          heightVariance: 0.95 + ((idx * 37) % 11) * 0.01,
+          targetHeight: 1.8,
+          castShadow: true,
+        });
+        if (disposed) return;
+        if (!rig) continue;
+
         loadedCount++;
         const spot = placements[idx] ?? { x: 0, y: 0.4, z: -1.8, yaw: 0 };
         rig.container.position.set(spot.x, spot.y, spot.z);
@@ -429,7 +444,17 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
           action.play();
           action.time = ((idx * 0.37) % 1) * Math.max(0.5, bound.duration);
         }
-      });
+
+        chunkCount++;
+        if (idx + 1 < entries.length && (chunkCount >= 2 || performance.now() - chunkStart >= 6)) {
+          await yieldToMainFrame();
+          chunkStart = performance.now();
+          chunkCount = 0;
+        }
+      }
+
+      if (disposed) return;
+      void compileSceneSafe(renderer, scene, camera);
 
       const modeTag =
         usedBakedPodium || usedBakedVenue ? 'Baked 3D Arena' : 'Full 3D Arena';
@@ -450,15 +475,18 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     window.addEventListener('resize', onResize);
 
     let lastTs = performance.now();
+    let isFirstFrame = true;
     const lookTarget = new THREE.Vector3(0, 1.45, -0.45);
 
     const animate = (nowTs: number) => {
       if (disposed) return;
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (nowTs - lastTs) / 1000);
+      const dt = isFirstFrame ? 0.016 : Math.min(0.034, Math.max(0, (nowTs - lastTs) / 1000));
+      isFirstFrame = false;
       lastTs = nowTs;
 
-      const { elapsedMs: ms, paused: isPaused } = clockRef.current;
+      const ms = elapsedMsRefHolder.current?.current ?? clockRef.current.elapsedMs;
+      const isPaused = clockRef.current.paused;
       const sec = ms / 1000;
 
       if (!isPaused) {
@@ -469,7 +497,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
         venueHandle.update(sec, dt);
         stageLedTex.offset.x = (stageLedTex.offset.x + dt * 0.14) % 1;
         trophyMount.rotation.y += dt * 0.65;
-        trophyMount.position.y = 1.02 + Math.sin(sec * 2.1) * 0.025;
+        trophyMount.position.y = 1.02 + STAGE_Y_OFFSET + Math.sin(sec * 2.1) * 0.025;
 
         for (let i = 0; i < confettiCount; i++) {
           const c = confettiData[i];
@@ -507,6 +535,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
       post.render();
     };
+    void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
@@ -519,7 +548,22 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       venueHandle.dispose();
       disposeSceneResources({ renderer, scene, post, envRT, mixers, rafId });
     };
-  }, [payload.category, payload.sportId, payload.season, payload.accentColor, club, runKey]);
+  }, [
+    payload.category,
+    payload.sportId,
+    payload.season,
+    payload.accentColor,
+    club.name,
+    club.shortCode,
+    club.primaryColor,
+    club.secondaryColor,
+    club.kits?.home?.primary,
+    club.kits?.home?.secondary,
+    club.kits?.home?.accent,
+    club.kits?.home?.pattern,
+    club.kits?.sponsorText,
+    runKey,
+  ]);
 
   return (
     <div
@@ -528,4 +572,4 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       aria-label="3D Championship Trophy Ceremony Stage"
     />
   );
-};
+});

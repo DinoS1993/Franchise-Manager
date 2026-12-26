@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ClubIdentity, SportId } from '../types/game';
 import { getVenueStandsTexture } from '../utils/venueArt';
 import { createReal3DInstancedCrowd, mountReal3DGrandstands } from './crowd3D';
-import { createVolumetricLightCone, resolveAssetUrl } from './renderCore';
+import { createVolumetricLightCone, markSharedAsset, resolveAssetUrl } from './renderCore';
 import { createWaterPoloPool3D, type WaterPool3DHandle } from './waterPool3D';
 
 export interface Full3DVenueHandle {
@@ -11,6 +11,19 @@ export interface Full3DVenueHandle {
   triggerCrowdReaction: (intensity?: number) => void;
   dispose: () => void;
 }
+
+interface TiledSurfaceResult {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughness: number;
+  metalness: number;
+  bumpScale: number;
+  animateDrift?: boolean;
+}
+
+const tiledSurfaceCache = new Map<string, TiledSurfaceResult>();
+let cachedFlashBokehTex: THREE.CanvasTexture | null = null;
+let cachedPoolDeckTex: THREE.CanvasTexture | null = null;
 
 /**
  * Deterministic PRNG for consistent procedural grass blades, hardwood grain, and bokeh flashes.
@@ -29,15 +42,12 @@ function seededRand(seed: number): () => number {
  * Generates high-frequency seamless tileable 512x512 Albedo + Bump maps repeated many times
  * across the floor so grass blades, varnished hardwood planks, ice scratches, Taraflex grain,
  * and rippling pool caustics stay razor-sharp even 1 meter from the player's shoes.
+ * Cached per sport so repeated ceremony opens take 0ms instead of redrawing 6,500+ strokes.
  */
-function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughness: number;
-  metalness: number;
-  bumpScale: number;
-  animateDrift?: boolean;
-} {
+function createTiledSurfaceMaps(sportId: SportId | 'pvp'): TiledSurfaceResult {
+  const cached = tiledSurfaceCache.get(sportId);
+  if (cached) return cached;
+
   const size = 512;
   const albedo = document.createElement('canvas');
   albedo.width = size;
@@ -248,14 +258,18 @@ function createTiledSurfaceMaps(sportId: SportId | 'pvp'): {
   map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(repeatX, repeatY);
   map.anisotropy = 8;
+  markSharedAsset(map);
 
   const bumpMap = new THREE.CanvasTexture(bump);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
   bumpMap.repeat.set(repeatX, repeatY);
   bumpMap.anisotropy = 4;
+  markSharedAsset(bumpMap);
 
-  return { map, bumpMap, roughness, metalness, bumpScale, animateDrift };
+  const result: TiledSurfaceResult = { map, bumpMap, roughness, metalness, bumpScale, animateDrift };
+  tiledSurfaceCache.set(sportId, result);
+  return result;
 }
 
 /**
@@ -479,6 +493,7 @@ export function createPerimeterLedTexture(club: ClubIdentity, headline: string):
 }
 
 function createFlashBokehTexture(): THREE.CanvasTexture {
+  if (cachedFlashBokehTex) return cachedFlashBokehTex;
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
@@ -492,7 +507,55 @@ function createFlashBokehTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  markSharedAsset(tex);
+  cachedFlashBokehTex = tex;
   return tex;
+}
+
+function getPoolCeremonyDeckTexture(): THREE.CanvasTexture {
+  if (cachedPoolDeckTex) return cachedPoolDeckTex;
+  const tileCanvas = document.createElement('canvas');
+  tileCanvas.width = 512;
+  tileCanvas.height = 512;
+  const tctx = tileCanvas.getContext('2d')!;
+  tctx.fillStyle = '#334155';
+  tctx.fillRect(0, 0, 512, 512);
+  const tileRand = seededRand(9021);
+  const tGrid = 8;
+  const tStep = 512 / tGrid;
+  for (let gx = 0; gx < tGrid; gx++) {
+    for (let gy = 0; gy < tGrid; gy++) {
+      const lum = 68 + Math.floor((tileRand() - 0.5) * 16);
+      tctx.fillStyle = `rgb(${lum}, ${lum + 12}, ${lum + 24})`;
+      tctx.fillRect(gx * tStep + 2, gy * tStep + 2, tStep - 4, tStep - 4);
+    }
+  }
+  for (let i = 0; i < 1600; i++) {
+    const sx = tileRand() * 512;
+    const sy = tileRand() * 512;
+    tctx.fillStyle = tileRand() > 0.5 ? 'rgba(226,232,240,0.08)' : 'rgba(15,23,42,0.12)';
+    tctx.fillRect(sx, sy, 2, 2);
+  }
+  tctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+  tctx.lineWidth = 3;
+  for (let i = 0; i <= tGrid; i++) {
+    const p = i * tStep;
+    tctx.beginPath();
+    tctx.moveTo(p, 0);
+    tctx.lineTo(p, 512);
+    tctx.moveTo(0, p);
+    tctx.lineTo(512, p);
+    tctx.stroke();
+  }
+  const deckTex = new THREE.CanvasTexture(tileCanvas);
+  deckTex.colorSpace = THREE.SRGBColorSpace;
+  deckTex.wrapS = THREE.RepeatWrapping;
+  deckTex.wrapT = THREE.RepeatWrapping;
+  deckTex.repeat.set(16, 7);
+  deckTex.anisotropy = 8;
+  markSharedAsset(deckTex);
+  cachedPoolDeckTex = deckTex;
+  return deckTex;
 }
 
 /**
@@ -534,45 +597,7 @@ export function createFull3DVenueEnvironment(params: {
     // Redesign Water Polo ceremony venues so players & trophy podium stand on a SOLID dry
     // Olympic Aquatic Center poolside promenade deck (z = -3.65..+14.35, y = 0.0), while the
     // gleaming recessed 3D swimming pool stretches cleanly BEHIND the stage (z = -4.07..-11.07)!
-    const tileCanvas = document.createElement('canvas');
-    tileCanvas.width = 512;
-    tileCanvas.height = 512;
-    const tctx = tileCanvas.getContext('2d')!;
-    tctx.fillStyle = '#334155';
-    tctx.fillRect(0, 0, 512, 512);
-    const tileRand = seededRand(9021);
-    const tGrid = 8;
-    const tStep = 512 / tGrid;
-    for (let gx = 0; gx < tGrid; gx++) {
-      for (let gy = 0; gy < tGrid; gy++) {
-        const lum = 68 + Math.floor((tileRand() - 0.5) * 16);
-        tctx.fillStyle = `rgb(${lum}, ${lum + 12}, ${lum + 24})`;
-        tctx.fillRect(gx * tStep + 2, gy * tStep + 2, tStep - 4, tStep - 4);
-      }
-    }
-    for (let i = 0; i < 1600; i++) {
-      const sx = tileRand() * 512;
-      const sy = tileRand() * 512;
-      tctx.fillStyle = tileRand() > 0.5 ? 'rgba(226,232,240,0.08)' : 'rgba(15,23,42,0.12)';
-      tctx.fillRect(sx, sy, 2, 2);
-    }
-    tctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
-    tctx.lineWidth = 3;
-    for (let i = 0; i <= tGrid; i++) {
-      const p = i * tStep;
-      tctx.beginPath();
-      tctx.moveTo(p, 0);
-      tctx.lineTo(p, 512);
-      tctx.moveTo(0, p);
-      tctx.lineTo(512, p);
-      tctx.stroke();
-    }
-    const deckTex = new THREE.CanvasTexture(tileCanvas);
-    deckTex.colorSpace = THREE.SRGBColorSpace;
-    deckTex.wrapS = THREE.RepeatWrapping;
-    deckTex.wrapT = THREE.RepeatWrapping;
-    deckTex.repeat.set(16, 7);
-    deckTex.anisotropy = 8;
+    const deckTex = getPoolCeremonyDeckTexture();
 
     const poolDeckMat = new THREE.MeshStandardMaterial({
       map: deckTex,
@@ -602,7 +627,6 @@ export function createFull3DVenueEnvironment(params: {
     const grateGeo = new THREE.BoxGeometry(44, 0.016, 0.18);
     const trimGeo = new THREE.BoxGeometry(44, 0.012, 0.07);
     disposables.push(
-      deckTex,
       poolDeckMat,
       copingMat,
       grateMat,
@@ -657,7 +681,6 @@ export function createFull3DVenueEnvironment(params: {
     root.add(rearCoping, rearDeck, leftDeck, rightDeck);
   } else {
     surf = createTiledSurfaceMaps(sportId);
-    disposables.push(surf.map, surf.bumpMap);
     const surfaceGeo = new THREE.PlaneGeometry(halfL * 2 + 2.4, halfW * 2 + 2.4);
     const surfaceMat = new THREE.MeshStandardMaterial({
       map: surf.map,
@@ -866,7 +889,7 @@ export function createFull3DVenueEnvironment(params: {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  disposables.push(flashGeo, flashTex, flashMat);
+  disposables.push(flashGeo, flashMat);
   const flashPoints = new THREE.Points(flashGeo, flashMat);
   root.add(flashPoints);
 

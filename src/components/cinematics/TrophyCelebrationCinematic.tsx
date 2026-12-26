@@ -36,6 +36,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
+  const elapsedMsRef = useRef(0);
 
   const toggleQuality = () => {
     const next: GraphicsQuality = quality === 'high' ? 'performance' : 'high';
@@ -87,15 +88,34 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
     };
   }, [runKey]);
 
-  // Master broadcast video timeline clock
+  // Master broadcast video timeline clock:
+  // Updates `elapsedMsRef` at native 60/120fps for silky WebGL motion while throttling
+  // React HUD re-renders to ~20fps (with instant flush on act boundaries).
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let lastUiSyncTs = lastTs;
+    let lastAct: 1 | 2 | 3 = 1;
+    let isFirstTick = true;
+    elapsedMsRef.current = 0;
+    setElapsedMs(0);
+
     const tick = (now: number) => {
-      const dt = Math.min(80, now - lastTs);
+      const rawDt = now - lastTs;
       lastTs = now;
-      if (!pausedRef.current) {
-        setElapsedMs((prev) => Math.min(DURATION_MS, prev + dt));
+      // Skip initial mount compile spike on tick 1 so the ceremony starts smoothly at t = 0
+      const dt = isFirstTick ? 0 : Math.min(34, Math.max(0, rawDt));
+      isFirstTick = false;
+
+      if (!pausedRef.current && elapsedMsRef.current < DURATION_MS) {
+        const nextMs = Math.min(DURATION_MS, elapsedMsRef.current + dt);
+        elapsedMsRef.current = nextMs;
+        const nextAct: 1 | 2 | 3 = nextMs < 2450 ? 1 : nextMs < 5400 ? 2 : 3;
+        if (nextAct !== lastAct || nextMs >= DURATION_MS || now - lastUiSyncTs >= 50) {
+          lastAct = nextAct;
+          lastUiSyncTs = now;
+          setElapsedMs(nextMs);
+        }
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -116,6 +136,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
         : 'Champions Celebration';
 
   const handleReplay = () => {
+    elapsedMsRef.current = 0;
     setElapsedMs(0);
     setPaused(false);
     setRunKey((k) => k + 1);
@@ -149,7 +170,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
         <TrophyCeremony3DStage
           payload={payload}
           club={club}
-          elapsedMs={elapsedMs}
+          elapsedMsRef={elapsedMsRef}
           paused={paused}
           runKey={runKey}
           quality={quality}

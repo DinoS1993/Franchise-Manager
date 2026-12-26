@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import {
+  compileSceneSafe,
   createMobileRenderer,
   createPostProcessingPipeline,
   createStudioEnvironment,
@@ -22,7 +23,10 @@ import {
   loadCachedGLB,
   loadSharedAnimationClips,
 } from '../../three/playerAssetManager';
-import { createFull3DVenueEnvironment } from '../../three/venue3DBuilder';
+import {
+  createFull3DVenueEnvironment,
+  type Full3DVenueHandle,
+} from '../../three/venue3DBuilder';
 import type { ClubIdentity, SportId } from '../../types/game';
 import { resolveAthletePortraitMeta } from '../shared/AthletePortrait';
 import {
@@ -34,7 +38,8 @@ import type { StarSigningPayload } from './cinematicTypes';
 interface StarSigning3DStageProps {
   payload: StarSigningPayload;
   club: ClubIdentity;
-  elapsedMs: number;
+  elapsedMs?: number;
+  elapsedMsRef?: React.RefObject<number>;
   paused: boolean;
   runKey: number;
   quality?: GraphicsQuality;
@@ -344,10 +349,11 @@ function buildUnveilingDais(_sportId: SportId, clubPrimary: string): THREE.Group
   return dais;
 }
 
-export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
+export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(({
   payload,
   club,
-  elapsedMs,
+  elapsedMs = 0,
+  elapsedMsRef,
   paused,
   runKey,
   quality,
@@ -357,6 +363,10 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
   const clockRef = useRef({ elapsedMs, paused });
   clockRef.current.elapsedMs = elapsedMs;
   clockRef.current.paused = paused;
+  const elapsedMsRefHolder = useRef(elapsedMsRef);
+  elapsedMsRefHolder.current = elapsedMsRef;
+  const clubRef = useRef(club);
+  clubRef.current = club;
   const onAssetStatusRef = useRef(onAssetStatus);
   onAssetStatusRef.current = onAssetStatus;
   const postRef = useRef<PostProcessingHandle | null>(null);
@@ -371,9 +381,10 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    const activeClub = clubRef.current;
     let disposed = false;
     let rafId = 0;
-    const { kit, sponsorText } = resolveHomeKit(club);
+    const { kit, sponsorText } = resolveHomeKit(activeClub);
     const width = Math.max(300, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
 
@@ -417,7 +428,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     studioBackRim.position.set(-3.4, 4.4, -3.6);
     scene.add(studioBackRim);
 
-    const clubRim = new THREE.PointLight(club.primaryColor, 6.5, 14);
+    const clubRim = new THREE.PointLight(activeClub.primaryColor, 6.5, 14);
     clubRim.position.set(-2.8, 2.6, -1.2);
     scene.add(clubRim);
 
@@ -433,7 +444,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     scene.add(pressRoot);
 
     const leftBeam = createVolumetricLightCone({
-      color: club.primaryColor,
+      color: activeClub.primaryColor,
       height: 5.5,
       topRadius: 0.25,
       bottomRadius: 1.9,
@@ -455,18 +466,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     pressRoot.add(rightBeam);
 
     const sponsorTex = createSponsorWallTexture(
-      club.name,
-      club.shortCode,
+      activeClub.name,
+      activeClub.shortCode,
       kit.primary,
       kit.secondary,
       sponsorText
     );
-    const headerLedTex = createHeaderLedTexture(club, payload.athlete.name);
+    const headerLedTex = createHeaderLedTexture(activeClub, payload.athlete.name);
 
     const studioHolder = new THREE.Group();
     pressRoot.add(studioHolder);
     const { studio: fallbackStudio, furnitureGroup } = buildLuxuryFallbackPressStudio(
-      club,
+      activeClub,
       sponsorTex,
       headerLedTex
     );
@@ -511,14 +522,15 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
           });
         } else if (nameLower.includes('deskaccentstrip')) {
           mesh.material = new THREE.MeshStandardMaterial({
-            color: club.primaryColor,
-            emissive: new THREE.Color(club.primaryColor),
+            color: activeClub.primaryColor,
+            emissive: new THREE.Color(activeClub.primaryColor),
             emissiveIntensity: 1.65,
             roughness: 0.2,
           });
         }
       });
       studioHolder.add(setClone);
+      void compileSceneSafe(renderer, scene, camera);
     });
 
     const standingShadow = makeContactShadow(0.68, 0.72);
@@ -526,31 +538,46 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     standingShadow.visible = false;
     pressRoot.add(standingShadow);
 
-    // Act 3 Container: Full-3D Sport Venue (Unified with Live Match & Trophy Lift — ZERO 2D photo!)
+    // Act 3 Container: Full-3D Sport Venue — lazily initialized ~500ms AFTER Act 1 opens cleanly
+    // so grandstands, 3D crowd & pool construction NEVER compete with Act 1 Press Desk opening frames!
     const arenaRoot = new THREE.Group();
     arenaRoot.visible = false;
     scene.add(arenaRoot);
 
-    const venueHandle = createFull3DVenueEnvironment({
-      sportId: payload.athlete.sportId,
-      club,
-      headline: payload.athlete.name,
-      compactForCeremony: true,
-    });
-    arenaRoot.add(venueHandle.root);
-    const unveilingDais = buildUnveilingDais(payload.athlete.sportId, club.primaryColor);
-    unveilingDais.traverse((obj) => {
-      const m = obj as THREE.Mesh;
-      if (m.isMesh) m.receiveShadow = true;
-    });
-    // Offset dais slightly left so player + pedestal frame heroically beside the right-hand scouting card
     const ACT3_HERO_X = -0.62;
-    unveilingDais.position.x = ACT3_HERO_X;
-    arenaRoot.add(unveilingDais);
+    let venueHandle: Full3DVenueHandle | null = null;
+    let arenaBuilt = false;
 
-    const daisContactShadow = makeContactShadow(0.56, 0.62);
-    daisContactShadow.position.set(ACT3_HERO_X, 0.186, 0);
-    arenaRoot.add(daisContactShadow);
+    const ensureArenaBuilt = () => {
+      if (arenaBuilt || disposed) return;
+      arenaBuilt = true;
+      venueHandle = createFull3DVenueEnvironment({
+        sportId: payload.athlete.sportId,
+        club: activeClub,
+        headline: payload.athlete.name,
+        compactForCeremony: true,
+      });
+      arenaRoot.add(venueHandle.root);
+
+      const unveilingDais = buildUnveilingDais(payload.athlete.sportId, activeClub.primaryColor);
+      unveilingDais.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (m.isMesh) m.receiveShadow = true;
+      });
+      // Offset dais slightly left so player + pedestal frame heroically beside the right-hand scouting card
+      unveilingDais.position.x = ACT3_HERO_X;
+      arenaRoot.add(unveilingDais);
+
+      const daisContactShadow = makeContactShadow(0.56, 0.62);
+      daisContactShadow.position.set(ACT3_HERO_X, 0.186, 0);
+      arenaRoot.add(daisContactShadow);
+    };
+
+    const arenaWarmTimer = window.setTimeout(() => {
+      if (!disposed) {
+        ensureArenaBuilt();
+      }
+    }, 520);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];
@@ -582,6 +609,9 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
 
     const syncRigToAct = (actNum: 1 | 2 | 3, prevAct?: 1 | 2 | 3) => {
       const inArena = actNum === 3;
+      if (inArena) {
+        ensureArenaBuilt();
+      }
       pressRoot.visible = !inArena;
       arenaRoot.visible = inArena;
       scene.fog = inArena ? arenaFog : studioFog;
@@ -606,7 +636,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         // Act 3: Standing flush atop the sculpted 3D unveiling dais (y = 0.18m), shifted left for right-side card
         athleteRig.container.position.set(ACT3_HERO_X, 0.18, 0);
         standingShadow.visible = false;
-        venueHandle.triggerCrowdReaction(1.0);
+        venueHandle?.triggerCrowdReaction(1.0);
         // Hard-cut if jumping straight from sitting Act 1 -> Act 3; smooth crossfade if already standing in Act 2
         if (prevAct === 1 || activeAction === sitAction) {
           activeAction = snapStandingAction(debutAction ?? photoAction, 0.22);
@@ -672,6 +702,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       }
 
       syncRigToAct(currentAct);
+      void compileSceneSafe(renderer, scene, camera);
       onAssetStatusRef.current?.(
         usedBakedStudio ? 'Baked 3D Studio · Full 3D Venue' : 'Full 3D Studio · 3D Venue'
       );
@@ -689,15 +720,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     window.addEventListener('resize', onResize);
 
     let lastTs = performance.now();
+    let isFirstFrame = true;
     const lookTarget = new THREE.Vector3(0, 1.18, -0.4);
 
     const animate = (nowTs: number) => {
       if (disposed) return;
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (nowTs - lastTs) / 1000);
+      const dt = isFirstFrame ? 0.016 : Math.min(0.034, Math.max(0, (nowTs - lastTs) / 1000));
+      isFirstFrame = false;
       lastTs = nowTs;
 
-      const { elapsedMs: ms, paused: isPaused } = clockRef.current;
+      const ms = elapsedMsRefHolder.current?.current ?? clockRef.current.elapsedMs;
+      const isPaused = clockRef.current.paused;
       const sec = ms / 1000;
       const nextAct: 1 | 2 | 3 = ms < ACT2_START_MS ? 1 : ms < ACT3_START_MS ? 2 : 3;
 
@@ -713,7 +747,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
         const lookYaw =
           nextAct === 1 ? 0.08 : nextAct === 2 ? Math.sin(sec * 0.9) * 0.08 : 0.1;
         applyOrganicHeroMotion(athleteRig, sec, { headLookYaw: lookYaw, breatheAmp: 1.0 });
-        if (nextAct === 3) {
+        if (nextAct === 3 && venueHandle) {
           venueHandle.update(sec, dt);
         }
       }
@@ -758,16 +792,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
 
       post.render();
     };
+    void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
+      window.clearTimeout(arenaWarmTimer);
       unsubQuality();
       window.removeEventListener('resize', onResize);
       postRef.current = null;
       sponsorTex.dispose();
       headerLedTex.dispose();
-      venueHandle.dispose();
+      venueHandle?.dispose();
       disposeSceneResources({ renderer, scene, post, envRT, mixers, rafId });
     };
   }, [
@@ -777,7 +813,15 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     payload.athlete.nationality,
     payload.athlete.region,
     payload.athlete.portraitVariant,
-    club,
+    club.name,
+    club.shortCode,
+    club.primaryColor,
+    club.secondaryColor,
+    club.kits?.home?.primary,
+    club.kits?.home?.secondary,
+    club.kits?.home?.accent,
+    club.kits?.home?.pattern,
+    club.kits?.sponsorText,
     runKey,
   ]);
 
@@ -788,4 +832,4 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       aria-label="3D Star Signing Presentation Stage"
     />
   );
-};
+});

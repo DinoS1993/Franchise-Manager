@@ -114,10 +114,26 @@ interface PlayerPBRMaps {
   bumpMap: THREE.CanvasTexture;
 }
 
+interface BaseSourcePBRData {
+  w: number;
+  h: number;
+  srcPixels: Uint8ClampedArray;
+  /** 0 = transparent, 1 = skin, 2 = dark hair/shoes, 3 = light kit fabric, 4 = other */
+  kindMask: Uint8Array;
+  lumArr: Float32Array;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
 const sharedLoader = new GLTFLoader();
 const gltfCache = new Map<string, Promise<GLTF | null>>();
 let sharedAnimPackPromise: Promise<THREE.AnimationClip[]> | null = null;
+const baseSourcePbrCache = new Map<string, BaseSourcePBRData>();
 const tintedPbrCache = new Map<string, PlayerPBRMaps>();
+const skeletonMetaCache = new WeakMap<
+  THREE.Object3D,
+  { boneNames: Set<string>; targetPrefix: string }
+>();
 
 function getActiveModelPool(
   effectiveSport: SportId,
@@ -487,15 +503,21 @@ export function bindClipToSkeleton(
   targetRoot: THREE.Object3D,
   opts?: { stripAllPosition?: boolean }
 ): THREE.AnimationClip {
-  const boneNames = new Set<string>();
-  let targetPrefix = 'mixamorig';
-  targetRoot.traverse((obj) => {
-    if (obj.name) {
-      boneNames.add(obj.name);
-      const m = obj.name.match(/^(mixamorig\d*:?)Hips$/i);
-      if (m) targetPrefix = m[1];
-    }
-  });
+  let meta = skeletonMetaCache.get(targetRoot);
+  if (!meta) {
+    const boneNames = new Set<string>();
+    let targetPrefix = 'mixamorig';
+    targetRoot.traverse((obj) => {
+      if (obj.name) {
+        boneNames.add(obj.name);
+        const m = obj.name.match(/^(mixamorig\d*:?)Hips$/i);
+        if (m) targetPrefix = m[1];
+      }
+    });
+    meta = { boneNames, targetPrefix };
+    skeletonMetaCache.set(targetRoot, meta);
+  }
+  const { boneNames, targetPrefix } = meta;
 
   const clip = sanitizeAnimationClip(rawClip, opts);
   const remapped: THREE.KeyframeTrack[] = [];
@@ -675,38 +697,30 @@ function resolvePlayerIdentityProfile(
   };
 }
 
-/**
- * Generates a cached PBR texture trio (`map`, `roughnessMap`, `bumpMap`) from an athlete's
- * diffuse map in a single fast canvas pass:
- * - Preserves warm skin tones (including darker skin shadows) with subtle per-player undertone shifts
- *   and soft athletic specular sheen (`roughness ~0.48`)
- * - Applies natural band-authentic hair color variation so teammates never look like clones
- * - Tints neutral/light kit panels to `primaryHex` with matte woven athletic fabric (`roughness ~0.84`)
- *   plus subtle micro-weave `bumpMap` detail so jerseys never look like shiny plastic
- */
-function getEnhancedPlayerPBRMaps(
+function getBaseSourcePBRData(
   sourceTex: THREE.Texture,
-  cacheKey: string,
-  primaryHex?: string,
-  identity?: PlayerIdentityProfile
-): PlayerPBRMaps | null {
-  const existing = tintedPbrCache.get(cacheKey);
-  if (existing) return existing;
+  maxDim: number
+): BaseSourcePBRData | null {
+  const baseKey = `${sourceTex.uuid}_${maxDim}`;
+  const cached = baseSourcePbrCache.get(baseKey);
+  if (cached) return cached;
 
   const img = sourceTex.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined;
   if (!img || !('width' in img) || !img.width || !img.height) return null;
 
   try {
-    const maxDim = 512;
     const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
     const w = Math.max(16, Math.round(img.width * scale));
     const h = Math.max(16, Math.round(img.height * scale));
+    const pixelCount = w * h;
 
-    const albedoCanvas = document.createElement('canvas');
-    albedoCanvas.width = w;
-    albedoCanvas.height = h;
-    const ctx = albedoCanvas.getContext('2d');
-    if (!ctx) return null;
+    const decodeCanvas = document.createElement('canvas');
+    decodeCanvas.width = w;
+    decodeCanvas.height = h;
+    const dCtx = decodeCanvas.getContext('2d');
+    if (!dCtx) return null;
+    dCtx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+    const srcPixels = dCtx.getImageData(0, 0, w, h).data;
 
     const roughCanvas = document.createElement('canvas');
     roughCanvas.width = w;
@@ -720,91 +734,56 @@ function getEnhancedPlayerPBRMaps(
     const bCtx = bumpCanvas.getContext('2d');
     if (!bCtx) return null;
 
-    ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-
     const roughData = rCtx.createImageData(w, h);
     const rBuf = roughData.data;
     const bumpData = bCtx.createImageData(w, h);
     const bBuf = bumpData.data;
 
-    const target = primaryHex ? new THREE.Color(primaryHex) : null;
-    const tr = target?.r ?? 1;
-    const tg = target?.g ?? 1;
-    const tb = target?.b ?? 1;
-
-    const hairCol = identity?.hairHex ? new THREE.Color(identity.hairHex) : null;
-    const hr = hairCol?.r ?? 0;
-    const hg = hairCol?.g ?? 0;
-    const hb = hairCol?.b ?? 0;
-    const hairBlend = identity?.hairBlend ?? 0;
-    const hairLift = identity?.hairLift ?? 0;
-    const skinBright = identity?.skinBrightness ?? 1.0;
-    const skinWarmth = identity?.skinWarmth ?? 0.0;
+    const kindMask = new Uint8Array(pixelCount);
+    const lumArr = new Float32Array(pixelCount);
+    const inv255 = 1 / 255;
 
     for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
       for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
-        const a = data[i + 3];
-        if (a < 20) {
+        const pIdx = rowOff + x;
+        const i = pIdx * 4;
+        if (srcPixels[i + 3] < 20) {
+          kindMask[pIdx] = 0;
           rBuf[i] = rBuf[i + 1] = rBuf[i + 2] = 178;
           rBuf[i + 3] = 255;
           bBuf[i] = bBuf[i + 1] = bBuf[i + 2] = 128;
           bBuf[i + 3] = 255;
           continue;
         }
-        const r = data[i] / 255;
-        const g = data[i + 1] / 255;
-        const b = data[i + 2] / 255;
 
-        const maxC = Math.max(r, g, b);
-        const minC = Math.min(r, g, b);
+        const r = srcPixels[i] * inv255;
+        const g = srcPixels[i + 1] * inv255;
+        const b = srcPixels[i + 2] * inv255;
+
+        const maxC = r >= g ? (r >= b ? r : b) : g >= b ? g : b;
+        const minC = r <= g ? (r <= b ? r : b) : g <= b ? g : b;
         const sat = maxC > 0.001 ? (maxC - minC) / maxC : 0;
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        lumArr[pIdx] = lum;
 
         // Classify skin (including deep warm shadows on darker skin tones), dark hair, and light kit fabric
         const isSkin = r > 0.18 && r > g * 1.07 && g > b * 1.04 && sat > 0.14 && sat < 0.72;
-        const isDarkHairOrShoes = !isSkin && lum < 0.22;
-        const isLightKitFabric = !isSkin && !isDarkHairOrShoes && sat < 0.24 && lum > 0.42;
-
-        if (isSkin && (skinBright !== 1.0 || skinWarmth !== 0.0)) {
-          const sr = Math.max(0, Math.min(1, r * skinBright + skinWarmth));
-          const sg = Math.max(0, Math.min(1, g * skinBright + skinWarmth * 0.45));
-          const sb = Math.max(0, Math.min(1, b * skinBright - skinWarmth * 0.35));
-          data[i] = Math.round(sr * 255);
-          data[i + 1] = Math.round(sg * 255);
-          data[i + 2] = Math.round(sb * 255);
-        } else if (hairCol && hairBlend > 0 && isDarkHairOrShoes && lum > 0.025) {
-          // Gently tint dark hair strands while preserving root depth & natural shading
-          const strandShade = Math.min(1.15, lum * 2.4 + hairLift);
-          const nr = Math.min(1, r * (1 - hairBlend) + hr * strandShade * hairBlend);
-          const ng = Math.min(1, g * (1 - hairBlend) + hg * strandShade * hairBlend);
-          const nb = Math.min(1, b * (1 - hairBlend) + hb * strandShade * hairBlend);
-          data[i] = Math.round(nr * 255);
-          data[i + 1] = Math.round(ng * 255);
-          data[i + 2] = Math.round(nb * 255);
-        } else if (target && isLightKitFabric) {
-          const shade = Math.min(1.08, lum * 1.05);
-          const blend = 0.78;
-          data[i] = Math.min(255, Math.round((r * (1 - blend) + tr * shade * blend) * 255));
-          data[i + 1] = Math.min(255, Math.round((g * (1 - blend) + tg * shade * blend) * 255));
-          data[i + 2] = Math.min(255, Math.round((b * (1 - blend) + tb * shade * blend) * 255));
-        }
-
-        // Per-pixel roughness & subtle micro-texture:
-        // Skin = 0.48 soft athletic sheen, Hair = 0.76, Kit cloth = 0.84 matte weave
         let roughVal = 0.76;
         let bumpVal = 128;
+
         if (isSkin) {
+          kindMask[pIdx] = 1;
           roughVal = 0.48 + ((x * 13 + y * 7) % 5) * 0.01;
           bumpVal = 124 + Math.round(lum * 10);
-        } else if (isDarkHairOrShoes) {
+        } else if (lum < 0.22) {
+          kindMask[pIdx] = 2;
           roughVal = lum < 0.12 ? 0.74 : 0.44;
           bumpVal = 120 + ((x * 5 + y * 11) % 16);
         } else {
+          kindMask[pIdx] = sat < 0.24 && lum > 0.42 ? 3 : 4;
           // Matte athletic knit fabric with micro-weave checker
-          const weave = ((x & 1) ^ (y & 1)) ? 1 : -1;
+          const weave = (x & 1) ^ (y & 1) ? 1 : -1;
           roughVal = 0.82 + weave * 0.02;
           bumpVal = 128 + weave * 18 + Math.round((lum - 0.5) * 22);
         }
@@ -818,15 +797,8 @@ function getEnhancedPlayerPBRMaps(
       }
     }
 
-    ctx.putImageData(imgData, 0, 0);
     rCtx.putImageData(roughData, 0, 0);
     bCtx.putImageData(bumpData, 0, 0);
-
-    const map = new THREE.CanvasTexture(albedoCanvas);
-    map.flipY = sourceTex.flipY;
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.needsUpdate = true;
-    markSharedAsset(map);
 
     const roughnessMap = new THREE.CanvasTexture(roughCanvas);
     roughnessMap.flipY = sourceTex.flipY;
@@ -839,6 +811,131 @@ function getEnhancedPlayerPBRMaps(
     bumpMap.colorSpace = THREE.NoColorSpace;
     bumpMap.needsUpdate = true;
     markSharedAsset(bumpMap);
+
+    const base: BaseSourcePBRData = {
+      w,
+      h,
+      srcPixels,
+      kindMask,
+      lumArr,
+      roughnessMap,
+      bumpMap,
+    };
+    baseSourcePbrCache.set(baseKey, base);
+    return base;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generates a cached PBR texture trio (`map`, `roughnessMap`, `bumpMap`) from an athlete's
+ * diffuse map, reusing the cached per-model `roughnessMap`, `bumpMap`, and pixel classification
+ * mask so team-color & hair/skin identity variants build in a fraction of the time:
+ * - Preserves warm skin tones (including darker skin shadows) with subtle per-player undertone shifts
+ *   and soft athletic specular sheen (`roughness ~0.48`)
+ * - Applies natural band-authentic hair color variation so teammates never look like clones
+ * - Tints neutral/light kit panels to `primaryHex` with matte woven athletic fabric (`roughness ~0.84`)
+ *   plus subtle micro-weave `bumpMap` detail so jerseys never look like shiny plastic
+ */
+function getEnhancedPlayerPBRMaps(
+  sourceTex: THREE.Texture,
+  cacheKey: string,
+  primaryHex?: string,
+  identity?: PlayerIdentityProfile,
+  maxDim = 512
+): PlayerPBRMaps | null {
+  const existing = tintedPbrCache.get(cacheKey);
+  if (existing) return existing;
+
+  const base = getBaseSourcePBRData(sourceTex, maxDim);
+  if (!base) return null;
+
+  try {
+    const { w, h, srcPixels, kindMask, lumArr, roughnessMap, bumpMap } = base;
+    const albedoCanvas = document.createElement('canvas');
+    albedoCanvas.width = w;
+    albedoCanvas.height = h;
+    const ctx = albedoCanvas.getContext('2d');
+    if (!ctx) return null;
+
+    const imgData = ctx.createImageData(w, h);
+    const data = imgData.data;
+    data.set(srcPixels);
+
+    const target = primaryHex ? new THREE.Color(primaryHex) : null;
+    const tr = (target?.r ?? 1) * 255;
+    const tg = (target?.g ?? 1) * 255;
+    const tb = (target?.b ?? 1) * 255;
+
+    const hairCol = identity?.hairHex ? new THREE.Color(identity.hairHex) : null;
+    const hr = (hairCol?.r ?? 0) * 255;
+    const hg = (hairCol?.g ?? 0) * 255;
+    const hb = (hairCol?.b ?? 0) * 255;
+    const hairBlend = identity?.hairBlend ?? 0;
+    const invHairBlend = 1 - hairBlend;
+    const hairLift = identity?.hairLift ?? 0;
+    const skinBright = identity?.skinBrightness ?? 1.0;
+    const skinWarmth = identity?.skinWarmth ?? 0.0;
+    const doSkin = skinBright !== 1.0 || skinWarmth !== 0.0;
+    const doHair = Boolean(hairCol && hairBlend > 0);
+    const doKit = Boolean(target);
+
+    if (doSkin || doHair || doKit) {
+      const pixelCount = w * h;
+      const warmR = skinWarmth * 255;
+      const warmG = skinWarmth * 0.45 * 255;
+      const warmB = -skinWarmth * 0.35 * 255;
+
+      for (let pIdx = 0; pIdx < pixelCount; pIdx++) {
+        const kind = kindMask[pIdx];
+        if (kind === 0 || kind === 4) continue;
+        const i = pIdx * 4;
+
+        if (kind === 1) {
+          if (doSkin) {
+            const sr = data[i] * skinBright + warmR;
+            const sg = data[i + 1] * skinBright + warmG;
+            const sb = data[i + 2] * skinBright + warmB;
+            data[i] = sr < 0 ? 0 : sr > 255 ? 255 : (sr + 0.5) | 0;
+            data[i + 1] = sg < 0 ? 0 : sg > 255 ? 255 : (sg + 0.5) | 0;
+            data[i + 2] = sb < 0 ? 0 : sb > 255 ? 255 : (sb + 0.5) | 0;
+          }
+        } else if (kind === 2) {
+          if (doHair) {
+            const lum = lumArr[pIdx];
+            if (lum > 0.025) {
+              const strandShade = lum * 2.4 + hairLift;
+              const sClamped = strandShade > 1.15 ? 1.15 : strandShade;
+              const nr = data[i] * invHairBlend + hr * sClamped * hairBlend;
+              const ng = data[i + 1] * invHairBlend + hg * sClamped * hairBlend;
+              const nb = data[i + 2] * invHairBlend + hb * sClamped * hairBlend;
+              data[i] = nr > 255 ? 255 : (nr + 0.5) | 0;
+              data[i + 1] = ng > 255 ? 255 : (ng + 0.5) | 0;
+              data[i + 2] = nb > 255 ? 255 : (nb + 0.5) | 0;
+            }
+          }
+        } else if (kind === 3 && doKit) {
+          const lum = lumArr[pIdx];
+          const shadeRaw = lum * 1.05;
+          const shade = shadeRaw > 1.08 ? 1.08 : shadeRaw;
+          const nr = data[i] * 0.22 + tr * shade * 0.78;
+          const ng = data[i + 1] * 0.22 + tg * shade * 0.78;
+          const nb = data[i + 2] * 0.22 + tb * shade * 0.78;
+          data[i] = nr > 255 ? 255 : (nr + 0.5) | 0;
+          data[i + 1] = ng > 255 ? 255 : (ng + 0.5) | 0;
+          data[i + 2] = nb > 255 ? 255 : (nb + 0.5) | 0;
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    const map = new THREE.CanvasTexture(albedoCanvas);
+    map.flipY = sourceTex.flipY;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+    markSharedAsset(map);
 
     const result: PlayerPBRMaps = { map, roughnessMap, bumpMap };
     tintedPbrCache.set(cacheKey, result);
@@ -1068,8 +1165,15 @@ export async function instantiateNormalizedPlayer(opts: {
         if (mat.map && !/eye|teeth|tongue|lash/i.test(nameLower)) {
           const isShoeMesh = /shoe|boot|cleat|sneaker|footwear/i.test(nameLower);
           const tintHex = isShoeMesh ? identity.cleatHex : opts.primaryColor;
-          const cacheKey = `${usedKey}_${mesh.name}_${idx}_${tintHex ?? 'raw'}_v${identity.variantIdx}`;
-          const pbr = getEnhancedPlayerPBRMaps(mat.map, cacheKey, tintHex, isShoeMesh ? undefined : identity);
+          const pbrDim = opts.qualityTier === 'match' ? 256 : 512;
+          const cacheKey = `${usedKey}_${mesh.name}_${idx}_${tintHex ?? 'raw'}_v${identity.variantIdx}_${pbrDim}`;
+          const pbr = getEnhancedPlayerPBRMaps(
+            mat.map,
+            cacheKey,
+            tintHex,
+            isShoeMesh ? undefined : identity,
+            pbrDim
+          );
           if (pbr) {
             mat.map = pbr.map;
             mat.roughness = 1.0;
@@ -1292,3 +1396,72 @@ export async function loadNormalizedTrophyGLB(targetHeight = 0.95): Promise<THRE
   group.add(clone);
   return group;
 }
+
+/**
+ * Fires parallel GLB downloads/parses for the unique player models in a squad list so
+ * subsequent time-sliced `instantiateNormalizedPlayer` calls resolve from warm cache.
+ */
+export function preloadPlayerModels(
+  entries: PlayerModelEntry[],
+  qualityTier: 'hero' | 'match' = 'match'
+): Promise<void> {
+  const uniquePaths = new Set<string>();
+  for (const entry of entries) {
+    if (qualityTier === 'match' && entry.lodPath) {
+      uniquePaths.add(entry.lodPath);
+    }
+    uniquePaths.add(entry.path);
+  }
+  return Promise.all(Array.from(uniquePaths).map((p) => loadCachedGLB(p))).then(() => undefined);
+}
+
+let prewarmStarted = false;
+
+/**
+ * Gently pre-fetches & parses core shared 3D GLBs one-by-one during browser idle time after
+ * initial app boot so opening 3D Match, Trophy Lift, or Star Signing hits warm parse caches
+ * instead of stalling on cold binary glTF parsing + image decoding.
+ */
+export function prewarmShared3DAssets(): void {
+  if (prewarmStarted || typeof window === 'undefined') return;
+  prewarmStarted = true;
+
+  const queue: (() => Promise<unknown>)[] = [
+    () => loadSharedAnimationClips(),
+    () => loadCachedGLB(BAKED_SET_PATHS.crowdFan1),
+    () => loadCachedGLB(BAKED_SET_PATHS.crowdFan2),
+    () => loadCachedGLB(BAKED_SET_PATHS.crowdFan3),
+    () => loadCachedGLB(BAKED_SET_PATHS.stadiumGrandstand),
+    () => loadCachedGLB(BAKED_SET_PATHS.indoorGrandstand),
+    () => loadCachedGLB(BAKED_SET_PATHS.trophyPrimary),
+    () => loadCachedGLB(BAKED_SET_PATHS.trophyPodium),
+    () => loadCachedGLB(BAKED_SET_PATHS.pressStudio),
+  ];
+
+  const scheduleIdle = (cb: () => void) => {
+    const win = window as Window & {
+      requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(cb, { timeout: 2500 });
+    } else {
+      window.setTimeout(cb, 180);
+    }
+  };
+
+  let idx = 0;
+  const runNext = () => {
+    if (idx >= queue.length) return;
+    const task = queue[idx++];
+    void task()
+      .catch(() => {})
+      .finally(() => {
+        if (idx < queue.length) {
+          window.setTimeout(() => scheduleIdle(runNext), 260);
+        }
+      });
+  };
+
+  window.setTimeout(() => scheduleIdle(runNext), 1800);
+}
+

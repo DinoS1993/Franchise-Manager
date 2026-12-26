@@ -340,10 +340,16 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+let cachedContactShadowGeo: THREE.CircleGeometry | null = null;
+
 /**
  * Lightweight circular radial-gradient contact shadow replacing expensive mobile shadow maps.
  */
 export function makeContactShadow(radius = 0.65, opacity = 0.72): THREE.Mesh {
+  if (!cachedContactShadowGeo) {
+    cachedContactShadowGeo = new THREE.CircleGeometry(1, 20);
+    markSharedAsset(cachedContactShadowGeo);
+  }
   const mat = new THREE.MeshBasicMaterial({
     map: getContactShadowTexture(),
     transparent: true,
@@ -353,10 +359,57 @@ export function makeContactShadow(radius = 0.65, opacity = 0.72): THREE.Mesh {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), mat);
+  const mesh = new THREE.Mesh(cachedContactShadowGeo, mat);
+  mesh.scale.set(radius, radius, 1);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.015;
   return mesh;
+}
+
+/**
+ * Yields control back to the browser between chunks of heavy 3D CPU work (e.g. skeleton cloning,
+ * PBR texture generation, crowd geometry extraction) so WebGL rAF frames never hitch on open.
+ * Uses a short macrotask timeout race so backgrounded tabs never stall waiting for rAF.
+ */
+export function yieldToMainFrame(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = window.setTimeout(finish, 32);
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        window.clearTimeout(timer);
+        finish();
+      });
+    }
+  });
+}
+
+/**
+ * Triggers non-blocking parallel WebGL shader compilation (`compileAsync` via KHR_parallel_shader_compile)
+ * when supported by Three.js/browser so newly mounted GLB meshes or hidden cinematic acts do not
+ * cause a synchronous GPU shader-compile stutter on their first visible frame.
+ */
+export async function compileSceneSafe(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Object3D,
+  camera: THREE.Camera
+): Promise<void> {
+  try {
+    const ext = renderer as THREE.WebGLRenderer & {
+      compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<THREE.Object3D>;
+    };
+    if (typeof ext.compileAsync === 'function') {
+      await ext.compileAsync(scene, camera);
+    }
+  } catch {
+    // Ignore shader pre-compile errors on older WebGL drivers
+  }
 }
 
 const SHARED_ASSETS = new WeakSet<object>();
