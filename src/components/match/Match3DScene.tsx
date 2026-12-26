@@ -10,6 +10,7 @@ import {
   instantiateNormalizedPlayer,
   loadSharedAnimationClips,
   pickSquadModelEntries,
+  preloadMPFB2Manifest,
 } from '../../three/playerAssetManager';
 import { createReal3DInstancedCrowd, mountReal3DGrandstands } from '../../three/crowd3D';
 import { getGraphicsQuality, makeContactShadow } from '../../three/renderCore';
@@ -238,19 +239,24 @@ function createHighResSurfaceTexture(
     ctx.arc(w / 2, h / 2, 34, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 3PT arcs with straight corner-three wings, free-throw circles, restricted-area arcs & lane hash marks
+    // 3PT arcs with tangent-matched straight corner-three wings, free-throw circles, restricted-area arcs & lane marks
+    const arcR = 332;
+    const cornerYOff = Math.round(Math.sin(Math.PI * 0.44) * arcR); // exact Y tangent (326px) so corners connect cleanly!
+    const leftArcStartX = 135 + Math.cos(Math.PI * 0.44) * arcR;
     ctx.beginPath();
-    ctx.moveTo(54, h / 2 - 332);
-    ctx.lineTo(148, h / 2 - 332);
-    ctx.arc(135, h / 2, 332, -Math.PI * 0.44, Math.PI * 0.44);
-    ctx.lineTo(54, h / 2 + 332);
+    ctx.moveTo(54, h / 2 - cornerYOff);
+    ctx.lineTo(leftArcStartX, h / 2 - cornerYOff);
+    ctx.arc(135, h / 2, arcR, -Math.PI * 0.44, Math.PI * 0.44);
+    ctx.lineTo(54, h / 2 + cornerYOff);
     ctx.stroke();
 
+    const rightArcStartX = w - 135 - Math.cos(Math.PI * 0.44) * arcR;
     ctx.beginPath();
-    ctx.moveTo(w - 54, h / 2 - 332);
-    ctx.lineTo(w - 148, h / 2 - 332);
-    ctx.arc(w - 135, h / 2, 332, Math.PI * 0.56, Math.PI * 1.44);
-    ctx.lineTo(w - 54, h / 2 + 332);
+    // Canvas 2D Y-down clockwise arc from 0.56*PI (bottom) -> PI (left apex) -> 1.44*PI (top)
+    ctx.moveTo(w - 54, h / 2 + cornerYOff);
+    ctx.lineTo(rightArcStartX, h / 2 + cornerYOff);
+    ctx.arc(w - 135, h / 2, arcR, Math.PI * 0.56, Math.PI * 1.44);
+    ctx.lineTo(w - 54, h / 2 - cornerYOff);
     ctx.stroke();
 
     ctx.beginPath();
@@ -2113,7 +2119,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const hasExplicitCustom = modelUrl !== '/models/athlete.glb' || Boolean(persistedCustom);
 
       if (!hasExplicitCustom) {
-        const [sharedClips] = await Promise.all([loadSharedAnimationClips()]);
+        const [sharedClips] = await Promise.all([loadSharedAnimationClips(), preloadMPFB2Manifest()]);
         if (disposed) return;
         const squadEntries = pickSquadModelEntries(sportId, allPlayers.length, `${sportId}_match`);
         const rigs = await Promise.all(
@@ -2133,6 +2139,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             return instantiateNormalizedPlayer({
               sportId,
               seed: `${squadEntries[idx]?.key ?? 'p'}_${p.isHome ? 'H' : 'A'}_${p.playerIdx}`,
+              modelEntry: squadEntries[idx],
+              qualityTier: 'match',
               primaryColor: kitHex,
               secondaryColor: secHex,
               heightVariance: 0.94 + ((p.playerIdx * 17) % 13) * 0.01,

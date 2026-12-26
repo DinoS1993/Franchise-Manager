@@ -22,6 +22,7 @@ import {
   loadNormalizedTrophyGLB,
   loadSharedAnimationClips,
   pickSquadModelEntries,
+  preloadMPFB2Manifest,
   type NormalizedPlayerRig,
 } from '../../three/playerAssetManager';
 import {
@@ -355,7 +356,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const squadCount = getCelebrationSquadCount(payload.sportId, activeQuality);
 
     void (async () => {
-      const [clips] = await Promise.all([loadSharedAnimationClips()]);
+      const [clips] = await Promise.all([loadSharedAnimationClips(), preloadMPFB2Manifest()]);
       if (disposed) return;
 
       const celebrationClips = findMatchingClips(clips, ['cheering', 'victory', 'clapping', 'waving']);
@@ -390,6 +391,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
           instantiateNormalizedPlayer({
             sportId: payload.sportId,
             seed: `${entry.key}_${idx}`,
+            modelEntry: entry,
+            qualityTier: 'hero',
             primaryColor: kit.primary,
             secondaryColor: kit.secondary,
             heightVariance: 0.95 + ((idx * 37) % 11) * 0.01,

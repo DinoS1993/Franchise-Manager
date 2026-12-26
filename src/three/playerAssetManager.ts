@@ -13,6 +13,7 @@ export type AppearanceBand = 'white' | 'black' | 'asian' | 'north_african';
 export interface PlayerModelEntry {
   key: string;
   path: string;
+  lodPath?: string;
   band: AppearanceBand;
   gender: 'male' | 'female';
 }
@@ -118,6 +119,79 @@ const gltfCache = new Map<string, Promise<GLTF | null>>();
 let sharedAnimPackPromise: Promise<THREE.AnimationClip[]> | null = null;
 const tintedPbrCache = new Map<string, PlayerPBRMaps>();
 
+// Optional MPFB2 batch-generated athlete library (`public/models/players/mpfb2/manifest.json`)
+let mpfb2ManifestPromise: Promise<void> | null = null;
+let mpfb2MaleModels: PlayerModelEntry[] = [];
+let mpfb2FemaleModels: PlayerModelEntry[] = [];
+
+interface MPFB2ManifestEntry {
+  key?: string;
+  heroPath?: string;
+  lodPath?: string;
+  band?: string;
+  gender?: string;
+}
+
+function isValidBand(b: unknown): b is AppearanceBand {
+  return b === 'white' || b === 'black' || b === 'asian' || b === 'north_african';
+}
+
+/**
+ * Discovers optional Blender MPFB2 batch-generated athletes (`public/models/players/mpfb2/manifest.json`)
+ * once per session. Silently no-ops if not generated yet so base pools work with zero errors.
+ */
+export function preloadMPFB2Manifest(): Promise<void> {
+  if (mpfb2ManifestPromise) return mpfb2ManifestPromise;
+  mpfb2ManifestPromise = (async () => {
+    try {
+      if (typeof fetch !== 'function') return;
+      const res = await fetch(resolveAssetUrl('models/players/mpfb2/manifest.json'));
+      if (!res.ok) return;
+      const json = (await res.json()) as { entries?: MPFB2ManifestEntry[] };
+      if (!Array.isArray(json?.entries)) return;
+      const males: PlayerModelEntry[] = [];
+      const females: PlayerModelEntry[] = [];
+      for (const item of json.entries) {
+        if (!item?.key || !item?.heroPath || !isValidBand(item.band)) continue;
+        const gender: 'male' | 'female' = item.gender === 'female' ? 'female' : 'male';
+        const entry: PlayerModelEntry = {
+          key: item.key,
+          path: item.heroPath,
+          lodPath: item.lodPath || undefined,
+          band: item.band,
+          gender,
+        };
+        if (gender === 'female') females.push(entry);
+        else males.push(entry);
+      }
+      mpfb2MaleModels = males;
+      mpfb2FemaleModels = females;
+    } catch {
+      // Optional local pack absent — continue cleanly with base player pools
+    }
+  })();
+  return mpfb2ManifestPromise;
+}
+
+function getActiveModelPool(
+  effectiveSport: SportId,
+  genderOverride?: 'male' | 'female'
+): PlayerModelEntry[] {
+  const isFemale = genderOverride === 'female' || (!genderOverride && effectiveSport === 'womens_football');
+  if (isFemale) {
+    return mpfb2FemaleModels.length > 0
+      ? [...mpfb2FemaleModels, ...SOCCER_FEMALE_MODELS]
+      : SOCCER_FEMALE_MODELS;
+  }
+
+  const basePool = SPORT_PLAYER_MODEL_POOLS[effectiveSport] ?? SOCCER_MALE_MODELS;
+  // Keep specialized gear/swimwear pools for Ice Hockey & Water Polo
+  if (effectiveSport === 'water_polo' || effectiveSport === 'ice_hockey') {
+    return basePool;
+  }
+  return mpfb2MaleModels.length > 0 ? [...mpfb2MaleModels, ...basePool] : basePool;
+}
+
 function hashString(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -127,44 +201,134 @@ function hashString(input: string): number {
   return Math.abs(h);
 }
 
-const ASIAN_CODES = new Set(['JP', 'KR', 'CN', 'TW', 'HK', 'TH', 'VN', 'ID', 'MY', 'PH', 'SG', 'IN']);
-const NORTH_AFRICAN_CODES = new Set(['EG', 'MA', 'DZ', 'TN', 'LY', 'SA', 'AE', 'QA', 'TR', 'IR']);
-const AFRICAN_DIASPORA_CODES = new Set([
-  'NG', 'SN', 'GH', 'CM', 'CI', 'KE', 'ZA', 'ML', 'CD', 'BF', 'GN', 'JM', 'TT', 'AO',
+const ASIAN_CODES_AND_NAMES = new Set([
+  'JP', 'JAPAN',
+  'KR', 'SOUTH KOREA', 'KOREA',
+  'CN', 'CHINA',
+  'TW', 'TAIWAN',
+  'HK', 'HONG KONG',
+  'TH', 'THAILAND',
+  'VN', 'VIETNAM',
+  'ID', 'INDONESIA',
+  'MY', 'MALAYSIA',
+  'PH', 'PHILIPPINES',
+  'SG', 'SINGAPORE',
+  'IN', 'INDIA',
+]);
+
+const NORTH_AFRICAN_CODES_AND_NAMES = new Set([
+  'EG', 'EGYPT',
+  'MA', 'MOROCCO',
+  'DZ', 'ALGERIA',
+  'TN', 'TUNISIA',
+  'LY', 'LIBYA',
+  'SA', 'SAUDI ARABIA',
+  'AE', 'UAE',
+  'QA', 'QATAR',
+  'TR', 'TURKEY', 'TURKIYE',
+  'IR', 'IRAN',
+  'MX', 'MEXICO',
+  'CO', 'COLOMBIA',
+]);
+
+const AFRICAN_DIASPORA_CODES_AND_NAMES = new Set([
+  'NG', 'NIGERIA',
+  'SN', 'SENEGAL',
+  'GH', 'GHANA',
+  'CM', 'CAMEROON',
+  'CI', 'IVORY COAST', 'COTE D\'IVOIRE',
+  'KE', 'KENYA',
+  'ZA', 'SOUTH AFRICA',
+  'ML', 'MALI',
+  'CD', 'DR CONGO', 'CONGO',
+  'BF', 'BURKINA FASO',
+  'GN', 'GUINEA',
+  'JM', 'JAMAICA',
+  'TT', 'TRINIDAD AND TOBAGO',
+  'AO', 'ANGOLA',
+]);
+
+const EUROPEAN_AND_WHITE_CODES_AND_NAMES = new Set([
+  'HR', 'CROATIA',
+  'RS', 'SERBIA',
+  'SI', 'SLOVENIA',
+  'BA', 'BOSNIA', 'BOSNIA AND HERZEGOVINA',
+  'ME', 'MONTENEGRO',
+  'MK', 'NORTH MACEDONIA',
+  'GR', 'GREECE',
+  'PL', 'POLAND',
+  'CZ', 'CZECHIA', 'CZECH REPUBLIC',
+  'SK', 'SLOVAKIA',
+  'HU', 'HUNGARY',
+  'RO', 'ROMANIA',
+  'BG', 'BULGARIA',
+  'UA', 'UKRAINE',
+  'ES', 'SPAIN',
+  'PT', 'PORTUGAL',
+  'IT', 'ITALY',
+  'DE', 'GERMANY',
+  'AT', 'AUSTRIA',
+  'CH', 'SWITZERLAND',
+  'NL', 'NETHERLANDS',
+  'BE', 'BELGIUM',
+  'FR', 'FRANCE',
+  'GB', 'UK', 'ENGLAND', 'SCOTLAND', 'WALES',
+  'IE', 'IRELAND',
+  'SE', 'SWEDEN',
+  'NO', 'NORWAY',
+  'DK', 'DENMARK',
+  'FI', 'FINLAND',
+  'IS', 'ICELAND',
+  'AR', 'ARGENTINA',
+  'UY', 'URUGUAY',
+  'AU', 'AUSTRALIA',
+  'NZ', 'NEW ZEALAND',
+  'CA', 'CANADA',
 ]);
 
 export function inferAppearanceBand(nationality?: string): AppearanceBand | null {
   if (!nationality) return null;
-  const code = nationality.trim().toUpperCase();
-  if (ASIAN_CODES.has(code)) return 'asian';
-  if (NORTH_AFRICAN_CODES.has(code)) return 'north_african';
-  if (AFRICAN_DIASPORA_CODES.has(code)) return 'black';
+  const key = nationality.trim().toUpperCase();
+  if (ASIAN_CODES_AND_NAMES.has(key)) return 'asian';
+  if (NORTH_AFRICAN_CODES_AND_NAMES.has(key)) return 'north_african';
+  if (AFRICAN_DIASPORA_CODES_AND_NAMES.has(key)) return 'black';
+  if (EUROPEAN_AND_WHITE_CODES_AND_NAMES.has(key)) return 'white';
   return null;
 }
 
 /**
- * Picks a deterministic player `.glb` from the sport's pool, respecting nationality appearance band
- * when available and distributing evenly across all 24 diverse models in `public/models/players/`.
+ * Picks a deterministic player `.glb` from the sport's active pool (including MPFB2 library if present),
+ * strictly respecting an explicit portrait `appearanceBand` or `nationality` so 3D models match the player card.
  */
 export function pickPlayerModelEntry(
   sportId: SportId | 'pvp',
   seed: string,
-  nationality?: string
+  nationality?: string,
+  opts?: { appearanceBand?: AppearanceBand; gender?: 'male' | 'female' }
 ): PlayerModelEntry {
   const effectiveSport: SportId = sportId === 'pvp' ? 'football' : sportId;
-  const pool = SPORT_PLAYER_MODEL_POOLS[effectiveSport] ?? SOCCER_MALE_MODELS;
-  const preferredBand = inferAppearanceBand(nationality);
+  const pool = getActiveModelPool(effectiveSport, opts?.gender);
+  const preferredBand = opts?.appearanceBand ?? inferAppearanceBand(nationality);
   if (preferredBand) {
     const bandMatches = pool.filter((m) => m.band === preferredBand);
     if (bandMatches.length > 0) {
       return bandMatches[hashString(seed) % bandMatches.length];
+    }
+    // Olive/Mediterranean fallback: if a sport pool lacks `north_african`, stay close (`white`) rather than jumping to another band
+    if (preferredBand === 'north_african') {
+      const whiteMatches = pool.filter((m) => m.band === 'white');
+      if (whiteMatches.length > 0) {
+        return whiteMatches[hashString(seed) % whiteMatches.length];
+      }
     }
   }
   return pool[hashString(seed) % pool.length];
 }
 
 /**
- * Returns distinct player models for a squad lineup or trophy ceremony so teammates look diverse.
+ * Returns distinct player models for a squad lineup or trophy ceremony using a deterministic
+ * Fisher-Yates shuffle without replacement — guarantees ZERO duplicate faces whenever
+ * the active pool size >= squad count (e.g. 36M / 24F MPFB2 library).
  */
 export function pickSquadModelEntries(
   sportId: SportId | 'pvp',
@@ -172,11 +336,25 @@ export function pickSquadModelEntries(
   seedPrefix = 'squad'
 ): PlayerModelEntry[] {
   const effectiveSport: SportId = sportId === 'pvp' ? 'football' : sportId;
-  const pool = SPORT_PLAYER_MODEL_POOLS[effectiveSport] ?? SOCCER_MALE_MODELS;
-  const offset = hashString(seedPrefix) % pool.length;
+  const pool = [...getActiveModelPool(effectiveSport)];
+  if (pool.length === 0) return [];
+
+  // Deterministic Fisher-Yates shuffle (LCG PRNG)
+  let rng = (hashString(seedPrefix) || 1) >>> 0;
+  const nextRand = () => {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    return rng / 4294967296;
+  };
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
   const list: PlayerModelEntry[] = [];
   for (let i = 0; i < count; i++) {
-    list.push(pool[(offset + i) % pool.length]);
+    list.push(pool[i % pool.length]);
   }
   return list;
 }
@@ -634,6 +812,10 @@ export async function instantiateNormalizedPlayer(opts: {
   sportId: SportId | 'pvp';
   seed: string;
   nationality?: string;
+  appearanceBand?: AppearanceBand;
+  gender?: 'male' | 'female';
+  modelEntry?: PlayerModelEntry;
+  qualityTier?: 'hero' | 'match';
   primaryColor?: string;
   secondaryColor?: string;
   heightVariance?: number;
@@ -642,7 +824,12 @@ export async function instantiateNormalizedPlayer(opts: {
   customGlbUrl?: string | null;
 }): Promise<NormalizedPlayerRig | null> {
   const effectiveSport: SportId = opts.sportId === 'pvp' ? 'football' : opts.sportId;
-  const entry = pickPlayerModelEntry(effectiveSport, opts.seed, opts.nationality);
+  const entry =
+    opts.modelEntry ??
+    pickPlayerModelEntry(effectiveSport, opts.seed, opts.nationality, {
+      appearanceBand: opts.appearanceBand,
+      gender: opts.gender,
+    });
 
   let gltf: GLTF | null = null;
   let usedKey = entry.key;
@@ -650,6 +837,10 @@ export async function instantiateNormalizedPlayer(opts: {
   if (opts.customGlbUrl) {
     gltf = await loadDirectGLBUrl(opts.customGlbUrl);
     if (gltf) usedKey = 'custom_glb';
+  }
+  if (!gltf && opts.qualityTier === 'match' && entry.lodPath) {
+    gltf = await loadCachedGLB(entry.lodPath);
+    if (gltf) usedKey = `${entry.key}_lod`;
   }
   if (!gltf) {
     gltf = await loadCachedGLB(entry.path);

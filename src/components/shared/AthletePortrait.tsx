@@ -127,6 +127,70 @@ const STUDIO_LOOKS: StudioLookPreset[] = [
   },
 ];
 
+export type PortraitAppearanceBand = 'white' | 'black' | 'asian' | 'north_african';
+
+const PORTRAIT_APPEARANCE_BAND: Record<string, PortraitAppearanceBand> = {
+  '/assets/portraits/m1.jpg': 'white',
+  '/assets/portraits/m2.jpg': 'black',
+  '/assets/portraits/m3.jpg': 'white',
+  '/assets/portraits/m4.jpg': 'north_african',
+  '/assets/portraits/m5.jpg': 'white',
+  '/assets/portraits/m6.jpg': 'asian',
+  '/assets/portraits/f1.jpg': 'white',
+  '/assets/portraits/f2.jpg': 'black',
+  '/assets/portraits/f3.jpg': 'north_african',
+  '/assets/portraits/f4.jpg': 'white',
+};
+
+export interface AthletePortraitMeta {
+  src: string;
+  flipX: boolean;
+  look: StudioLookPreset;
+  flag: string;
+  nationality: string;
+  countryName: string;
+  region: AthleteRegion;
+  isFemale: boolean;
+  appearanceBand: PortraitAppearanceBand;
+}
+
+/**
+ * Single source of truth for an athlete's 2D portrait photo, gender, and 3D appearance band
+ * so 3D cinematics (Star Signing, Trophy Lift) ALWAYS match the athlete shown on the card.
+ */
+export function resolveAthletePortraitMeta(athlete: Athlete): AthletePortraitMeta {
+  const config = getSportConfig(athlete.sportId);
+  const h = hashStr(`${athlete.id}_${athlete.name}`);
+  const origin = inferOriginForAthlete(athlete);
+  const isFemale =
+    config.gender === 'women' ||
+    (config.gender === 'mixed' && h % 2 === 1);
+  const pool = isFemale ? FEMALE_BY_REGION[origin.region] : MALE_BY_REGION[origin.region];
+  const variantSeed = athlete.portraitVariant ?? h;
+  const src = pool[Math.abs(variantSeed + (h >> 3)) % pool.length];
+  const flipX = ((variantSeed + (h >> 4)) & 1) === 1;
+  const look = STUDIO_LOOKS[Math.abs(variantSeed + (h >> 6)) % STUDIO_LOOKS.length];
+  const flag = getCountryFlag(origin.nationality);
+  const appearanceBand: PortraitAppearanceBand =
+    PORTRAIT_APPEARANCE_BAND[src] ??
+    (origin.region === 'africa'
+      ? 'black'
+      : origin.region === 'asia'
+        ? 'asian'
+        : 'white');
+  return {
+    src,
+    flipX,
+    look,
+    flag,
+    nationality: origin.nationality,
+    countryName: origin.countryName,
+    region: origin.region,
+    isFemale,
+    appearanceBand,
+  };
+}
+
 /**
  * Photorealistic Studio Sports Portrait renderer (EA FC / Football Manager media-day style).
  * Matches each athlete's region & gender to studio sports photography, layered with
@@ -139,23 +203,9 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
   size = 'sm',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const config = getSportConfig(athlete.sportId);
   const rarity = getAthleteRarity(athlete.overall);
 
-  const meta = useMemo(() => {
-    const h = hashStr(`${athlete.id}_${athlete.name}`);
-    const origin = inferOriginForAthlete(athlete);
-    const isFemale =
-      config.gender === 'women' ||
-      (config.gender === 'mixed' && h % 2 === 1);
-    const pool = isFemale ? FEMALE_BY_REGION[origin.region] : MALE_BY_REGION[origin.region];
-    const variantSeed = athlete.portraitVariant ?? h;
-    const src = pool[Math.abs(variantSeed + (h >> 3)) % pool.length];
-    const flipX = ((variantSeed + (h >> 4)) & 1) === 1;
-    const look = STUDIO_LOOKS[Math.abs(variantSeed + (h >> 6)) % STUDIO_LOOKS.length];
-    const flag = getCountryFlag(origin.nationality);
-    return { src, flipX, look, flag, nationality: origin.nationality, countryName: origin.countryName };
-  }, [athlete, config.gender]);
+  const meta = useMemo(() => resolveAthletePortraitMeta(athlete), [athlete]);
 
   const borderStyle =
     rarity.tier === 'legend'

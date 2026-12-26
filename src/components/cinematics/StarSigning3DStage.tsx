@@ -21,9 +21,11 @@ import {
   instantiateNormalizedPlayer,
   loadCachedGLB,
   loadSharedAnimationClips,
+  preloadMPFB2Manifest,
 } from '../../three/playerAssetManager';
 import { createFull3DVenueEnvironment } from '../../three/venue3DBuilder';
 import type { ClubIdentity, SportId } from '../../types/game';
+import { resolveAthletePortraitMeta } from '../shared/AthletePortrait';
 import {
   createSponsorWallTexture,
   resolveHomeKit,
@@ -616,12 +618,19 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     };
 
     void (async () => {
+      await preloadMPFB2Manifest();
+      if (disposed) return;
+
       const seed = `${payload.athlete.id}_${payload.athlete.name}`;
+      const portraitMeta = resolveAthletePortraitMeta(payload.athlete);
       const [rig, clips] = await Promise.all([
         instantiateNormalizedPlayer({
           sportId: signingSportId,
           seed,
-          nationality: payload.athlete.nationality,
+          nationality: portraitMeta.nationality,
+          appearanceBand: portraitMeta.appearanceBand,
+          gender: portraitMeta.isFemale ? 'female' : 'male',
+          qualityTier: 'hero',
           primaryColor: kit.primary,
           secondaryColor: kit.secondary,
           targetHeight: 1.8,
@@ -764,7 +773,16 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       venueHandle.dispose();
       disposeSceneResources({ renderer, scene, post, envRT, mixers, rafId });
     };
-  }, [payload.athlete.id, payload.athlete.name, payload.athlete.sportId, payload.athlete.nationality, club, runKey]);
+  }, [
+    payload.athlete.id,
+    payload.athlete.name,
+    payload.athlete.sportId,
+    payload.athlete.nationality,
+    payload.athlete.region,
+    payload.athlete.portraitVariant,
+    club,
+    runKey,
+  ]);
 
   return (
     <div

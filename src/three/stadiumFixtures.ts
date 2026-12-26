@@ -98,9 +98,11 @@ function createBackboardTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Automatically detects goal width axis, depth axis, and net-back direction via vertex centroid,
- * rotates the GLB cleanly so its open mouth faces center pitch (-side * +X), normalizes width,
- * grounds min.y to groundY, and seats the front posts squarely on goalLineX.
+ * Automatically detects goal width axis, depth axis, and net-back direction via a bidirectional
+ * raycast grid through the open central goal mouth (immune to high-poly front posts/crossbars
+ * skewing naive vertex centroids!), rotates the GLB cleanly so its open mouth faces center
+ * pitch/pool (`-side * +X`), normalizes width, grounds `min.y` to `groundY`, and seats the
+ * front posts squarely on `goalLineX`.
  */
 function normalizeAndOrientGoalGLB(
   rawScene: THREE.Object3D,
@@ -113,40 +115,145 @@ function normalizeAndOrientGoalGLB(
   }
 ): THREE.Group {
   const wrapper = new THREE.Group();
+  const pivot = new THREE.Group();
   const clone = rawScene.clone(true);
-  clone.updateMatrixWorld(true);
+  pivot.add(clone);
+  pivot.updateMatrixWorld(true);
 
-  const rawBox = new THREE.Box3().setFromObject(clone);
+  const rawBox = new THREE.Box3().setFromObject(pivot);
   const rawSize = rawBox.getSize(new THREE.Vector3());
   const rawCenter = rawBox.getCenter(new THREE.Vector3());
 
   // Determine which horizontal axis is the wide goal mouth vs shallower net depth
   const mouthIsX = rawSize.x >= rawSize.z;
   const widthSpan = Math.max(0.1, mouthIsX ? rawSize.x : rawSize.z);
+  const depthSpan = Math.max(0.1, mouthIsX ? rawSize.z : rawSize.x);
   const heightSpan = Math.max(0.1, rawSize.y);
-
-  // Sample mesh vertices along the depth axis to detect which way the net extends (back of net has more vertices!)
-  let depthSum = 0;
-  let depthCount = 0;
-  const v = new THREE.Vector3();
-  clone.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-    const pos = mesh.geometry.getAttribute('position');
-    if (!pos) return;
-    const stride = Math.max(1, Math.floor(pos.count / 180));
-    for (let i = 0; i < pos.count; i += stride) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      depthSum += mouthIsX ? v.z : v.x;
-      depthCount++;
-    }
-  });
-
+  const centerMouth = mouthIsX ? rawCenter.x : rawCenter.z;
   const centerDepth = mouthIsX ? rawCenter.z : rawCenter.x;
-  const avgDepth = depthCount > 0 ? depthSum / depthCount : centerDepth;
-  const backSign = avgDepth >= centerDepth ? 1 : -1;
 
-  // Compute Y rotation so the back of the net points OUTWARD (opts.side * +X) and mouth opens INWARD (-opts.side * +X)
+  // Primary detector: 5×4 bidirectional raycast grid through the OPEN central mouth window.
+  // The front mouth is open air, so EVERY intersection lands strictly on the REAR NET WALL!
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  const uFracs = [-0.28, -0.14, 0, 0.14, 0.28];
+  const yFracs = [0.28, 0.44, 0.60, 0.74];
+  let rayDepthSum = 0;
+  let rayHitCount = 0;
+
+  for (const uf of uFracs) {
+    const mCoord = centerMouth + uf * widthSpan;
+    for (const yf of yFracs) {
+      const yCoord = rawBox.min.y + yf * heightSpan;
+      for (const dirSign of [-1, 1] as const) {
+        const startD = centerDepth - dirSign * depthSpan * 2.0;
+        if (mouthIsX) {
+          rayOrigin.set(mCoord, yCoord, startD);
+          rayDir.set(0, 0, dirSign);
+        } else {
+          rayOrigin.set(startD, yCoord, mCoord);
+          rayDir.set(dirSign, 0, 0);
+        }
+        raycaster.set(rayOrigin, rayDir);
+        const hits = raycaster.intersectObject(pivot, true);
+        for (const hit of hits) {
+          rayDepthSum += mouthIsX ? hit.point.z : hit.point.x;
+          rayHitCount++;
+        }
+      }
+    }
+  }
+
+  let detectedBackDepth: number | null = null;
+  if (rayHitCount > 0) {
+    const avgRayDepth = rayDepthSum / rayHitCount;
+    if (Math.abs(avgRayDepth - centerDepth) > depthSpan * 0.03) {
+      detectedBackDepth = avgRayDepth;
+    }
+  }
+
+  // Secondary detector (if net is sparse tubular geometry): area-weighted triangles overlapping the central mouth window
+  if (detectedBackDepth === null) {
+    const winMinM = centerMouth - 0.28 * widthSpan;
+    const winMaxM = centerMouth + 0.28 * widthSpan;
+    const winMinY = rawBox.min.y + 0.25 * heightSpan;
+    const winMaxY = rawBox.min.y + 0.75 * heightSpan;
+    const va = new THREE.Vector3();
+    const vb = new THREE.Vector3();
+    const vc = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const cross = new THREE.Vector3();
+    let areaDepthSum = 0;
+    let totalArea = 0;
+
+    pivot.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry) return;
+      const pos = mesh.geometry.getAttribute('position');
+      if (!pos) return;
+      const idx = mesh.geometry.getIndex();
+      const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+      const triStride = Math.max(1, Math.floor(triCount / 600));
+
+      for (let t = 0; t < triCount; t += triStride) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        va.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
+        vb.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
+        vc.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+
+        const ma = mouthIsX ? va.x : va.z;
+        const mb = mouthIsX ? vb.x : vb.z;
+        const mc = mouthIsX ? vc.x : vc.z;
+        const minM = Math.min(ma, mb, mc);
+        const maxM = Math.max(ma, mb, mc);
+        const minY = Math.min(va.y, vb.y, vc.y);
+        const maxY = Math.max(va.y, vb.y, vc.y);
+
+        if (maxM >= winMinM && minM <= winMaxM && maxY >= winMinY && minY <= winMaxY) {
+          e1.subVectors(vb, va);
+          e2.subVectors(vc, va);
+          const area = cross.crossVectors(e1, e2).length() * 0.5;
+          if (area > 1e-6) {
+            const cD = mouthIsX ? (va.z + vb.z + vc.z) / 3 : (va.x + vb.x + vc.x) / 3;
+            areaDepthSum += cD * area;
+            totalArea += area;
+          }
+        }
+      }
+    });
+
+    if (totalArea > 0) {
+      detectedBackDepth = areaDepthSum / totalArea;
+    }
+  }
+
+  // Last-resort fallback: vertex centroid along depth axis
+  if (detectedBackDepth === null) {
+    let depthSum = 0;
+    let depthCount = 0;
+    const v = new THREE.Vector3();
+    pivot.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry) return;
+      const pos = mesh.geometry.getAttribute('position');
+      if (!pos) return;
+      const stride = Math.max(1, Math.floor(pos.count / 180));
+      for (let i = 0; i < pos.count; i += stride) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        depthSum += mouthIsX ? v.z : v.x;
+        depthCount++;
+      }
+    });
+    detectedBackDepth = depthCount > 0 ? depthSum / depthCount : centerDepth;
+  }
+
+  const backSign = detectedBackDepth >= centerDepth ? 1 : -1;
+
+  // Compute Y rotation so the back of the net points OUTWARD (`opts.side * +X`) and mouth opens INWARD (`-opts.side * +X`)
   let rotY = 0;
   if (mouthIsX) {
     // Back of net is along (0, 0, backSign).
@@ -162,20 +269,20 @@ function normalizeAndOrientGoalGLB(
     scale = opts.targetHeightMax / heightSpan;
   }
 
-  clone.scale.setScalar(scale);
-  clone.rotation.y = rotY;
-  clone.updateMatrixWorld(true);
+  pivot.scale.setScalar(scale);
+  pivot.rotation.y = rotY;
+  pivot.updateMatrixWorld(true);
 
-  const orientedBox = new THREE.Box3().setFromObject(clone);
+  const orientedBox = new THREE.Box3().setFromObject(pivot);
   const orientedCenter = orientedBox.getCenter(new THREE.Vector3());
 
   // Seat bottom flush on groundY, center Z on 0, and align front goal posts squarely on goalLineX!
   const frontEdgeX = opts.side > 0 ? orientedBox.min.x : orientedBox.max.x;
-  clone.position.x += opts.goalLineX - frontEdgeX;
-  clone.position.y += opts.groundY - orientedBox.min.y;
-  clone.position.z -= orientedCenter.z;
+  pivot.position.x += opts.goalLineX - frontEdgeX;
+  pivot.position.y += opts.groundY - orientedBox.min.y;
+  pivot.position.z -= orientedCenter.z;
 
-  wrapper.add(clone);
+  wrapper.add(pivot);
   return wrapper;
 }
 
@@ -284,7 +391,7 @@ export function mountSportGoals3D(opts: {
   const goalW = isFootball ? 5.6 : isHandball ? 3.15 : 3.0;
   const goalH = isFootball ? 2.48 : isHandball ? 2.05 : 1.28;
   const goalD = isFootball ? 1.75 : isHandball ? 1.15 : 1.05;
-  const goalLineXAbs = halfLen - (isWaterPolo ? 0.55 : 0.12);
+  const goalLineXAbs = halfLen - (isWaterPolo ? 1.0 : 0.12);
 
   const netTex = createSquareNetTexture(isFootball ? 28 : 20, isFootball ? 14 : 10);
   const netMat = new THREE.MeshBasicMaterial({
