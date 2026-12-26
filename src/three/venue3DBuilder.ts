@@ -655,6 +655,7 @@ export function createFull3DVenueEnvironment(params: {
   root.add(grandstands.group);
 
   // 3B. Priority 1: Real 3D Human Crowd snapped cleanly onto sampled grandstand seats
+  //     (Home club jersey tops + jeans/trousers mixed with normal casual street clothes!)
   const crowd3D = createReal3DInstancedCrowd({
     halfL: Math.max(halfL, 22),
     halfW: ceremonyStandHalfW,
@@ -665,6 +666,7 @@ export function createFull3DVenueEnvironment(params: {
     includeSouth: false,
     standGap: 4.0,
     fanHeight: 1.66,
+    isHomeCeremony: true,
     layoutPromise: grandstands.layout,
   });
   root.add(crowd3D.group);

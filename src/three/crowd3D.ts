@@ -823,6 +823,9 @@ function extractFanParts(
   return kept.map(({ geo, mat }) => {
     geo.translate(-cx, -minY, -cz);
     geo.scale(s * 1.05, s, s * 1.05);
+    const vCount = geo.getAttribute('position').count;
+    geo.setAttribute('aClothMask', new THREE.BufferAttribute(new Float32Array(vCount), 1));
+    geo.setAttribute('aClothColor', new THREE.BufferAttribute(new Float32Array(vCount * 3), 3));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     return { geometry: geo, material: mat, tintable: true };
@@ -835,10 +838,10 @@ const CROWD_SHADER_UNIFORMS = {
 };
 
 /**
- * Injects a lightweight GPU vertex-shader cheer/arm-waving animation onto instanced 3D human fans:
- * - Feet stay planted cleanly on the seats (`y < 0.45m` has zero displacement)
- * - Upper torso sways & leans naturally in rolling stadium waves
- * - Raised arms/hands visibly pump & wave out-of-phase per seat (`instanceMatrix[3]`) at zero CPU cost!
+ * Injects a lightweight GPU vertex+fragment shader onto instanced 3D human fans:
+ * - Vertex: Feet stay planted (`y < 0.45m`), upper torso sways in rolling waves, raised arms wave out-of-phase!
+ * - Fragment: Cleanly tailors lower-body vertices (`aClothMask`) into real-world jeans/trousers/chinos & sneakers
+ *   while leaving faces, hair, arms, and club jersey / casual tops 100% photorealistic!
  */
 function attachCrowdWaveShader(mat: THREE.MeshStandardMaterial): void {
   mat.onBeforeCompile = (shader) => {
@@ -849,94 +852,303 @@ function attachCrowdWaveShader(mat: THREE.MeshStandardMaterial): void {
         '#include <common>',
         `#include <common>
 uniform float uCrowdTime;
-uniform float uCrowdExcite;`
+uniform float uCrowdExcite;
+attribute float aClothMask;
+attribute vec3 aClothColor;
+varying float vClothMask;
+varying vec3 vClothColor;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+vClothMask = aClothMask;
+vClothColor = aClothColor;
 #ifdef USE_INSTANCING
 float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
 float cfPhase = uCrowdTime + cfSeed;
 float cfUpper = smoothstep(0.45, 1.32, transformed.y);
 float cfArm = smoothstep(0.14, 0.34, abs(transformed.x)) * smoothstep(0.88, 1.42, transformed.y);
-float cfWave = sin(cfPhase * 1.45);
-float cfSway = sin(cfPhase * 0.85);
-transformed.y += cfArm * cfWave * (0.11 + uCrowdExcite * 0.13);
-transformed.x += cfUpper * cfSway * (0.075 + uCrowdExcite * 0.065)
-               + cfArm * cos(cfPhase * 1.45) * (0.07 + uCrowdExcite * 0.09) * sign(transformed.x);
-transformed.z += cfUpper * sin(cfPhase * 1.15) * (0.055 + uCrowdExcite * 0.07);
+float cfWave = sin(cfPhase * 1.55);
+float cfSway = sin(cfPhase * 0.92);
+transformed.y += cfArm * cfWave * (0.12 + uCrowdExcite * 0.14);
+transformed.x += cfUpper * cfSway * (0.08 + uCrowdExcite * 0.07)
+               + cfArm * cos(cfPhase * 1.55) * (0.08 + uCrowdExcite * 0.09) * sign(transformed.x);
+transformed.z += cfUpper * sin(cfPhase * 1.2) * (0.06 + uCrowdExcite * 0.075);
 #endif`
       );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vClothMask;
+varying vec3 vClothColor;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+if (vClothMask > 0.01) {
+  float cfLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  vec3 cfShaded = vClothColor * (0.58 + 0.58 * cfLuma);
+  diffuseColor.rgb = mix(diffuseColor.rgb, cfShaded, vClothMask);
+}`
+      );
   };
-  mat.customProgramCacheKey = () => 'crowd_fan_wave_v1';
+  mat.customProgramCacheKey = () => 'crowd_fan_wave_cloth_v2';
 }
 
-const bakedPlayerCrowdCache = new Map<string, Promise<ExtractedFanPart[][] | null>>();
+type CrowdFanRole = 'home' | 'away' | 'casual';
+
+interface CrowdFanVariant {
+  role: CrowdFanRole;
+  parts: ExtractedFanPart[];
+}
+
+const bakedPlayerCrowdCache = new Map<string, Promise<CrowdFanVariant[] | null>>();
+
+/**
+ * Tailors a normalized static fan geometry (`0..fanHeight`) so lower legs/shorts/calves/socks
+ * become real-world full-length jeans/trousers/chinos + casual sneakers, while keeping the
+ * upper torso (club jersey top or casual shirt/jacket), arms, hands, face, and hair untouched!
+ */
+function applyRealWorldPantsAndSneakers(
+  geo: THREE.BufferGeometry,
+  fanHeight: number,
+  waistY: number,
+  pantsHex: string,
+  shoeHex: string
+): void {
+  const pos = geo.getAttribute('position');
+  if (!pos) return;
+  const count = pos.count;
+  const maskArr = new Float32Array(count);
+  const colorArr = new Float32Array(count * 3);
+
+  const pantsCol = new THREE.Color(pantsHex);
+  const shoeCol = new THREE.Color(shoeHex);
+  const scaleRef = fanHeight / 1.72;
+  const legMaxAbsX = 0.24 * scaleRef;
+  const shoeTopY = Math.max(0.06 * scaleRef, waistY * 0.13);
+  const waistTopY = Math.min(fanHeight * 0.56, Math.max(fanHeight * 0.40, waistY * 1.07));
+  const beltFade = 0.045 * scaleRef;
+  const calfLowY = shoeTopY + 0.03 * scaleRef;
+  const calfHighY = waistY * 0.68;
+
+  for (let i = 0; i < count; i++) {
+    let x = pos.getX(i);
+    const y = pos.getY(i);
+    let z = pos.getZ(i);
+    const absX = Math.abs(x);
+
+    if (absX < legMaxAbsX && y <= waistTopY) {
+      if (y < shoeTopY) {
+        // Casual sneakers instead of bright matching football cleats
+        maskArr[i] = 0.96;
+        colorArr[i * 3] = shoeCol.r;
+        colorArr[i * 3 + 1] = shoeCol.g;
+        colorArr[i * 3 + 2] = shoeCol.b;
+      } else {
+        // Smooth waistband feathering where club jersey / casual top meets jeans/trousers
+        const tBelt = Math.max(0, Math.min(1, (waistTopY - y) / Math.max(0.01, beltFade)));
+        maskArr[i] = tBelt * 0.98;
+
+        // Subtle denim/fabric weave variation per vertex so pants look natural, never flat plastic
+        const weave = 0.94 + (((i * 29) % 13) / 13) * 0.12;
+        colorArr[i * 3] = Math.min(1, pantsCol.r * weave);
+        colorArr[i * 3 + 1] = Math.min(1, pantsCol.g * weave);
+        colorArr[i * 3 + 2] = Math.min(1, pantsCol.b * weave);
+
+        // Gently relax skinny bare-calf/sock silhouettes into full-length pant legs
+        if (y > calfLowY && y < calfHighY && absX > 0.015 * scaleRef) {
+          const legCenter = Math.sign(x) * 0.095 * scaleRef;
+          x = legCenter + (x - legCenter) * 1.14;
+          z *= 1.12;
+          pos.setXYZ(i, x, y, z);
+        }
+      }
+    }
+  }
+
+  pos.needsUpdate = true;
+  geo.setAttribute('aClothMask', new THREE.BufferAttribute(maskArr, 1));
+  geo.setAttribute('aClothColor', new THREE.BufferAttribute(colorArr, 3));
+}
 
 /**
  * Directly reuses the user's real photorealistic `public/models/players/*.glb` athlete models
- * + `animations.glb` spectator clips (`cheering`, `clapping`, `waving`, `idle`), baking 4 diverse
- * posed static meshes (real faces, eyes, hair, beards, connected arms, skin-safe club jersey colors!)
- * for fast InstancedMesh rendering—zero disjointed procedural parts and zero Blender re-run needed!
+ * + `animations.glb` spectator clips (`cheering`, `clapping`, `waving`, `victory`), dressing them
+ * like real-world stadium fans:
+ * - Supporter variants wear ONLY the club jersey TOP + denim jeans / dark trousers + sneakers
+ * - Casual civilian variants wear normal street tops (hoodies, jackets, sweaters) + jeans/chinos
+ * - Preserves real faces, hair, beards, and connected cheering arms!
  */
 function bakeRealPlayerCrowdVariants(
   homeColor: string,
   awayColor: string,
-  fanHeight: number
-): Promise<ExtractedFanPart[][] | null> {
+  fanHeight: number,
+  isHomeCeremony: boolean
+): Promise<CrowdFanVariant[] | null> {
   const roundedH = Math.round(fanHeight * 100);
-  const cacheKey = `${homeColor}_${awayColor}_${roundedH}`;
+  const modeKey = isHomeCeremony ? 'ceremony' : 'match';
+  const cacheKey = `${modeKey}_${homeColor}_${awayColor}_${roundedH}`;
   const existing = bakedPlayerCrowdCache.get(cacheKey);
   if (existing) return existing;
 
-  const promise = (async (): Promise<ExtractedFanPart[][] | null> => {
+  const promise = (async (): Promise<CrowdFanVariant[] | null> => {
     try {
-      const specs: {
+      interface CrowdSpec {
+        role: CrowdFanRole;
         sportId: SportId;
         seed: string;
         nationality: string;
-        primaryColor: string;
-        secondaryColor: string;
+        topColor: string;
+        pantsColor: string;
+        shoeColor: string;
         clipRole: 'cheering' | 'clapping' | 'waving' | 'victory';
         sampleSec: number;
-      }[] = [
-        {
-          sportId: 'football',
-          seed: 'crowd_home_m1',
-          nationality: 'ES',
-          primaryColor: homeColor,
-          secondaryColor: '#0F172A',
-          clipRole: 'cheering',
-          sampleSec: 0.72,
-        },
-        {
-          sportId: 'football',
-          seed: 'crowd_home_m2',
-          nationality: 'NG',
-          primaryColor: homeColor,
-          secondaryColor: '#0F172A',
-          clipRole: 'clapping',
-          sampleSec: 0.55,
-        },
-        {
-          sportId: 'womens_football',
-          seed: 'crowd_away_f1',
-          nationality: 'FR',
-          primaryColor: awayColor,
-          secondaryColor: '#F8FAFC',
-          clipRole: 'waving',
-          sampleSec: 0.64,
-        },
-        {
-          sportId: 'football',
-          seed: 'crowd_neutral_m3',
-          nationality: 'JP',
-          primaryColor: '#E2E8F0',
-          secondaryColor: '#1E293B',
-          clipRole: 'victory',
-          sampleSec: 0.48,
-        },
-      ];
+      }
+
+      const specs: CrowdSpec[] = isHomeCeremony
+        ? [
+            // Home club jersey TOP ONLY + real-world jeans / charcoal trousers
+            {
+              role: 'home',
+              sportId: 'football',
+              seed: 'crowd_home_m1',
+              nationality: 'ES',
+              topColor: homeColor,
+              pantsColor: '#263957',
+              shoeColor: '#1E242E',
+              clipRole: 'cheering',
+              sampleSec: 0.72,
+            },
+            {
+              role: 'home',
+              sportId: 'womens_football',
+              seed: 'crowd_home_f1',
+              nationality: 'FR',
+              topColor: homeColor,
+              pantsColor: '#222731',
+              shoeColor: '#DCE2EA',
+              clipRole: 'waving',
+              sampleSec: 0.64,
+            },
+            // Normal street clothes spectators (hoodies, jackets, sweaters + jeans/chinos)
+            {
+              role: 'casual',
+              sportId: 'football',
+              seed: 'crowd_cas_m1',
+              nationality: 'NG',
+              topColor: '#334155', // Charcoal hoodie
+              pantsColor: '#6E604B', // Khaki chinos
+              shoeColor: '#E2E8F0',
+              clipRole: 'clapping',
+              sampleSec: 0.55,
+            },
+            {
+              role: 'casual',
+              sportId: 'football',
+              seed: 'crowd_cas_m2',
+              nationality: 'JP',
+              topColor: '#DDD9D0', // Cream casual sweater
+              pantsColor: '#2D4B78', // Classic blue denim jeans
+              shoeColor: '#1F242D',
+              clipRole: 'victory',
+              sampleSec: 0.48,
+            },
+            {
+              role: 'casual',
+              sportId: 'football',
+              seed: 'crowd_cas_m3',
+              nationality: 'EG',
+              topColor: '#1E3454', // Deep navy jacket
+              pantsColor: '#272D38', // Dark slate trousers
+              shoeColor: '#CBD5E1',
+              clipRole: 'cheering',
+              sampleSec: 0.62,
+            },
+            {
+              role: 'casual',
+              sportId: 'womens_football',
+              seed: 'crowd_cas_f2',
+              nationality: 'NG',
+              topColor: '#4E5B47', // Olive casual top
+              pantsColor: '#1F232C', // Black jeans
+              shoeColor: '#E2E8F0',
+              clipRole: 'waving',
+              sampleSec: 0.52,
+            },
+          ]
+        : [
+            // Home supporters (grouped in Home stands): Home jersey TOP ONLY + jeans/trousers
+            {
+              role: 'home',
+              sportId: 'football',
+              seed: 'crowd_home_m1',
+              nationality: 'ES',
+              topColor: homeColor,
+              pantsColor: '#263957',
+              shoeColor: '#1E242E',
+              clipRole: 'cheering',
+              sampleSec: 0.72,
+            },
+            {
+              role: 'home',
+              sportId: 'womens_football',
+              seed: 'crowd_home_f1',
+              nationality: 'FR',
+              topColor: homeColor,
+              pantsColor: '#222731',
+              shoeColor: '#DCE2EA',
+              clipRole: 'waving',
+              sampleSec: 0.64,
+            },
+            // Away supporters (grouped together in Away end): Away jersey TOP ONLY + jeans/trousers
+            {
+              role: 'away',
+              sportId: 'football',
+              seed: 'crowd_away_m1',
+              nationality: 'NG',
+              topColor: awayColor,
+              pantsColor: '#2B3A4E',
+              shoeColor: '#1E242E',
+              clipRole: 'cheering',
+              sampleSec: 0.68,
+            },
+            {
+              role: 'away',
+              sportId: 'womens_football',
+              seed: 'crowd_away_f1',
+              nationality: 'NG',
+              topColor: awayColor,
+              pantsColor: '#1E222B',
+              shoeColor: '#DCE2EA',
+              clipRole: 'victory',
+              sampleSec: 0.54,
+            },
+            // Normal street clothes spectators (mixed organically across every stand!)
+            {
+              role: 'casual',
+              sportId: 'football',
+              seed: 'crowd_cas_m1',
+              nationality: 'JP',
+              topColor: '#334155', // Charcoal hoodie
+              pantsColor: '#6E604B', // Khaki chinos
+              shoeColor: '#E2E8F0',
+              clipRole: 'clapping',
+              sampleSec: 0.55,
+            },
+            {
+              role: 'casual',
+              sportId: 'football',
+              seed: 'crowd_cas_m2',
+              nationality: 'EG',
+              topColor: '#DDD9D0', // Cream casual sweater
+              pantsColor: '#2D4B78', // Classic blue denim jeans
+              shoeColor: '#1F242D',
+              clipRole: 'waving',
+              sampleSec: 0.48,
+            },
+          ];
 
       const [clips, rigs] = await Promise.all([
         loadSharedAnimationClips(),
@@ -946,15 +1158,15 @@ function bakeRealPlayerCrowdVariants(
               sportId: sp.sportId,
               seed: sp.seed,
               nationality: sp.nationality,
-              primaryColor: sp.primaryColor,
-              secondaryColor: sp.secondaryColor,
+              primaryColor: sp.topColor,
+              secondaryColor: sp.pantsColor,
               targetHeight: fanHeight,
             }).catch(() => null)
           )
         ),
       ]);
 
-      const results: ExtractedFanPart[][] = [];
+      const results: CrowdFanVariant[] = [];
       const tmpV = new THREE.Vector3();
 
       for (let idx = 0; idx < specs.length; idx++) {
@@ -963,8 +1175,7 @@ function bakeRealPlayerCrowdVariants(
 
         try {
           // Pose rig cleanly into cheering / clapping / waving / victory stance!
-          // Note: Three.js AnimationAction initializes `_startTime` on the first `mixer.update(0)`,
-          // so we MUST step twice (`update(0)` then `update(targetT)`) to leave frame-0 A-pose!
+          // Step twice (`update(0)` then `update(targetT)`) so Three.js AnimationAction leaves frame-0 A-pose!
           const rawClip =
             findBestClip(clips, specs[idx].clipRole, 0) ??
             findBestClip(clips, 'cheering', 0) ??
@@ -981,6 +1192,21 @@ function bakeRealPlayerCrowdVariants(
           }
 
           rig.container.updateMatrixWorld(true);
+
+          // Measure exact posed Hips & Head bone heights so cheering raised arms never distort waist or stature!
+          let hipsWorldY: number | null = null;
+          let headWorldY: number | null = null;
+          rig.container.traverse((obj) => {
+            if (!(obj as THREE.Bone).isBone) return;
+            if (/(^|[:_])hips$/i.test(obj.name)) {
+              obj.getWorldPosition(tmpV);
+              hipsWorldY = tmpV.y;
+            } else if (/(^|[:_])head$/i.test(obj.name)) {
+              obj.getWorldPosition(tmpV);
+              headWorldY = tmpV.y;
+            }
+          });
+
           const parts: ExtractedFanPart[] = [];
           const fullBox = new THREE.Box3();
 
@@ -1034,8 +1260,6 @@ function bakeRealPlayerCrowdVariants(
             markSharedAsset(bakedGeo);
             markSharedAsset(mat);
 
-            // Jersey color is already baked cleanly onto the kit texture (faces/hair untouched!),
-            // so disable flat instance color multiplication that would tint faces blue/pink!
             parts.push({ geometry: bakedGeo, material: mat, tintable: false });
           });
 
@@ -1045,14 +1269,32 @@ function bakeRealPlayerCrowdVariants(
             const cx = (fullBox.min.x + fullBox.max.x) * 0.5;
             const cz = (fullBox.min.z + fullBox.max.z) * 0.5;
             const rawH = Math.max(0.1, fullBox.max.y - fullBox.min.y);
-            const s = fanHeight / rawH;
+            // Prefer head-based stature when available so cheering fans with raised arms keep true human scale
+            const headSpan =
+              headWorldY !== null ? (headWorldY - fullBox.min.y) * 1.12 : rawH;
+            const statureH =
+              headSpan > rawH * 0.55 && headSpan <= rawH * 1.15 ? headSpan : rawH;
+            const s = fanHeight / Math.max(0.1, statureH);
+            const waistY =
+              hipsWorldY !== null
+                ? (hipsWorldY - fullBox.min.y) * s
+                : fanHeight * 0.49;
+
             for (const p of parts) {
               p.geometry.translate(-cx, -fullBox.min.y, -cz);
               p.geometry.scale(s, s, s);
+              applyRealWorldPantsAndSneakers(
+                p.geometry,
+                fanHeight,
+                waistY,
+                specs[idx].pantsColor,
+                specs[idx].shoeColor
+              );
+              p.geometry.computeVertexNormals();
               p.geometry.computeBoundingBox();
               p.geometry.computeBoundingSphere();
             }
-            results.push(parts);
+            results.push({ role: specs[idx].role, parts });
           }
         } catch {
           // Skip a single malformed variant without failing the entire crowd
@@ -1077,7 +1319,8 @@ function bakeRealPlayerCrowdVariants(
 /**
  * Seats dense 3D human spectator models (`crowd-fan-1/2/3.glb` or runtime-baked real
  * `public/models/players/*.glb` fans!) snapped 1:1 onto the actual sampled seats of the
- * stitched grandstands (`layoutPromise`), with stairwell avoidance & zero roof clipping.
+ * stitched grandstands (`layoutPromise`), with real-world Home/Away fan section segregation,
+ * casual street-clothes spectators, jeans/trousers tailoring, and GPU arm-waving waves!
  */
 export function createReal3DInstancedCrowd(params: {
   halfL: number;
@@ -1089,6 +1332,7 @@ export function createReal3DInstancedCrowd(params: {
   includeSouth?: boolean;
   standGap?: number;
   fanHeight?: number;
+  isHomeCeremony?: boolean;
   layoutPromise?: Promise<GrandstandLayoutData | null>;
 }): Crowd3DHandle {
   const {
@@ -1101,6 +1345,7 @@ export function createReal3DInstancedCrowd(params: {
     includeSouth = false,
     standGap = 3.4,
     fanHeight = 1.72,
+    isHomeCeremony = false,
     layoutPromise,
   } = params;
   const group = new THREE.Group();
@@ -1155,46 +1400,68 @@ export function createReal3DInstancedCrowd(params: {
         .map((g) => (g ? extractFanParts(g.scene, fanHeight) : null))
         .filter((x): x is ExtractedFanPart[] => x !== null && x.length > 0);
 
-      let extracted: ExtractedFanPart[][];
+      let variants: CrowdFanVariant[];
       let ownsResources = true;
       let isHighPolyRuntime = false;
 
       if (cleanBaked.length > 0) {
-        extracted = cleanBaked;
+        variants = cleanBaked.map((parts) => ({ role: 'casual' as CrowdFanRole, parts }));
       } else {
-        // Priority 2: Reuse the user's ACTUAL photorealistic `public/models/players/*.glb` models!
-        const runtimePlayers = await bakeRealPlayerCrowdVariants(homeColor, awayColor, fanHeight);
+        // Priority 2: Reuse the user's ACTUAL photorealistic `public/models/players/*.glb` models
+        // dressed in real-world jeans/chinos/sneakers + club top jerseys OR normal street clothes!
+        const runtimePlayers = await bakeRealPlayerCrowdVariants(
+          homeColor,
+          awayColor,
+          fanHeight,
+          isHomeCeremony
+        );
         if (disposed) return;
         if (runtimePlayers && runtimePlayers.length > 0) {
-          extracted = runtimePlayers;
+          variants = runtimePlayers;
           ownsResources = false; // Shared across matches/ceremonies in `bakedPlayerCrowdCache`
-          const samplePos = runtimePlayers[0][0]?.geometry.getAttribute('position');
+          const samplePos = runtimePlayers[0].parts[0]?.geometry.getAttribute('position');
           isHighPolyRuntime = Boolean(samplePos && samplePos.count > 4500);
         } else {
           // Priority 3: Last-resort fallback only if zero player/crowd GLBs exist on disk
-          extracted = [0, 1, 2].map((poseIdx) => buildFallbackHumanFanParts(poseIdx, fanHeight));
+          variants = [0, 1, 2].map((poseIdx) => ({
+            role: 'casual' as CrowdFanRole,
+            parts: buildFallbackHumanFanParts(poseIdx, fanHeight),
+          }));
         }
       }
 
       if (ownsResources) {
-        extracted.forEach((parts) => parts.forEach((p) => disposables.push(p.geometry, p.material)));
+        variants.forEach((v) => v.parts.forEach((p) => disposables.push(p.geometry, p.material)));
       }
 
-      // Bright crisp jerseys so spectators POP cleanly against the darker club-colored stadium seats!
-      const homeCol = new THREE.Color(homeColor || '#2563EB').lerp(new THREE.Color('#FFFFFF'), 0.24);
-      const awayCol = new THREE.Color(awayColor || '#DC2626').lerp(new THREE.Color('#FFFFFF'), 0.24);
-      const neutrals = [
-        new THREE.Color('#E2E8F0'),
-        new THREE.Color('#CBD5E1'),
-        new THREE.Color('#94A3B8'),
-        new THREE.Color('#FDE68A'),
+      // Build role-indexed lookup so Home fans & Away fans sit grouped in their own sections
+      // while normal street-clothes spectators mix naturally across every stand!
+      const homeIndices: number[] = [];
+      const awayIndices: number[] = [];
+      const casualIndices: number[] = [];
+      variants.forEach((v, i) => {
+        if (v.role === 'home') homeIndices.push(i);
+        else if (v.role === 'away') awayIndices.push(i);
+        else casualIndices.push(i);
+      });
+      const allIndices = variants.map((_, i) => i);
+
+      // Crisp jersey / casual top colors (used if Priority 1/3 tintable meshes are active)
+      const homeCol = new THREE.Color(homeColor || '#2563EB').lerp(new THREE.Color('#FFFFFF'), 0.2);
+      const awayCol = new THREE.Color(awayColor || '#DC2626').lerp(new THREE.Color('#FFFFFF'), 0.2);
+      const casualCols = [
+        new THREE.Color('#334155'),
+        new THREE.Color('#1E3454'),
+        new THREE.Color('#DDD9D0'),
+        new THREE.Color('#4E5B47'),
+        new THREE.Color('#64748B'),
       ];
 
       const perSidePose: Record<keyof typeof sides, SeatSpot[][]> = {
-        north: extracted.map(() => []),
-        south: extracted.map(() => []),
-        west: extracted.map(() => []),
-        east: extracted.map(() => []),
+        north: variants.map(() => []),
+        south: variants.map(() => []),
+        west: variants.map(() => []),
+        east: variants.map(() => []),
       };
 
       let idx = 0;
@@ -1205,17 +1472,49 @@ export function createReal3DInstancedCrowd(params: {
         z: number,
         yaw: number
       ) => {
-        const rPick = ((idx * 37) % 100) / 100;
+        // Real-world fan segregation:
+        // - Ceremonies (Arena Debut / Trophy Lift): Home jerseys + normal streetwear only!
+        // - Live 3D Match: Away fans grouped strictly in the Away End (`east` + right/away wing of `north`/`south`),
+        //   Home fans grouped in Home stands (`west` + Home two-thirds of `north`/`south`),
+        //   while normal casual spectators mix organically everywhere!
+        const isAwayZone =
+          !isHomeCeremony &&
+          (sideKey === 'east' || ((sideKey === 'north' || sideKey === 'south') && x >= halfL * 0.34));
+
+        const roll = ((idx * 43 + 17) % 100) / 100;
+        let chosenRole: CrowdFanRole;
+        if (isHomeCeremony) {
+          chosenRole = roll < 0.52 ? 'home' : 'casual';
+        } else if (isAwayZone) {
+          chosenRole = roll < 0.66 ? 'away' : 'casual';
+        } else {
+          chosenRole = roll < 0.64 ? 'home' : 'casual';
+        }
+
+        const rolePool =
+          chosenRole === 'home' && homeIndices.length > 0
+            ? homeIndices
+            : chosenRole === 'away' && awayIndices.length > 0
+              ? awayIndices
+              : casualIndices.length > 0
+                ? casualIndices
+                : allIndices;
+        const variantIdx = rolePool[idx % rolePool.length];
         const color =
-          rPick < 0.62 ? homeCol : rPick < 0.78 ? awayCol : neutrals[idx % neutrals.length];
-        perSidePose[sideKey][idx % extracted.length].push({
+          chosenRole === 'home'
+            ? homeCol
+            : chosenRole === 'away'
+              ? awayCol
+              : casualCols[idx % casualCols.length];
+
+        perSidePose[sideKey][variantIdx].push({
           x,
           y,
           z,
           yaw: yaw + (((idx * 13) % 9) - 4) * 0.055,
           scale: 0.94 + ((idx * 29) % 15) * 0.008,
           phase: idx * 0.57,
-          speedMul: 0.84 + ((idx * 19) % 13) * 0.025,
+          speedMul: 0.86 + ((idx * 19) % 13) * 0.025,
           activeBias: ((idx * 11) % 10) / 10,
           color,
         });
@@ -1282,10 +1581,10 @@ export function createReal3DInstancedCrowd(params: {
       if (disposed) return;
 
       (Object.keys(sides) as (keyof typeof sides)[]).forEach((sideKey) => {
-        extracted.forEach((parts, bi) => {
+        variants.forEach((variant, bi) => {
           const spots = perSidePose[sideKey][bi];
           if (spots.length === 0) return;
-          const poseMeshes: THREE.InstancedMesh[] = parts.map((part) => {
+          const poseMeshes: THREE.InstancedMesh[] = variant.parts.map((part) => {
             const im = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
             im.frustumCulled = false;
             for (let i = 0; i < spots.length; i++) {
@@ -1325,15 +1624,15 @@ export function createReal3DInstancedCrowd(params: {
         reaction = Math.max(0, reaction - safeDt * 0.36);
       }
       // Integrate phase incrementally so reaction decay NEVER causes sec * d(speed)/dt strobing!
-      // Drives BOTH the GPU arm-waving vertex shader AND clearly visible jumping/cheering waves!
-      const bounceSpeed = 2.25 + reaction * 2.1;
-      const swaySpeed = 1.35 + reaction * 0.85;
+      // Energetic stadium rhythm (~45% livelier than before) driving GPU arm-waving + rolling wave jumps!
+      const bounceSpeed = 3.25 + reaction * 2.4;
+      const swaySpeed = 1.95 + reaction * 1.05;
       const amp = 0.14 + reaction * 0.28;
       const swayAmp = 0.16 + reaction * 0.16;
       const leanAmp = 0.08 + reaction * 0.10;
       animPhase += safeDt * bounceSpeed;
       swayPhase += safeDt * swaySpeed;
-      CROWD_SHADER_UNIFORMS.uCrowdTime.value += safeDt * (2.4 + reaction * 1.6);
+      CROWD_SHADER_UNIFORMS.uCrowdTime.value += safeDt * (3.55 + reaction * 2.15);
       CROWD_SHADER_UNIFORMS.uCrowdExcite.value = reaction;
 
       for (let b = 0; b < buckets.length; b++) {
