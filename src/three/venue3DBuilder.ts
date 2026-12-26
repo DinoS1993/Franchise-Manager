@@ -778,6 +778,8 @@ export function createFull3DVenueEnvironment(params: {
   }
 
   // 3A. Priority 1: Stitched Human-Scale 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`)
+  const isFootballCeremony = sportId === 'football' || sportId === 'womens_football';
+  const ceremonyCrowdRows = isFootballCeremony ? 9 : 7;
   const ceremonyStandHalfW = Math.max(halfW, bowlRadius - 1.2);
   const grandstands = mountReal3DGrandstands({
     sportId,
@@ -787,7 +789,8 @@ export function createFull3DVenueEnvironment(params: {
     includeSides: true,
     includeSouth: false,
     standGap: 4.0,
-    targetCrowdRows: 7,
+    targetCrowdRows: ceremonyCrowdRows,
+    targetSeatsPerRow: isFootballCeremony ? 12 : undefined,
   });
   root.add(grandstands.group);
 
@@ -798,7 +801,7 @@ export function createFull3DVenueEnvironment(params: {
     halfW: ceremonyStandHalfW,
     homeColor: club.primaryColor,
     awayColor: club.secondaryColor,
-    rows: 7,
+    rows: ceremonyCrowdRows,
     includeSides: true,
     includeSouth: false,
     standGap: 4.0,

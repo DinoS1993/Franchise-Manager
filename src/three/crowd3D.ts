@@ -116,7 +116,8 @@ function sampleSeatSlotsFromBayGeometry(
   depthZ: number,
   heightY: number,
   targetRows: number,
-  isIndoor = false
+  isIndoor = false,
+  targetSeatsPerRow?: number
 ): BaySeatSlot[] {
   bayTemplate.updateMatrixWorld(true);
 
@@ -195,12 +196,13 @@ function sampleSeatSlotsFromBayGeometry(
   if (validSlices.length === 0) {
     // Clean geometric fallback inside exact bay bounds
     const fallback: BaySeatSlot[] = [];
+    const fallbackCols = Math.max(8, targetSeatsPerRow ?? 8);
     for (let r = 0; r < effectiveTargetRows; r++) {
       const u = (r + 0.5) / Math.max(1, effectiveTargetRows);
       const lz = depthZ * 0.36 - u * (depthZ * (isIndoor ? 0.74 : 0.58));
       const ly = heightY * (0.08 + u * (isIndoor ? 0.72 : 0.36));
-      for (let c = 0; c < 8; c++) {
-        const lx = -widthX * 0.42 + (c / 7) * (widthX * 0.72);
+      for (let c = 0; c < fallbackCols; c++) {
+        const lx = -widthX * 0.42 + (c / Math.max(1, fallbackCols - 1)) * (widthX * 0.72);
         fallback.push({ lx, ly, lz });
       }
     }
@@ -228,12 +230,30 @@ function sampleSeatSlotsFromBayGeometry(
   for (let ix = 1; ix < nx - 1; ix++) {
     if (isSeatCol[ix]) seatCols.push(ix);
   }
-  const strideX = Math.max(1, Math.round(seatCols.length / 11));
+  const chosenCols: number[] = [];
+  if (targetSeatsPerRow !== undefined && seatCols.length > 0) {
+    const desiredCols = Math.min(seatCols.length, Math.max(1, targetSeatsPerRow));
+    for (let k = 0; k < desiredCols; k++) {
+      const pickIdx = Math.min(
+        seatCols.length - 1,
+        Math.round((k / Math.max(1, desiredCols - 1)) * (seatCols.length - 1))
+      );
+      const ix = seatCols[pickIdx];
+      if (!chosenCols.includes(ix)) {
+        chosenCols.push(ix);
+      }
+    }
+  } else {
+    const strideX = Math.max(1, Math.round(seatCols.length / 11));
+    for (let ci = 0; ci < seatCols.length; ci += strideX) {
+      chosenCols.push(seatCols[ci]);
+    }
+  }
 
   for (let r = 0; r < chosenSlices.length; r++) {
     const sl = chosenSlices[r];
-    for (let ci = 0; ci < seatCols.length; ci += strideX) {
-      const ix = seatCols[ci];
+    for (let ci = 0; ci < chosenCols.length; ci++) {
+      const ix = chosenCols[ci];
       const cellY = cellMaxY[sl.iz * nx + ix];
       const baseY = cellY > seatMinY && Math.abs(cellY - sl.y) < 0.7 ? cellY : sl.y;
       const lx = minX + ((ix + 0.5) / nx) * widthX;
@@ -436,6 +456,7 @@ export function mountReal3DGrandstands(params: {
   includeSouth?: boolean;
   standGap?: number;
   targetCrowdRows?: number;
+  targetSeatsPerRow?: number;
 }): GrandstandMountResult {
   const {
     sportId,
@@ -446,6 +467,7 @@ export function mountReal3DGrandstands(params: {
     includeSouth = false,
     standGap = 2.4,
     targetCrowdRows = 8,
+    targetSeatsPerRow,
   } = params;
   const group = new THREE.Group();
   const sides = {
@@ -525,7 +547,7 @@ export function mountReal3DGrandstands(params: {
       isIndoor
     );
 
-    const slotCacheKey = `${modularPath}_${isIndoor ? 1 : 0}_${targetCrowdRows}`;
+    const slotCacheKey = `${modularPath}_${isIndoor ? 1 : 0}_${targetCrowdRows}_${targetSeatsPerRow ?? 'auto'}`;
     let seatSlots = grandstandSeatSlotsCache.get(slotCacheKey);
     if (!seatSlots) {
       seatSlots = sampleSeatSlotsFromBayGeometry(
@@ -534,7 +556,8 @@ export function mountReal3DGrandstands(params: {
         bay.depthZ,
         bay.heightY,
         targetCrowdRows,
-        isIndoor
+        isIndoor,
+        targetSeatsPerRow
       );
       grandstandSeatSlotsCache.set(slotCacheKey, seatSlots);
     }
@@ -1602,9 +1625,13 @@ export function createReal3DInstancedCrowd(params: {
           const cosR = Math.cos(bay.rotY);
           const sinR = Math.sin(bay.rotY);
           for (let si = 0; si < layout.seatSlots.length; si++) {
-            // Scatter natural empty seats evenly inside EVERY bay (~90% packed stadium!)
+            // Scatter natural empty seats evenly inside EVERY bay (~96% sold-out on ceremonies, ~90–92% in matches)
             const seatHash = (bi * 37 + si * 19 + 11) % 100;
-            const skipEmpty = isHighPolyRuntime ? seatHash < 10 : seatHash < 8;
+            const skipEmpty = isHomeCeremony
+              ? seatHash < 4
+              : isHighPolyRuntime
+                ? seatHash < 10
+                : seatHash < 8;
             if (skipEmpty) {
               continue;
             }
