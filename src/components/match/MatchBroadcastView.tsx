@@ -1191,7 +1191,14 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
         const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
         const isCarrier = idx === carrierIdx && !isShotPhase;
-        const col = d.isHome ? homeColor : awayColor;
+        const isLibero = sportId === 'volleyball' && idx % perSide === 4;
+        const col = isLibero
+          ? d.isHome
+            ? '#F8FAFC'
+            : '#1E293B'
+          : d.isHome
+            ? homeColor
+            : awayColor;
 
         ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
         ctx.beginPath();
@@ -1230,8 +1237,8 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ctx.arc(d.x, d.y, 11.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Render custom Home/Away Kit pattern trim on user's player discs
-        if (isUserSide && userKit && userKit.pattern !== 'solid') {
+        // Render custom Home/Away Kit pattern trim on user's player discs (keep Libero strictly distinct)
+        if (isUserSide && !isLibero && userKit && userKit.pattern !== 'solid') {
           ctx.save();
           ctx.beginPath();
           ctx.arc(d.x, d.y, 11.2, 0, Math.PI * 2);

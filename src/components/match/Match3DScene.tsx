@@ -130,7 +130,7 @@ function getVenueDimensions(sportId: SportId): VenueDimensions {
     case 'basketball':
       return { length: 30, width: 17, playersPerSide: 5, ballRadius: 0.33, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'volleyball':
-      return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.31, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.2, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'handball':
       return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.27, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
     case 'water_polo':
@@ -466,6 +466,7 @@ interface ArticulatedPlayer {
   lockedState: AnimState | null;
   swingImpulse: number;
   isGk: boolean;
+  isLibero: boolean;
   playerIdx: number;
   baseX: number;
   baseZ: number;
@@ -476,6 +477,31 @@ interface ArticulatedPlayer {
 }
 
 type SimPlayer = ArticulatedPlayer;
+
+/**
+ * Picks a high-contrast official Volleyball Libero jersey color that stands out cleanly
+ * against both Home and Away team kits (and differs between Home Libero and Away Libero).
+ */
+function pickLiberoKitColor(homeHex: string, awayHex: string, isHome: boolean): string {
+  const candidates = isHome
+    ? ['#F8FAFC', '#FACC15', '#22D3EE', '#EC4899', '#84CC16']
+    : ['#18181B', '#22D3EE', '#84CC16', '#F8FAFC', '#FACC15'];
+  const cH = new THREE.Color(homeHex);
+  const cA = new THREE.Color(awayHex);
+  let best = candidates[0];
+  let bestScore = -1;
+  for (const hex of candidates) {
+    const c = new THREE.Color(hex);
+    const dH = Math.hypot(c.r - cH.r, c.g - cH.g, c.b - cH.b);
+    const dA = Math.hypot(c.r - cA.r, c.g - cA.g, c.b - cA.b);
+    const score = Math.min(dH, dA);
+    if (score > bestScore) {
+      bestScore = score;
+      best = hex;
+    }
+  }
+  return best;
+}
 
 const SKIN_TONES = [0xf2c9a0, 0xe0ac7e, 0xc68652, 0x8d5524, 0xf7d8ba];
 const HAIR_TONES = [0x1e1b18, 0x4a3525, 0x7c532d, 0xd4a96a, 0x111827];
@@ -661,7 +687,7 @@ function buildArticulatedAthlete(
   isGk = false
 ): Omit<
   ArticulatedPlayer,
-  'baseX' | 'baseZ' | 'isHome' | 'phase' | 'prevX' | 'prevZ' | 'isGk' | 'playerIdx'
+  'baseX' | 'baseZ' | 'isHome' | 'phase' | 'prevX' | 'prevZ' | 'isGk' | 'isLibero' | 'playerIdx'
 > {
   const root = new THREE.Group();
   const fallbackGroup = new THREE.Group();
@@ -1385,13 +1411,26 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const homePlayers: ArticulatedPlayer[] = [];
     const awayPlayers: ArticulatedPlayer[] = [];
 
+    const homeLiberoColor = pickLiberoKitColor(homeColor, awayColor, true);
+    const awayLiberoColor = pickLiberoKitColor(homeColor, awayColor, false);
+
     const spawnFromPreset = (isHome: boolean) => {
       const kit = isHome ? homeColor : awayColor;
       const shorts = isHome ? '#0F172A' : '#F8FAFC';
       const hasGk = !dims.hasHoops && !dims.hasNetCenter;
       for (let i = 0; i < dims.playersPerSide; i++) {
         const isGk = hasGk && i === 0;
-        const playerKit = isGk ? (isHome ? '#84CC16' : '#F59E0B') : kit;
+        // Official FIVB Volleyball Libero (back-row reception/dig specialist, index 4) wears a distinct contrasting jersey!
+        const isLibero = isVolleyball && i === 4;
+        const playerKit = isGk
+          ? isHome
+            ? '#84CC16'
+            : '#F59E0B'
+          : isLibero
+            ? isHome
+              ? homeLiberoColor
+              : awayLiberoColor
+            : kit;
         const slot = preset.slots[i % preset.slots.length];
         const normX = (slot.x / 100) * 0.85;
         let bx = isHome ? -halfLen + normX * dims.length : halfLen - normX * dims.length;
@@ -1403,7 +1442,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           bz = i === 0 ? (isHome ? 1.4 : -1.4) : isHome ? -2.0 : 2.0;
         } else if (isVolleyball) {
           // 6v6 Olympic Volleyball Rotation strictly on each team's own half of the net!
-          // Front Row (0=Left Wing, 1=Middle/Setter, 2=Right Wing) at 3m line; Back Row (3,4,5) in deep defense!
+          // Front Row (0=Left Wing, 1=Middle/Setter, 2=Right Wing) at 3m line; Back Row (3, 4=Libero, 5) in deep defense!
           const sideSign = isHome ? -1 : 1;
           const isFront = i < 3;
           const lane = (i % 3) - 1; // -1, 0, +1
@@ -1437,6 +1476,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         const entry: ArticulatedPlayer = {
           ...rig,
           isGk,
+          isLibero,
           playerIdx: i + (isHome ? 0 : 12),
           baseX: bx,
           baseZ: bz,
@@ -1654,9 +1694,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           ? p.isHome
             ? '#84CC16'
             : '#F59E0B'
-          : p.isHome
-            ? homeColor
-            : awayColor;
+          : p.isLibero
+            ? p.isHome
+              ? homeLiberoColor
+              : awayLiberoColor
+            : p.isHome
+              ? homeColor
+              : awayColor;
         const teamTint = new THREE.Color(kitHex);
         const shortTint = new THREE.Color(p.isHome ? '#0F172A' : '#F8FAFC');
         const hairTint = new THREE.Color(HAIR_TONES[p.playerIdx % HAIR_TONES.length]);
@@ -1747,9 +1791,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               ? p.isHome
                 ? '#84CC16'
                 : '#F59E0B'
-              : p.isHome
-                ? homeColor
-                : awayColor;
+              : p.isLibero
+                ? p.isHome
+                  ? homeLiberoColor
+                  : awayLiberoColor
+                : p.isHome
+                  ? homeColor
+                  : awayColor;
             const secHex = p.isHome ? '#0F172A' : '#F8FAFC';
             return instantiateNormalizedPlayer({
               sportId,
@@ -1904,6 +1952,27 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       bctx.arc(64, 64, 42, -Math.PI * 0.4, Math.PI * 0.4);
       bctx.moveTo(192, 22);
       bctx.arc(192, 64, 42, Math.PI * 0.6, Math.PI * 1.4);
+      bctx.stroke();
+    } else if (sportId === 'volleyball') {
+      // Official FIVB / Olympic blue-yellow-white curved-panel volleyball
+      bctx.fillStyle = '#FACC15';
+      bctx.fillRect(0, 0, 256, 128);
+      bctx.fillStyle = '#1D4ED8';
+      bctx.fillRect(0, 0, 128, 64);
+      bctx.fillRect(128, 64, 128, 64);
+      // Curved Olympic seam bands
+      bctx.strokeStyle = '#FFFFFF';
+      bctx.lineWidth = 10;
+      bctx.beginPath();
+      bctx.moveTo(0, 64);
+      bctx.bezierCurveTo(64, 24, 192, 104, 256, 64);
+      bctx.moveTo(64, 0);
+      bctx.bezierCurveTo(96, 48, 32, 80, 64, 128);
+      bctx.moveTo(192, 0);
+      bctx.bezierCurveTo(224, 48, 160, 80, 192, 128);
+      bctx.stroke();
+      bctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+      bctx.lineWidth = 2;
       bctx.stroke();
     } else if (sportId === 'ice_hockey') {
       bctx.fillStyle = '#0F172A';
@@ -2274,18 +2343,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       let durMs = 920;
 
       if (opts.touch === 'serve' || opts.touch === 'ace') {
-        hitter = fromTeam[3 + (seq % 3)] ?? fromTeam[0];
-        receiver = toTeam[3 + ((seq + 1) % 3)] ?? toTeam[0];
+        // Liberos (idx 4) never serve — back-row wings/opposites (3 or 5) serve!
+        hitter = fromTeam[seq % 2 === 0 ? 3 : 5] ?? fromTeam[0];
+        // Contrasting-jersey Libero (idx 4) anchors ~75% of serve-receive!
+        const recvIdx = seq % 4 === 3 ? (Math.floor(seq / 4) % 2 === 0 ? 3 : 5) : 4;
+        receiver = toTeam[recvIdx] ?? toTeam[0];
         fromX = sideSign * (halfLen * 0.82);
         fromY = 2.35;
         fromZ = ((seq % 3) - 1) * (courtZMax * 0.62);
         toX = oppSign * (opts.touch === 'ace' ? halfLen * 0.72 : 6.1);
         toY = opts.touch === 'ace' ? dims.ballRadius : 1.35;
-        toZ = ((seq % 2 === 0 ? 1 : -1) * courtZMax * (opts.touch === 'ace' ? 0.82 : 0.56));
+        toZ = ((seq % 2 === 0 ? 1 : -1) * courtZMax * (opts.touch === 'ace' ? 0.82 : 0.44));
         peakY = opts.touch === 'ace' ? 3.55 : 4.25;
         durMs = opts.touch === 'ace' ? 760 : 980;
       } else if (opts.touch === 'dig') {
-        // Touch 1: Back-row defender digs ball cleanly up to front-row Setter (idx 1) near 3m line
+        // Touch 1: Libero / Back-row defender digs ball cleanly up to front-row Setter (idx 1) near 3m line
         receiver = fromTeam[1] ?? fromTeam[0];
         fromY = 1.15;
         toX = sideSign * 2.1;
@@ -2318,12 +2390,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         // Touch 3: Jump-Spike cross-net attack (or unstoppable Kill slamming onto opponent's floor!)
         const isKill = opts.touch === 'kill';
         blocker = toTeam[fromZ < 0 ? 0 : 2] ?? toTeam[1] ?? toTeam[0];
-        receiver = toTeam[3 + (seq % 3)] ?? toTeam[0];
+        // Libero (idx 4) handles ~75% of defensive spike digs!
+        const diggerIdx = seq % 4 === 2 ? (Math.floor(seq / 4) % 2 === 0 ? 3 : 5) : 4;
+        receiver = toTeam[diggerIdx] ?? toTeam[0];
         fromX = sideSign * 1.55;
         fromY = 2.95;
         toX = oppSign * (isKill ? 4.4 + (seq % 3) * 1.1 : 6.25);
         toY = isKill ? dims.ballRadius : 1.25;
-        toZ = (seq % 2 === 0 ? -1 : 1) * (courtZMax * (isKill ? 0.78 : 0.62));
+        toZ = (seq % 2 === 0 ? -1 : 1) * (courtZMax * (isKill ? 0.78 : 0.48));
         // Always clears the 2.44m top tape cleanly at x = 0!
         peakY = isKill ? 3.25 : 3.65;
         durMs = isKill ? 600 : 780;
