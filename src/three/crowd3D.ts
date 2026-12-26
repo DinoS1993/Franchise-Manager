@@ -773,6 +773,7 @@ function extractFanParts(
     if (mat instanceof THREE.MeshStandardMaterial) {
       mat.roughness = Math.max(0.62, mat.roughness);
       mat.metalness = Math.min(0.08, mat.metalness);
+      attachCrowdWaveShader(mat);
     }
     candidates.push({ geo, mat, hasMap, w, h, d, name: nameLower });
   });
@@ -826,6 +827,48 @@ function extractFanParts(
     geo.computeBoundingSphere();
     return { geometry: geo, material: mat, tintable: true };
   });
+}
+
+const CROWD_SHADER_UNIFORMS = {
+  uCrowdTime: { value: 0 },
+  uCrowdExcite: { value: 0 },
+};
+
+/**
+ * Injects a lightweight GPU vertex-shader cheer/arm-waving animation onto instanced 3D human fans:
+ * - Feet stay planted cleanly on the seats (`y < 0.45m` has zero displacement)
+ * - Upper torso sways & leans naturally in rolling stadium waves
+ * - Raised arms/hands visibly pump & wave out-of-phase per seat (`instanceMatrix[3]`) at zero CPU cost!
+ */
+function attachCrowdWaveShader(mat: THREE.MeshStandardMaterial): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uCrowdTime = CROWD_SHADER_UNIFORMS.uCrowdTime;
+    shader.uniforms.uCrowdExcite = CROWD_SHADER_UNIFORMS.uCrowdExcite;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uCrowdTime;
+uniform float uCrowdExcite;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
+float cfPhase = uCrowdTime + cfSeed;
+float cfUpper = smoothstep(0.45, 1.32, transformed.y);
+float cfArm = smoothstep(0.14, 0.34, abs(transformed.x)) * smoothstep(0.88, 1.42, transformed.y);
+float cfWave = sin(cfPhase * 1.45);
+float cfSway = sin(cfPhase * 0.85);
+transformed.y += cfArm * cfWave * (0.11 + uCrowdExcite * 0.13);
+transformed.x += cfUpper * cfSway * (0.075 + uCrowdExcite * 0.065)
+               + cfArm * cos(cfPhase * 1.45) * (0.07 + uCrowdExcite * 0.09) * sign(transformed.x);
+transformed.z += cfUpper * sin(cfPhase * 1.15) * (0.055 + uCrowdExcite * 0.07);
+#endif`
+      );
+  };
+  mat.customProgramCacheKey = () => 'crowd_fan_wave_v1';
 }
 
 const bakedPlayerCrowdCache = new Map<string, Promise<ExtractedFanPart[][] | null>>();
@@ -982,6 +1025,7 @@ function bakeRealPlayerCrowdVariants(
             if (mat instanceof THREE.MeshStandardMaterial) {
               mat.roughness = Math.max(0.56, mat.roughness);
               mat.metalness = Math.min(0.08, mat.metalness);
+              attachCrowdWaveShader(mat);
               markSharedAsset(mat.map);
               markSharedAsset(mat.normalMap);
               markSharedAsset(mat.roughnessMap);
@@ -1180,16 +1224,15 @@ export function createReal3DInstancedCrowd(params: {
 
       if (layout && layout.bays.length > 0 && layout.seatSlots.length > 0) {
         // EXACT 1:1 SEAT SNAPPING — transform every geometry-sampled bay seat slot into world space!
-        for (const bay of layout.bays) {
+        for (let bi = 0; bi < layout.bays.length; bi++) {
+          const bay = layout.bays[bi];
           const cosR = Math.cos(bay.rotY);
           const sinR = Math.sin(bay.rotY);
           for (let si = 0; si < layout.seatSlots.length; si++) {
-            // Leave natural empty seats (and thin slightly if using raw un-decimated high-poly player GLBs)
-            const skipEmpty = isHighPolyRuntime
-              ? ((idx + si * 5) % 3) === 0
-              : ((idx + si * 7) % 6) === 0;
+            // Scatter natural empty seats evenly inside EVERY bay (coprime hash so bays are NEVER skipped!)
+            const seatHash = (bi * 37 + si * 19 + 11) % 100;
+            const skipEmpty = isHighPolyRuntime ? seatHash < 20 : seatHash < 12;
             if (skipEmpty) {
-              idx++;
               continue;
             }
             const slot = layout.seatSlots[si];
@@ -1282,14 +1325,16 @@ export function createReal3DInstancedCrowd(params: {
         reaction = Math.max(0, reaction - safeDt * 0.36);
       }
       // Integrate phase incrementally so reaction decay NEVER causes sec * d(speed)/dt strobing!
-      // Amplitudes tuned to read clearly from both Arena Debut close-ups AND 3D Match Broadcast cams.
-      const bounceSpeed = 2.05 + reaction * 2.15;
-      const swaySpeed = 1.25 + reaction * 0.85;
-      const amp = 0.085 + reaction * 0.21;
-      const swayAmp = 0.14 + reaction * 0.15;
-      const leanAmp = 0.065 + reaction * 0.09;
+      // Drives BOTH the GPU arm-waving vertex shader AND clearly visible jumping/cheering waves!
+      const bounceSpeed = 2.25 + reaction * 2.1;
+      const swaySpeed = 1.35 + reaction * 0.85;
+      const amp = 0.14 + reaction * 0.28;
+      const swayAmp = 0.16 + reaction * 0.16;
+      const leanAmp = 0.08 + reaction * 0.10;
       animPhase += safeDt * bounceSpeed;
       swayPhase += safeDt * swaySpeed;
+      CROWD_SHADER_UNIFORMS.uCrowdTime.value += safeDt * (2.4 + reaction * 1.6);
+      CROWD_SHADER_UNIFORMS.uCrowdExcite.value = reaction;
 
       for (let b = 0; b < buckets.length; b++) {
         const bucket = buckets[b];
