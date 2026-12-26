@@ -138,7 +138,7 @@ function getVenueDimensions(sportId: SportId): VenueDimensions {
     case 'tennis':
       return { length: 26, width: 13, playersPerSide: 2, ballRadius: 0.15, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
     case 'ice_hockey':
-      return { length: 38, width: 19, playersPerSide: 6, ballRadius: 0.24, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
+      return { length: 38, width: 19, playersPerSide: 6, ballRadius: 0.11, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
     default:
       return { length: 48, width: 30, playersPerSide: 11, ballRadius: 0.24, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
   }
@@ -454,6 +454,9 @@ interface ArticulatedPlayer {
   fallbackGroup: THREE.Group;
   modelRoot: THREE.Object3D | null;
   racketHolder: THREE.Group | null;
+  helmetHolder?: THREE.Group | null;
+  headBone?: THREE.Object3D | null;
+  rightHandBone?: THREE.Object3D | null;
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
   leftArm: THREE.Mesh;
@@ -559,29 +562,29 @@ function create3DHockeyHelmet(teamHex: string, isGoalie: boolean): THREE.Group {
     metalness: 0.15,
   });
 
-  // Curved pro hockey helmet shell
+  // Snug curved pro hockey helmet shell sized directly to 1.88m Mixamo athlete heads
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
+    new THREE.SphereGeometry(0.122, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
     shellMat
   );
   dome.scale.set(0.95, 1.0, 1.1);
-  dome.position.set(0, 0.02, -0.005);
+  dome.position.set(0, 0.016, -0.004);
   helmet.add(dome);
 
   // Side ear-guard shells & rear occipital guard
   for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.11, 0.11), shellMat);
-    ear.position.set(side * 0.135, -0.02, -0.01);
+    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.088, 0.088), shellMat);
+    ear.position.set(side * 0.108, -0.016, -0.008);
     helmet.add(ear);
   }
-  const backGuard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.04), trimMat);
-  backGuard.position.set(0, -0.03, -0.145);
+  const backGuard = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.082, 0.032), trimMat);
+  backGuard.position.set(0, -0.024, -0.118);
   helmet.add(backGuard);
 
   if (isGoalie) {
     // Contoured goalie chin shield + steel cat-eye face cage
-    const chin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.085, 0.075), shellMat);
-    chin.position.set(0, -0.1, 0.125);
+    const chin = new THREE.Mesh(new THREE.BoxGeometry(0.136, 0.068, 0.06), shellMat);
+    chin.position.set(0, -0.08, 0.1);
     helmet.add(chin);
 
     const cageMat = new THREE.MeshStandardMaterial({
@@ -590,14 +593,14 @@ function create3DHockeyHelmet(teamHex: string, isGoalie: boolean): THREE.Group {
       metalness: 0.85,
     });
     for (let i = -1; i <= 1; i++) {
-      const vBar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.12, 6), cageMat);
-      vBar.position.set(i * 0.042, -0.03, 0.16);
+      const vBar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.098, 6), cageMat);
+      vBar.position.set(i * 0.034, -0.024, 0.128);
       helmet.add(vBar);
     }
-    for (const hy of [-0.055, -0.015]) {
-      const hBar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.14, 6), cageMat);
+    for (const hy of [-0.044, -0.012]) {
+      const hBar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.115, 6), cageMat);
       hBar.rotation.z = Math.PI / 2;
-      hBar.position.set(0, hy, 0.16);
+      hBar.position.set(0, hy, 0.128);
       helmet.add(hBar);
     }
   } else {
@@ -611,10 +614,10 @@ function create3DHockeyHelmet(teamHex: string, isGoalie: boolean): THREE.Group {
       side: THREE.DoubleSide,
     });
     const visor = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.148, 0.148, 0.068, 14, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
+      new THREE.CylinderGeometry(0.12, 0.12, 0.056, 14, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
       visorMat
     );
-    visor.position.set(0, -0.012, 0.012);
+    visor.position.set(0, -0.01, 0.01);
     helmet.add(visor);
   }
   return helmet;
@@ -636,38 +639,38 @@ function create3DHockeyStick(teamHex: string, isGoalie: boolean): THREE.Group {
     roughness: 0.35,
   });
 
-  // Composite shaft extending down from grip (y = 0) toward ice (y = -1.32)
-  const shaftLen = 1.32;
+  // Composite shaft extending cleanly down from palm grip (y = 0) to ice blade (y = -1.14)
+  const shaftLen = 1.28;
   const shaft = new THREE.Mesh(
-    new THREE.BoxGeometry(0.034, shaftLen, 0.026),
+    new THREE.BoxGeometry(0.03, shaftLen, 0.024),
     shaftMat
   );
-  shaft.position.set(0, -shaftLen * 0.5 + 0.16, 0);
+  shaft.position.set(0, -shaftLen * 0.5 + 0.14, 0);
   stick.add(shaft);
 
-  // White grip tape at top & team-colored accent wrap
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.032), tapeMat);
-  grip.position.set(0, 0.06, 0);
-  const band = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.18, 0.03), accentMat);
-  band.position.set(0, -0.45, 0);
+  // White grip tape right at palm origin (y = 0) & team-colored accent wrap
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.18, 0.028), tapeMat);
+  grip.position.set(0, 0.04, 0);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.16, 0.026), accentMat);
+  band.position.set(0, -0.44, 0);
   stick.add(grip, band);
 
   if (isGoalie) {
     // Wider flat goalie blocker paddle along lower shaft
-    const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.52, 0.034), tapeMat);
-    paddle.position.set(0, -0.88, 0);
+    const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.48, 0.03), tapeMat);
+    paddle.position.set(0, -0.84, 0);
     stick.add(paddle);
   }
 
-  // Angled curved hockey blade taped cleanly at the bottom
-  const bladeLen = isGoalie ? 0.44 : 0.34;
-  const bladeH = isGoalie ? 0.115 : 0.088;
+  // Curved taped hockey blade leveled flat along the ice when shaft leans forward
+  const bladeLen = isGoalie ? 0.4 : 0.32;
+  const bladeH = isGoalie ? 0.105 : 0.08;
   const blade = new THREE.Mesh(
-    new THREE.BoxGeometry(0.024, bladeH, bladeLen),
+    new THREE.BoxGeometry(0.022, bladeH, bladeLen),
     tapeMat
   );
-  blade.position.set(0, -shaftLen + 0.17, bladeLen * 0.46);
-  blade.rotation.set(0.34, 0.14, 0);
+  blade.position.set(0, -1.12, bladeLen * 0.46);
+  blade.rotation.set(0.52, -0.18, 0);
   stick.add(blade);
 
   return stick;
@@ -1771,6 +1774,33 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
     };
 
+    const tmpBoneWorld = new THREE.Vector3();
+    const syncHockeyGearToBones = (
+      p: ArticulatedPlayer,
+      stickPitchExtra = 0,
+      stickYawExtra = 0
+    ) => {
+      if (!dims.isIce) return;
+      p.root.updateMatrixWorld(true);
+      if (p.helmetHolder && p.headBone) {
+        p.headBone.getWorldPosition(tmpBoneWorld);
+        p.root.worldToLocal(tmpBoneWorld);
+        // Mixamo Head bone origin sits at skull base / top of neck; +0.072m seats helmet snugly on the skull!
+        p.helmetHolder.position.set(tmpBoneWorld.x, tmpBoneWorld.y + 0.072, tmpBoneWorld.z + 0.008);
+      }
+      if (p.racketHolder && p.rightHandBone) {
+        p.rightHandBone.getWorldPosition(tmpBoneWorld);
+        p.root.worldToLocal(tmpBoneWorld);
+        // Glue palm grip directly to the live animated RightHand bone
+        p.racketHolder.position.set(tmpBoneWorld.x, tmpBoneWorld.y, tmpBoneWorld.z);
+        // Dynamically pitch shaft forward/downward so the taped blade skims cleanly on the ice (y ≈ 0.04m)
+        const cosPitch = Math.max(0.28, Math.min(0.95, (tmpBoneWorld.y - 0.04) / 1.14));
+        const basePitch = -Math.acos(cosPitch);
+        const inwardRoll = tmpBoneWorld.x < 0 ? 0.18 : -0.18;
+        p.racketHolder.rotation.set(basePitch + stickPitchExtra, stickYawExtra, inwardRoll);
+      }
+    };
+
     void (async () => {
       // Auto-load chain:
       // 1. User-selected custom GLB override (session or IndexedDB)
@@ -1833,6 +1863,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               p.root.add(footShadow);
             }
 
+            p.headBone = rig.headBone;
+            p.rightHandBone = rig.rightHandBone;
+
             if (isTennis) {
               const racketPivot = new THREE.Group();
               const racket = create3DTennisRacket(p.isHome ? homeColor : awayColor);
@@ -1849,29 +1882,17 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 : p.isHome
                   ? homeColor
                   : awayColor;
-              // Attach curved hockey helmet (with visor or goalie cage) directly onto the animated headBone!
-              rig.container.updateMatrixWorld(true);
+              // Keep helmet & stick cleanly in meter-scale p.root space and track live animated Head & RightHand bones!
               const helmet = create3DHockeyHelmet(gearColor, p.isGk);
-              if (rig.headBone) {
-                const ws = new THREE.Vector3(1, 1, 1);
-                rig.headBone.getWorldScale(ws);
-                const invX = 1 / Math.max(0.001, Math.abs(ws.x));
-                const invY = 1 / Math.max(0.001, Math.abs(ws.y));
-                const invZ = 1 / Math.max(0.001, Math.abs(ws.z));
-                helmet.scale.set(invX * 0.96, invY * 0.96, invZ * 0.96);
-                helmet.position.set(0, 0.105 * invY, 0.01 * invZ);
-                rig.headBone.add(helmet);
-              } else {
-                helmet.position.set(0, rig.height - 0.14, 0.01);
-                rig.container.add(helmet);
-              }
+              helmet.position.set(0, rig.height - 0.18, 0.01);
+              p.root.add(helmet);
+              p.helmetHolder = helmet;
 
-              // Attach angled composite hockey stick whose taped blade skims cleanly right on the ice!
               const stickPivot = new THREE.Group();
               const stick = create3DHockeyStick(gearColor, p.isGk);
-              stick.rotation.set(-0.36, 0.12, 0.12);
               stickPivot.add(stick);
-              stickPivot.position.set(0.32, 1.12, 0.22);
+              stickPivot.position.set(-0.22, 1.0, 0.16);
+              stickPivot.rotation.set(-0.56, 0, 0.18);
               p.root.add(stickPivot);
               p.racketHolder = stickPivot;
             }
@@ -1895,6 +1916,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               kickAct.setLoop(THREE.LoopOnce, 1);
               kickAct.clampWhenFinished = false;
               p.actionPools.tackle = [kickAct];
+            }
+            if (dims.isIce) {
+              syncHockeyGearToBones(p);
             }
           });
 
@@ -2034,10 +2058,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
     const ballTex = new THREE.CanvasTexture(ballCanvas);
 
-    const ballRestY = dims.isIce ? 0.045 : dims.ballRadius;
+    const ballRestY = dims.isIce ? 0.022 : dims.ballRadius;
     const ball = new THREE.Mesh(
       dims.isIce
-        ? new THREE.CylinderGeometry(0.24, 0.24, 0.085, 22)
+        ? new THREE.CylinderGeometry(0.11, 0.11, 0.042, 20)
         : new THREE.SphereGeometry(dims.ballRadius, 24, 24),
       dims.isIce
         ? new THREE.MeshStandardMaterial({
@@ -3284,9 +3308,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               p.rightArm.rotation.x = swing * 0.85;
             }
 
-            // Animate 3D hockey stick-handling, goalie butterfly sweep, and slapshot windup/follow-through
-            if (dims.isIce && p.racketHolder) {
-              let stickPitch = Math.sin(t * 6.8 + p.phase) * Math.min(0.14, speedPerSec * 0.025 + 0.03);
+            // Sync 3D hockey helmet to live Head bone and stick grip to live RightHand bone with stickhandling + slapshots
+            if (dims.isIce) {
+              let stickPitch = Math.sin(t * 6.8 + p.phase) * Math.min(0.12, speedPerSec * 0.02 + 0.025);
               let stickYaw = Math.cos(t * 5.2 + p.phase) * 0.08;
               if (p === carrier && !p.isGk) {
                 stickYaw = Math.sin(t * 13.5) * 0.24;
@@ -3302,8 +3326,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   stickPitch = 0.72 - 1.48 * Math.sin(u * Math.PI * 0.5);
                 }
               }
-              p.racketHolder.rotation.x += (stickPitch - p.racketHolder.rotation.x) * Math.min(1, dt * 14);
-              p.racketHolder.rotation.y += (stickYaw - p.racketHolder.rotation.y) * Math.min(1, dt * 14);
+              if (p.headBone || p.rightHandBone) {
+                syncHockeyGearToBones(p, stickPitch, stickYaw);
+              } else if (p.racketHolder) {
+                p.racketHolder.rotation.x += (-0.56 + stickPitch - p.racketHolder.rotation.x) * Math.min(1, dt * 14);
+                p.racketHolder.rotation.y += (stickYaw - p.racketHolder.rotation.y) * Math.min(1, dt * 14);
+              }
             }
           }
 

@@ -681,15 +681,19 @@ export async function instantiateNormalizedPlayer(opts: {
   cloned.traverse((obj) => {
     if ((obj as THREE.Bone).isBone) {
       bones.push(obj as THREE.Bone);
-      if (/(^|[:_])head$/i.test(obj.name)) {
+      const cleanBone = obj.name
+        .toLowerCase()
+        .replace(/^(mixamorig|bip01|armature|rig)[:_\s]?/i, '')
+        .replace(/[^a-z0-9]/g, '');
+      if (cleanBone === 'head') {
         headBone = obj;
-      } else if (/(^|[:_])neck$/i.test(obj.name)) {
+      } else if (cleanBone === 'neck') {
         neckBone = obj;
-      } else if (/(^|[:_])spine1$/i.test(obj.name) || (!spineBone && /(^|[:_])spine$/i.test(obj.name))) {
+      } else if (cleanBone === 'spine1' || (!spineBone && cleanBone === 'spine')) {
         spineBone = obj;
-      } else if (/(^|[:_])righthand$/i.test(obj.name)) {
+      } else if (cleanBone === 'righthand' || cleanBone === 'handr' || cleanBone === 'rhand') {
         rightHandBone = obj;
-      } else if (/(^|[:_])lefthand$/i.test(obj.name)) {
+      } else if (cleanBone === 'lefthand' || cleanBone === 'handl' || cleanBone === 'lhand') {
         leftHandBone = obj;
       }
     }
