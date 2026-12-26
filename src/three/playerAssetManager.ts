@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { SportId } from '../types/game';
-import { resolveAssetUrl } from './renderCore';
+import { markSharedAsset, resolveAssetUrl } from './renderCore';
 
 /**
  * Exact asset catalog matching the user's `public/models/players/`, `public/models/stadiums/`,
@@ -175,6 +175,27 @@ export function pickSquadModelEntries(
   return list;
 }
 
+function markGltfSceneShared(gltf: GLTF): GLTF {
+  gltf.scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) markSharedAsset(mesh.geometry);
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        markSharedAsset(m);
+        const std = m as THREE.MeshStandardMaterial;
+        markSharedAsset(std.map);
+        markSharedAsset(std.normalMap);
+        markSharedAsset(std.roughnessMap);
+        markSharedAsset(std.metalnessMap);
+        markSharedAsset(std.emissiveMap);
+        markSharedAsset(std.aoMap);
+      }
+    }
+  });
+  return gltf;
+}
+
 /**
  * Loads and caches any GLB by relative path under `public/` (resolved with BASE_URL).
  * Never rejects—returns `null` if the file does not exist on disk so fallbacks work silently.
@@ -187,7 +208,7 @@ export function loadCachedGLB(relativePath: string): Promise<GLTF | null> {
   const promise = new Promise<GLTF | null>((resolve) => {
     sharedLoader.load(
       url,
-      (gltf) => resolve(gltf),
+      (gltf) => resolve(markGltfSceneShared(gltf)),
       undefined,
       () => resolve(null)
     );
@@ -206,7 +227,7 @@ export function loadDirectGLBUrl(url: string): Promise<GLTF | null> {
   const promise = new Promise<GLTF | null>((resolve) => {
     sharedLoader.load(
       url,
-      (gltf) => resolve(gltf),
+      (gltf) => resolve(markGltfSceneShared(gltf)),
       undefined,
       () => resolve(null)
     );
@@ -471,6 +492,7 @@ function getJerseyTintedTexture(
     out.flipY = sourceTex.flipY;
     out.colorSpace = THREE.SRGBColorSpace;
     out.needsUpdate = true;
+    markSharedAsset(out);
     tintedTextureCache.set(cacheKey, out);
     return out;
   } catch {

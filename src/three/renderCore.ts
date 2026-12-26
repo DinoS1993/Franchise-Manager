@@ -353,8 +353,29 @@ export function makeContactShadow(radius = 0.65, opacity = 0.72): THREE.Mesh {
   return mesh;
 }
 
+const SHARED_ASSETS = new WeakSet<object>();
+
 /**
- * Strict WebGL resource disposal to prevent Android WebView memory leaks when switching scenes.
+ * Marks a shared cached BufferGeometry, Material, or Texture so `disposeSceneResources`
+ * never destroys GPU buffers still referenced by module-level caches (`gltfCache`,
+ * `tintedTextureCache`, `bakedPlayerCrowdCache`) across React StrictMode mounts or replays.
+ */
+export function markSharedAsset<
+  T extends THREE.BufferGeometry | THREE.Material | THREE.Texture,
+>(asset: T | null | undefined): T | null | undefined {
+  if (asset) {
+    SHARED_ASSETS.add(asset);
+  }
+  return asset;
+}
+
+function isSharedAsset(asset: object | null | undefined): boolean {
+  return Boolean(asset && SHARED_ASSETS.has(asset));
+}
+
+/**
+ * Strict WebGL resource disposal to prevent Android WebView memory leaks when switching scenes,
+ * while strictly preserving shared module-cached assets (`userData.sharedAsset === true`).
  */
 export function disposeSceneResources(params: {
   renderer: THREE.WebGLRenderer;
@@ -381,19 +402,20 @@ export function disposeSceneResources(params: {
 
   params.scene.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
+    if (mesh.geometry && !isSharedAsset(mesh.geometry)) {
       mesh.geometry.dispose();
     }
     if (mesh.material) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
+        if (isSharedAsset(m)) continue;
         const std = m as THREE.MeshStandardMaterial;
-        if (std.map && std.map !== cachedContactShadowTex) std.map.dispose();
-        if (std.normalMap) std.normalMap.dispose();
-        if (std.roughnessMap) std.roughnessMap.dispose();
-        if (std.metalnessMap) std.metalnessMap.dispose();
-        if (std.emissiveMap) std.emissiveMap.dispose();
-        if (std.aoMap) std.aoMap.dispose();
+        if (std.map && std.map !== cachedContactShadowTex && !isSharedAsset(std.map)) std.map.dispose();
+        if (std.normalMap && !isSharedAsset(std.normalMap)) std.normalMap.dispose();
+        if (std.roughnessMap && !isSharedAsset(std.roughnessMap)) std.roughnessMap.dispose();
+        if (std.metalnessMap && !isSharedAsset(std.metalnessMap)) std.metalnessMap.dispose();
+        if (std.emissiveMap && !isSharedAsset(std.emissiveMap)) std.emissiveMap.dispose();
+        if (std.aoMap && !isSharedAsset(std.aoMap)) std.aoMap.dispose();
         m.dispose();
       }
     }

@@ -2240,7 +2240,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           if (isScorePulse) {
             realCrowd3D.triggerReaction(1.2);
           }
-          realCrowd3D.update(t, dt);
         } else {
           // =========================================================================
           // TEAM SPORTS 3D ENGINE (Football, Basketball, Handball, Volleyball, Hockey, Water Polo)
@@ -2520,9 +2519,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           if (isScorePulse) {
             realCrowd3D.triggerReaction(1.3);
           }
-          realCrowd3D.update(t, dt);
         }
       }
+
+      // Keep 3D human stadium crowd visibly alive, swaying, and cheering even before Kick Off (00:00)!
+      realCrowd3D.update(cur.isPlaying ? simTimeMs * 0.001 : timeMs * 0.001, dt);
 
       // Keep Olympic pool GLSL water surface glistening & rippling around swimmers even before Kick Off!
       if (waterPool) {
