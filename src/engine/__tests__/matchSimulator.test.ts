@@ -149,4 +149,30 @@ describe('matchSimulator', () => {
     expect(a.awayScore).toBe(b.awayScore);
     expect(a.events.length).toBe(b.events.length);
   });
+
+  it('awards strictly 1 goal per Handball scoring event (never 2 or 3)', () => {
+    let state = makeTestFranchise();
+    const hbUnlock = unlockSportDivision(state, 'handball', 1_700_000_000_000, createRng(19));
+    expect(hbUnlock.ok).toBe(true);
+    state = hbUnlock.state;
+
+    const hbDiv = state.sports.handball!;
+    const result = simulateMatch({
+      state,
+      sportId: 'handball',
+      season: 1,
+      round: 1,
+      homeTeam: hbDiv.teams[0],
+      awayTeam: hbDiv.teams[1],
+      now: 1_700_000_000_000,
+      seed: 515,
+    });
+
+    const scoreEvents = result.events.filter((ev) => ev.type === 'score');
+    expect(scoreEvents.length).toBeGreaterThan(20);
+    for (const ev of scoreEvents) {
+      expect(ev.points).toBe(1);
+    }
+    expect(result.homeScore + result.awayScore).toBe(scoreEvents.length);
+  });
 });

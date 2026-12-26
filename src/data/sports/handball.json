@@ -53,13 +53,9 @@
   "allowDraws": true,
   "pointsSystem": { "win": 2, "draw": 1, "loss": 0 },
   "scoringModel": {
-    "eventsPerPeriod": 18,
-    "baseScoreChance": 0.72,
-    "scoreOptions": [
-      { "label": "Goal", "points": 1, "weight": 0.35 },
-      { "label": "Back-to-Back Goals", "points": 2, "weight": 0.5 },
-      { "label": "3-0 Fast-Break Run", "points": 3, "weight": 0.15 }
-    ]
+    "eventsPerPeriod": 32,
+    "baseScoreChance": 0.78,
+    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
   },
   "commentaryTemplates": {
     "kickoff": [

@@ -132,7 +132,7 @@ function getVenueDimensions(sportId: SportId): VenueDimensions {
     case 'volleyball':
       return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.2, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'handball':
-      return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.27, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
+      return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.17, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
     case 'water_polo':
       return { length: 32, width: 18, playersPerSide: 7, ballRadius: 0.28, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
     case 'tennis':
@@ -1974,6 +1974,26 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       bctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
       bctx.lineWidth = 2;
       bctx.stroke();
+    } else if (sportId === 'handball') {
+      // Official IHF / EHF yellow-and-navy paneled resin handball
+      bctx.fillStyle = '#F59E0B';
+      bctx.fillRect(0, 0, 256, 128);
+      bctx.fillStyle = '#1E3A8A';
+      for (let gx = 16; gx < 256; gx += 48) {
+        for (let gy = 18; gy < 128; gy += 40) {
+          bctx.beginPath();
+          bctx.arc(gx + (gy % 80 === 0 ? 20 : 0), gy, 10, 0, Math.PI * 2);
+          bctx.fill();
+        }
+      }
+      bctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      bctx.lineWidth = 3;
+      for (let gx = 0; gx < 256; gx += 32) {
+        bctx.beginPath();
+        bctx.moveTo(gx, 0);
+        bctx.lineTo(gx + 24, 128);
+        bctx.stroke();
+      }
     } else if (sportId === 'ice_hockey') {
       bctx.fillStyle = '#0F172A';
       bctx.fillRect(0, 0, 256, 128);
@@ -3247,13 +3267,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           }
 
           // 2. Choreograph 3D Ball Flight (Pass -> Drive -> Parabolic Shot -> Goal / Save!)
+          const isHandball = sportId === 'handball';
+          const carryBaseY = isHandball ? 1.18 : ballRestY;
           let bx = ball.position.x;
           let by = ball.position.y;
           let bz = ball.position.z;
 
           if (play) {
             if (el < 0.95) {
-              // Phase 1: Crisp lofted through-pass from passer to striker
+              // Phase 1: Crisp lofted through-pass from passer to striker (chest-to-chest in Handball!)
               const u = easeInOut(el / 0.95);
               const sx = play.passer.root.position.x;
               const sz = play.passer.root.position.z;
@@ -3262,21 +3284,28 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               bx = sx + (tx - sx) * u;
               bz = sz + (tz - sz) * u;
               by =
-                ballRestY +
-                (dims.isIce ? 0 : Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.8 : 1.1));
+                carryBaseY +
+                (dims.isIce
+                  ? 0
+                  : Math.sin(u * Math.PI) *
+                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.8 : isHandball ? 0.55 : 1.1));
               carrier = u > 0.7 ? play.shooter : play.passer;
               trailMat.color.setHex(0x38bdf8);
               goalFlash.intensity *= Math.exp(-4 * dt);
               impactRingMat.opacity = 0;
             } else if (el < 1.62) {
-              // Phase 2: Striker dribbles cleanly into shooting window
+              // Phase 2: Striker drives cleanly into shooting window (hand carry/dribble in Handball & Basketball!)
               const dir = play.attackHome ? 1 : -1;
-              const tx = play.shooter.root.position.x + dir * 0.95;
+              const tx = play.shooter.root.position.x + dir * (isHandball ? 0.52 : 0.95);
               const tz = play.shooter.root.position.z;
               const bAlpha = 1 - Math.exp(-12 * dt);
               bx += (tx - bx) * bAlpha;
               bz += (tz - bz) * bAlpha;
-              by = dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 8)) * 1.15 : ballRestY;
+              by = dims.hasHoops
+                ? dims.ballRadius + Math.abs(Math.sin(t * 8)) * 1.15
+                : isHandball
+                  ? 1.18 + Math.sin(t * 10) * 0.14
+                  : ballRestY;
               carrier = play.shooter;
               trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
               impactRingMat.opacity = 0;
@@ -3292,9 +3321,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   : play.goalX;
               bx = play.shotX + (stopX - play.shotX) * u;
               bz = play.shotZ + (play.goalZ - play.shotZ) * u;
-              const peak = dims.hasHoops ? 4.4 : dims.isIce ? 0.38 : dims.hasNetCenter ? 4.2 : 2.35;
+              const startShotY = isHandball ? 1.62 : ballRestY;
+              const peak = dims.hasHoops
+                ? 4.4
+                : dims.isIce
+                  ? 0.38
+                  : isHandball
+                    ? 0.65
+                    : dims.hasNetCenter
+                      ? 4.2
+                      : 2.35;
               const endY = dims.hasHoops ? 3.1 : dims.isIce ? ballRestY + 0.18 : 1.25;
-              by = ballRestY + (endY - ballRestY) * u + Math.sin(u * Math.PI) * peak;
+              by = startShotY + (endY - startShotY) * u + Math.sin(u * Math.PI) * peak;
               trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
               impactRingMat.opacity = 0;
             } else if (play.kind === 'score') {
@@ -3319,7 +3357,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const startX = play.attackHome ? halfLen - saveOffset : -(halfLen - saveOffset);
               bx = startX + (play.clearX - startX) * u;
               bz = play.goalZ + (play.clearZ - play.goalZ) * u;
-              by = ballRestY + Math.sin(u * Math.PI) * (dims.isIce ? 0.28 : 2.1);
+              by = carryBaseY + Math.sin(u * Math.PI) * (dims.isIce ? 0.28 : isHandball ? 0.9 : 2.1);
               carrier = play.defender;
               impactRing.position.set(startX, 0.09, play.goalZ);
               impactRingMat.color.setHex(0x38bdf8);
@@ -3358,14 +3396,22 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               bx = buildFromX + (carrier.root.position.x - buildFromX) * e;
               bz = buildFromZ + (carrier.root.position.z - buildFromZ) * e;
               by =
-                ballRestY +
-                (dims.isIce ? 0 : Math.sin(u * Math.PI) * (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.7 : 0.75));
+                carryBaseY +
+                (dims.isIce
+                  ? 0
+                  : Math.sin(u * Math.PI) *
+                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.7 : isHandball ? 0.45 : 0.75));
             } else {
               const follow = 1 - Math.exp(-10 * dt);
               const dir = carrier.isHome ? 1 : -1;
-              bx += (carrier.root.position.x + dir * 0.85 - bx) * follow;
+              bx += (carrier.root.position.x + dir * (isHandball ? 0.48 : 0.85) - bx) * follow;
               bz += (carrier.root.position.z - bz) * follow;
-              by += ((dims.hasHoops ? dims.ballRadius + Math.abs(Math.sin(t * 7)) * 0.95 : ballRestY) - by) * follow;
+              const idleY = dims.hasHoops
+                ? dims.ballRadius + Math.abs(Math.sin(t * 7)) * 0.95
+                : isHandball
+                  ? 1.16 + Math.sin(t * 8) * 0.12
+                  : ballRestY;
+              by += (idleY - by) * follow;
             }
           }
 
