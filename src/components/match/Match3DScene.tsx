@@ -145,32 +145,69 @@ function getVenueDimensions(sportId: SportId): VenueDimensions {
 }
 
 /**
- * High-resolution 2048x1024 procedural PBR playing-surface texture with realistic turf grain,
- * varnished hardwood boards, aquatic caustics, clay grit, or brushed ice.
+ * Ultra-crisp 4K (4096x2048 when GPU supports it, else 2048x1024) procedural PBR playing-surface
+ * texture with true sRGB color space, max anisotropic filtering, fine maple hardwood planks,
+ * mowed stadium turf grain, aquatic caustics, clay grit, or brushed ice.
  */
-function createHighResSurfaceTexture(sportId: SportId, homeColor: string): THREE.CanvasTexture {
+function createHighResSurfaceTexture(
+  sportId: SportId,
+  homeColor: string,
+  maxTexSize = 4096,
+  maxAniso = 16
+): THREE.CanvasTexture {
+  const hiRes = maxTexSize >= 4096;
+  const scale = hiRes ? 2 : 1;
+  const w = 2048;
+  const h = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 1024;
+  canvas.width = w * scale;
+  canvas.height = h * scale;
   const ctx = canvas.getContext('2d')!;
-  const w = canvas.width;
-  const h = canvas.height;
+  ctx.scale(scale, scale);
 
   if (sportId === 'basketball') {
-    // Varnished maple hardwood planks
-    ctx.fillStyle = '#C8894B';
+    // Rich varnished Olympic / EuroLeague maple hardwood floor planks
+    ctx.fillStyle = '#C98F4F';
     ctx.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 18) {
-      ctx.fillStyle = y % 36 === 0 ? 'rgba(120, 62, 18, 0.14)' : 'rgba(255, 224, 180, 0.08)';
-      ctx.fillRect(0, y, w, 16);
-      for (let x = (y * 13) % 160; x < w; x += 220) {
-        ctx.fillStyle = 'rgba(92, 46, 12, 0.16)';
-        ctx.fillRect(x, y, 2, 18);
+    const plankH = 14;
+    for (let row = 0; row * plankH < h; row++) {
+      const y = row * plankH;
+      const offset = ((row * 73) % 180) - 180;
+      for (let px = offset; px < w; px += 190) {
+        const seed = Math.abs(Math.sin(row * 12.9898 + px * 78.233) * 43758.5453) % 1;
+        const lum = Math.round(186 + (seed - 0.5) * 32);
+        const r = Math.min(235, lum + 18);
+        const g = Math.min(185, Math.round(lum * 0.75));
+        const b = Math.min(125, Math.round(lum * 0.43));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(px, y, 189, plankH - 0.8);
+        // Subtle fine longitudinal maple wood grain
+        ctx.strokeStyle = seed > 0.5 ? 'rgba(110, 56, 16, 0.11)' : 'rgba(255, 232, 195, 0.1)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(px + 4, y + plankH * 0.35);
+        ctx.lineTo(px + 184, y + plankH * 0.42);
+        ctx.moveTo(px + 8, y + plankH * 0.72);
+        ctx.lineTo(px + 180, y + plankH * 0.68);
+        ctx.stroke();
+        // Crisp plank end-joint bevel
+        ctx.fillStyle = 'rgba(78, 38, 10, 0.24)';
+        ctx.fillRect(px + 188.2, y, 1.2, plankH);
       }
+      ctx.fillStyle = 'rgba(84, 42, 12, 0.16)';
+      ctx.fillRect(0, y + plankH - 0.9, w, 0.9);
     }
-    // Painted keys in club color
+
+    // Subtle courtside dark-stained apron border outside playing lines
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.fillRect(0, 0, w, 46);
+    ctx.fillRect(0, h - 46, w, 46);
+    ctx.fillRect(0, 46, 52, h - 92);
+    ctx.fillRect(w - 52, 46, 52, h - 92);
+
+    // Rich club-colored painted keys & center jump circle
     ctx.fillStyle = homeColor;
-    ctx.globalAlpha = 0.65;
+    ctx.globalAlpha = 0.78;
     ctx.fillRect(54, h * 0.31, 310, h * 0.38);
     ctx.fillRect(w - 364, h * 0.31, 310, h * 0.38);
     ctx.beginPath();
@@ -178,9 +215,12 @@ function createHighResSurfaceTexture(sportId: SportId, homeColor: string): THREE
     ctx.fill();
     ctx.globalAlpha = 1;
 
+    // Crisp white FIBA/NBA court markings
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 7;
     ctx.strokeRect(54, 48, w - 108, h - 96);
+    ctx.strokeRect(54, h * 0.31, 310, h * 0.38);
+    ctx.strokeRect(w - 364, h * 0.31, 310, h * 0.38);
     ctx.beginPath();
     ctx.moveTo(w / 2, 48);
     ctx.lineTo(w / 2, h - 48);
@@ -188,19 +228,47 @@ function createHighResSurfaceTexture(sportId: SportId, homeColor: string): THREE
     ctx.beginPath();
     ctx.arc(w / 2, h / 2, 118, 0, Math.PI * 2);
     ctx.stroke();
-    // 3PT arcs & free throw circles
     ctx.beginPath();
-    ctx.arc(135, h / 2, 345, -Math.PI * 0.42, Math.PI * 0.42);
+    ctx.arc(w / 2, h / 2, 34, 0, Math.PI * 2);
     ctx.stroke();
+
+    // 3PT arcs with straight corner-three wings, free-throw circles, restricted-area arcs & lane hash marks
     ctx.beginPath();
-    ctx.arc(w - 135, h / 2, 345, Math.PI * 0.58, Math.PI * 1.42);
+    ctx.moveTo(54, h / 2 - 332);
+    ctx.lineTo(148, h / 2 - 332);
+    ctx.arc(135, h / 2, 332, -Math.PI * 0.44, Math.PI * 0.44);
+    ctx.lineTo(54, h / 2 + 332);
     ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(w - 54, h / 2 - 332);
+    ctx.lineTo(w - 148, h / 2 - 332);
+    ctx.arc(w - 135, h / 2, 332, Math.PI * 0.56, Math.PI * 1.44);
+    ctx.lineTo(w - 54, h / 2 + 332);
+    ctx.stroke();
+
     ctx.beginPath();
     ctx.arc(364, h / 2, 95, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(w - 364, h / 2, 95, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Restricted-area charge arcs right beneath both hoops + free-throw lane tick marks
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(130, h / 2, 68, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(w - 130, h / 2, 68, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.stroke();
+    for (const hx of [165, 220, 270, 315]) {
+      for (const hy of [h * 0.31 - 14, h * 0.69]) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(hx, hy, 7, 14);
+        ctx.fillRect(w - hx - 7, hy, 7, 14);
+      }
+    }
   } else if (sportId === 'water_polo') {
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, '#0369A1');
@@ -403,37 +471,102 @@ function createHighResSurfaceTexture(sportId: SportId, homeColor: string): THREE
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(16, maxAniso);
   return tex;
 }
 
-function createLedBoardTexture(): THREE.CanvasTexture {
+function createLedBoardTexture(maxAniso = 16): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 96;
+  canvas.width = 2048;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#070E1C';
-  ctx.fillRect(0, 0, 1024, 96);
+  ctx.fillStyle = '#050B16';
+  ctx.fillRect(0, 0, 2048, 160);
 
+  // Crisp broadcast LED sponsor panels strictly in vibrant Blue, Yellow, Green, and White!
   const banners = [
-    { bg: '#0EA5E9', fg: '#041224', text: 'FRANCHISE MANAGER PRO' },
-    { bg: '#F59E0B', fg: '#0B101B', text: 'EUROAIRWAYS • OFFICIAL' },
-    { bg: '#10B981', fg: '#031E14', text: 'HELIOS FINTECH ARENA' },
-    { bg: '#F8FAFC', fg: '#0F172A', text: 'METROSPORT ATHLETICS' },
+    {
+      bgA: '#1D4ED8',
+      bgB: '#2563EB',
+      fg: '#FFFFFF',
+      accent: '#FACC15',
+      tag: 'OFFICIAL PARTNER',
+      text: 'FRANCHISE MANAGER PRO',
+    },
+    {
+      bgA: '#EAB308',
+      bgB: '#FACC15',
+      fg: '#0F172A',
+      accent: '#1D4ED8',
+      tag: 'GLOBAL AIRLINES',
+      text: 'EUROAIRWAYS • FLY FIRST',
+    },
+    {
+      bgA: '#047857',
+      bgB: '#10B981',
+      fg: '#FFFFFF',
+      accent: '#FEF08A',
+      tag: 'ARENA TECH',
+      text: 'HELIOS FINTECH ARENA',
+    },
+    {
+      bgA: '#FFFFFF',
+      bgB: '#E2E8F0',
+      fg: '#0F172A',
+      accent: '#1D4ED8',
+      tag: 'PRO GEAR',
+      text: 'METROSPORT ATHLETICS',
+    },
   ];
-  const segW = 1024 / banners.length;
+  const segW = 2048 / banners.length;
   banners.forEach((b, i) => {
-    ctx.fillStyle = b.bg;
-    ctx.fillRect(i * segW + 5, 10, segW - 10, 76);
+    const x0 = i * segW;
+    const grad = ctx.createLinearGradient(x0, 0, x0 + segW, 160);
+    grad.addColorStop(0, b.bgA);
+    grad.addColorStop(1, b.bgB);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x0 + 6, 12, segW - 12, 136);
+
+    // Crisp diagonal broadcast graphic stripe
+    ctx.fillStyle = b.accent;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 18, 12);
+    ctx.lineTo(x0 + 54, 12);
+    ctx.lineTo(x0 + 30, 148);
+    ctx.lineTo(x0 + 6, 148);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle top/bottom LED bezel trim
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(x0 + 6, 12, segW - 12, 4);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.fillRect(x0 + 6, 142, segW - 12, 6);
+
+    // Small tag eyebrow + bold broadcast sponsor wordmark
     ctx.fillStyle = b.fg;
-    ctx.font = '900 20px sans-serif';
+    ctx.globalAlpha = 0.78;
+    ctx.font = '800 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(b.text, i * segW + segW / 2, 48);
+    ctx.fillText(b.tag, x0 + segW / 2 + 12, 44);
+    ctx.globalAlpha = 1;
+    ctx.font = '900 34px system-ui, sans-serif';
+    ctx.fillText(b.text, x0 + segW / 2 + 12, 98);
   });
 
+  // Subtle LED cabinet module seam lines
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+  for (let s = 0; s < 2048; s += 256) {
+    ctx.fillRect(s - 2, 0, 4, 160);
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.anisotropy = Math.min(16, maxAniso);
   return tex;
 }
 
@@ -961,13 +1094,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       });
       scene.add(waterPool.group);
     } else {
-      courtTex = createHighResSurfaceTexture(sportId, homeColor);
+      courtTex = createHighResSurfaceTexture(
+        sportId,
+        homeColor,
+        renderer.capabilities.maxTextureSize,
+        renderer.capabilities.getMaxAnisotropy()
+      );
       const surface = new THREE.Mesh(
         new THREE.PlaneGeometry(dims.length, dims.width),
         new THREE.MeshStandardMaterial({
           map: courtTex,
-          roughness: dims.isIce ? 0.18 : dims.isIndoor ? 0.38 : 0.84,
-          metalness: 0.04,
+          roughness: dims.isIce ? 0.16 : sportId === 'basketball' ? 0.24 : dims.isIndoor ? 0.36 : 0.84,
+          metalness: dims.isIce ? 0.08 : sportId === 'basketball' ? 0.06 : 0.04,
         })
       );
       surface.rotation.x = -Math.PI / 2;
@@ -1086,12 +1224,175 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     });
     scene.add(realCrowd3D.group);
 
-    // Team Dugouts / Technical Benches on Far Touchline
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 });
-    for (const side of [-1, 1]) {
-      const dugout = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.5, 1.3), glassMat);
-      dugout.position.set(side * 6.5, 0.75, -(halfWid + 2.3));
-      scene.add(dugout);
+    // Sculpted 3D Team Benches, Courtside Scorer's Table & Technical Dugouts along Far Touchline
+    {
+      const benchGroup = new THREE.Group();
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.78 });
+      const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.4 });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.24, metalness: 0.88 });
+      const homeSeatMat = new THREE.MeshStandardMaterial({ color: homeColor, roughness: 0.48, metalness: 0.08 });
+      const awaySeatMat = new THREE.MeshStandardMaterial({ color: awayColor, roughness: 0.48, metalness: 0.08 });
+      const shelterGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.28,
+        roughness: 0.12,
+        metalness: 0.15,
+      });
+      const monitorGlowMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 1.1,
+        roughness: 0.2,
+      });
+      const tableAccentMat = new THREE.MeshStandardMaterial({
+        color: homeColor,
+        emissive: new THREE.Color(homeColor),
+        emissiveIntensity: 0.65,
+        roughness: 0.28,
+      });
+      standDisposables.push(
+        steelMat,
+        darkTrimMat,
+        chromeMat,
+        homeSeatMat,
+        awaySeatMat,
+        shelterGlassMat,
+        monitorGlowMat,
+        tableAccentMat
+      );
+
+      const benchZ = -(halfWid + (dims.isPool ? 2.65 : 2.35));
+      const seatCount = isTennis ? 2 : dims.isIndoor ? 6 : 7;
+      const seatSpacing = 0.78;
+      const benchW = seatCount * seatSpacing + 0.55;
+      const benchOffsetX = isTennis ? 4.2 : Math.min(halfLen * 0.44, 7.2);
+
+      // Shared seat geometries for crisp low-draw-call benches
+      const baseBarGeo = new THREE.BoxGeometry(benchW, 0.12, 0.78);
+      const seatCushionGeo = new THREE.BoxGeometry(0.56, 0.12, 0.52);
+      const backrestGeo = new THREE.BoxGeometry(0.56, 0.68, 0.11);
+      const headrestGeo = new THREE.BoxGeometry(0.38, 0.18, 0.12);
+      const legGeo = new THREE.BoxGeometry(0.08, 0.42, 0.56);
+      standDisposables.push(baseBarGeo, seatCushionGeo, backrestGeo, headrestGeo, legGeo);
+
+      for (const side of [-1, 1]) {
+        const isHomeBench = side < 0;
+        const seatMat = isHomeBench ? homeSeatMat : awaySeatMat;
+        const b = new THREE.Group();
+        b.position.set(side * benchOffsetX, 0, benchZ);
+
+        // Raised dark brushed-steel bench plinth so seats sit clearly visible above the courtside LED ribbon!
+        const plinth = new THREE.Mesh(baseBarGeo, steelMat);
+        plinth.position.set(0, 0.06, 0);
+        b.add(plinth);
+
+        const startX = -((seatCount - 1) * seatSpacing) * 0.5;
+        for (let s = 0; s < seatCount; s++) {
+          const sx = startX + s * seatSpacing;
+          const leg = new THREE.Mesh(legGeo, darkTrimMat);
+          leg.position.set(sx, 0.3, 0);
+          const cushion = new THREE.Mesh(seatCushionGeo, seatMat);
+          cushion.position.set(sx, 0.54, 0.04);
+          const back = new THREE.Mesh(backrestGeo, seatMat);
+          back.position.set(sx, 0.92, -0.2);
+          back.rotation.x = -0.14;
+          const headrest = new THREE.Mesh(headrestGeo, darkTrimMat);
+          headrest.position.set(sx, 1.32, -0.25);
+          headrest.rotation.x = -0.12;
+          b.add(leg, cushion, back, headrest);
+        }
+
+        if (!dims.isIndoor && !isTennis) {
+          // European Stadium curved glass-canopy technical dugout shelter for Football!
+          const backWallGeo = new THREE.BoxGeometry(benchW + 0.2, 1.72, 0.06);
+          const roofGeo = new THREE.BoxGeometry(benchW + 0.24, 0.07, 1.28);
+          const sideWallGeo = new THREE.BoxGeometry(0.06, 1.72, 1.18);
+          const ribGeo = new THREE.BoxGeometry(0.07, 1.76, 0.08);
+          standDisposables.push(backWallGeo, roofGeo, sideWallGeo, ribGeo);
+
+          const backWall = new THREE.Mesh(backWallGeo, shelterGlassMat);
+          backWall.position.set(0, 0.94, -0.52);
+          const roof = new THREE.Mesh(roofGeo, shelterGlassMat);
+          roof.position.set(0, 1.82, -0.02);
+          roof.rotation.x = 0.08;
+          const sideL = new THREE.Mesh(sideWallGeo, shelterGlassMat);
+          sideL.position.set(-(benchW * 0.5 + 0.1), 0.94, -0.02);
+          const sideR = sideL.clone();
+          sideR.position.x = benchW * 0.5 + 0.1;
+          b.add(backWall, roof, sideL, sideR);
+
+          for (const rx of [-(benchW * 0.5 + 0.1), 0, benchW * 0.5 + 0.1]) {
+            const rib = new THREE.Mesh(ribGeo, chromeMat);
+            rib.position.set(rx, 0.94, -0.52);
+            b.add(rib);
+          }
+        } else if (dims.isIce) {
+          // Crisp rinkside plexiglass safety shield behind Ice Hockey benches
+          const shieldGeo = new THREE.BoxGeometry(benchW + 0.3, 1.15, 0.05);
+          const postGeo = new THREE.BoxGeometry(0.06, 1.65, 0.07);
+          standDisposables.push(shieldGeo, postGeo);
+          const shield = new THREE.Mesh(shieldGeo, shelterGlassMat);
+          shield.position.set(0, 1.25, -0.48);
+          b.add(shield);
+          for (const px of [-(benchW * 0.5 + 0.1), 0, benchW * 0.5 + 0.1]) {
+            const post = new THREE.Mesh(postGeo, chromeMat);
+            post.position.set(px, 0.95, -0.48);
+            b.add(post);
+          }
+        }
+
+        benchGroup.add(b);
+      }
+
+      // Center Courtside Scorer's / Official's Table (Indoor Arenas) or Tennis Umpire High Chair
+      if (isTennis) {
+        const chairTower = new THREE.Group();
+        chairTower.position.set(0, 0, -(halfWid + 1.85));
+        const legPostGeo = new THREE.CylinderGeometry(0.04, 0.045, 2.05, 8);
+        const umpSeatGeo = new THREE.BoxGeometry(0.62, 0.12, 0.58);
+        const umpBackGeo = new THREE.BoxGeometry(0.62, 0.58, 0.1);
+        standDisposables.push(legPostGeo, umpSeatGeo, umpBackGeo);
+        for (const lx of [-0.28, 0.28]) {
+          for (const lz of [-0.25, 0.25]) {
+            const lp = new THREE.Mesh(legPostGeo, chromeMat);
+            lp.position.set(lx, 1.02, lz);
+            chairTower.add(lp);
+          }
+        }
+        const uSeat = new THREE.Mesh(umpSeatGeo, homeSeatMat);
+        uSeat.position.set(0, 2.05, 0);
+        const uBack = new THREE.Mesh(umpBackGeo, homeSeatMat);
+        uBack.position.set(0, 2.36, -0.24);
+        chairTower.add(uSeat, uBack);
+        benchGroup.add(chairTower);
+      } else if (dims.isIndoor) {
+        const table = new THREE.Group();
+        table.position.set(0, 0, -(halfWid + (dims.isPool ? 2.45 : 2.18)));
+        const tBodyGeo = new THREE.BoxGeometry(3.8, 0.92, 0.84);
+        const tTopGeo = new THREE.BoxGeometry(3.96, 0.08, 0.96);
+        const tStripGeo = new THREE.BoxGeometry(3.72, 0.12, 0.04);
+        const monGeo = new THREE.BoxGeometry(0.46, 0.3, 0.05);
+        standDisposables.push(tBodyGeo, tTopGeo, tStripGeo, monGeo);
+
+        const tBody = new THREE.Mesh(tBodyGeo, darkTrimMat);
+        tBody.position.set(0, 0.46, 0);
+        const tTop = new THREE.Mesh(tTopGeo, steelMat);
+        tTop.position.set(0, 0.96, 0);
+        const tStrip = new THREE.Mesh(tStripGeo, tableAccentMat);
+        tStrip.position.set(0, 0.72, 0.43);
+        table.add(tBody, tTop, tStrip);
+
+        for (const mx of [-0.95, 0.95]) {
+          const mon = new THREE.Mesh(monGeo, monitorGlowMat);
+          mon.position.set(mx, 1.15, 0.05);
+          mon.rotation.x = -0.22;
+          table.add(mon);
+        }
+        benchGroup.add(table);
+      }
+
+      scene.add(benchGroup);
     }
 
     // Floodlight Towers + Volumetric Glow Cones
@@ -1135,22 +1436,38 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       scene.add(jumbo);
     }
 
-    // Perimeter LED Sponsor Boards (North always visible; South shown cleanly in Endzone camera)
-    const ledTex = createLedBoardTexture();
-    const ledBoardGeo = new THREE.BoxGeometry(dims.length + 2, 1.15, 0.28);
-    const ledBoardMat = new THREE.MeshBasicMaterial({ map: ledTex });
-    standDisposables.push(ledBoardGeo, ledBoardMat);
-    const ledBoardY = dims.isPool ? 0.78 : 0.58;
-    const ledBoardZ = halfWid + (dims.isPool ? 1.85 : 1.35);
-    const ledBoard = new THREE.Mesh(ledBoardGeo, ledBoardMat);
+    // Crisp Broadcast Perimeter LED Sponsor Boards (Blue, Yellow, Green & White panels in sleek matte-black cabinets!)
+    const ledTex = createLedBoardTexture(renderer.capabilities.getMaxAnisotropy());
+    const ledBoardGeo = new THREE.BoxGeometry(dims.length + 2, 0.88, 0.26);
+    const ledEndGeo = new THREE.BoxGeometry(dims.width + 1.4, 0.88, 0.26);
+    const ledCabinetMat = new THREE.MeshStandardMaterial({ color: 0x070d19, roughness: 0.55, metalness: 0.5 });
+    const ledScreenMat = new THREE.MeshBasicMaterial({ map: ledTex });
+    const ledBoardMaterials = [
+      ledCabinetMat,
+      ledCabinetMat,
+      ledCabinetMat,
+      ledCabinetMat,
+      ledScreenMat,
+      ledCabinetMat,
+    ];
+    standDisposables.push(ledBoardGeo, ledEndGeo, ledCabinetMat, ledScreenMat);
+    const ledBoardY = dims.isPool ? 0.68 : 0.44;
+    const ledBoardZ = halfWid + (dims.isPool ? 1.85 : 1.18);
+    const ledBoard = new THREE.Mesh(ledBoardGeo, ledBoardMaterials);
     ledBoard.position.set(0, ledBoardY, -ledBoardZ);
     scene.add(ledBoard);
 
-    const ledBoardSouth = new THREE.Mesh(ledBoardGeo, ledBoardMat);
+    const ledBoardSouth = new THREE.Mesh(ledBoardGeo, ledBoardMaterials);
     ledBoardSouth.position.set(0, ledBoardY, ledBoardZ);
     ledBoardSouth.rotation.y = Math.PI;
     ledBoardSouth.visible = false;
     scene.add(ledBoardSouth);
+
+    // East endline LED sponsor board right behind the far goal/hoop (clearly visible in Endzone camera!)
+    const ledBoardEast = new THREE.Mesh(ledEndGeo, ledBoardMaterials);
+    ledBoardEast.position.set(halfLen + (dims.isPool ? 1.95 : 1.35), ledBoardY, 0);
+    ledBoardEast.rotation.y = -Math.PI / 2;
+    scene.add(ledBoardEast);
 
     // Sport-Specific 3D Goals, Hoops, or Nets
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
@@ -2729,13 +3046,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         ? Boolean(cur.isPlaying && simTimeMs < tennisScorePulseUntilMs)
         : Boolean(cur.isPlaying && play?.kind === 'score' && elapsedSec >= 2.25 && elapsedSec < 4.0);
 
-      // Strictly freeze ALL animations, player movement, ball physics, LED boards & crowd when paused
+      // Scroll vibrant Blue/Yellow/Green/White perimeter LED sponsor ads smoothly pre-kickoff & live
+      ledTex.offset.x = (timeMs * 0.000045) % 1;
+
+      // Strictly freeze player movement & ball physics when paused
       if (cur.isPlaying) {
         simTimeMs += dt * 1000;
         const t = simTimeMs * 0.001;
         const el = play ? (simTimeMs - play.startSimMs) / 1000 : 0;
-
-        ledTex.offset.x = (t * 0.035) % 1;
 
         const moveAlpha = 1 - Math.exp(-3.6 * dt);
         const sprintAlpha = 1 - Math.exp(-5.8 * dt);
