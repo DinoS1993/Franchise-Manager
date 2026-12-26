@@ -1751,8 +1751,11 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     const box = stageBoxRef.current;
     if (!box) return;
     const recompute = () => {
-      const availW = Math.max(180, box.clientWidth - 12);
-      const availH = Math.max(110, box.clientHeight - 12);
+      const style = window.getComputedStyle(box);
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const availW = Math.max(180, box.clientWidth - padX - 4);
+      const availH = Math.max(110, box.clientHeight - padY - 4);
       const aspect = 11 / 6;
       let w = availW;
       let h = w / aspect;
@@ -1779,16 +1782,16 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       />
       <div className="absolute inset-0" style={{ background: backdrop.overlayGradient }} />
 
-      {/* Broadcast Live Pill */}
-      <div className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-1.5 rounded-md border border-white/20 bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-100 backdrop-blur-md">
-        <Radio className="h-3 w-3 animate-pulse text-rose-400" />
-        <span className="truncate max-w-[170px]">{backdrop.venueLabel}</span>
+      {/* Broadcast Live Pill (pinned above the playing surface with full venue title clearance) */}
+      <div className="pointer-events-none absolute right-2 top-1.5 z-20 flex max-w-[52%] items-center gap-1.5 rounded-md border border-white/20 bg-slate-950/90 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-100 shadow-lg sm:text-[10px]">
+        <Radio className="h-3 w-3 shrink-0 animate-pulse text-rose-400" />
+        <span className="truncate">{backdrop.venueLabel}</span>
       </div>
 
-      {/* Auto-Fit 2.5D Broadcast Tactical Surface (Never Oversized / Never Zoomed Out of Bounds) */}
+      {/* Auto-Fit 2.5D Broadcast Tactical Surface (Clears top scorebug & venue pill with zero overlap) */}
       <div
         ref={stageBoxRef}
-        className="relative z-10 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden px-2 pb-9 pt-9"
+        className="relative z-10 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden px-2 pb-2 pt-9"
       >
         <div
           className="relative overflow-hidden rounded-xl border border-white/25 shadow-[0_14px_36px_rgba(0,0,0,0.75)]"

@@ -818,7 +818,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               )}
 
               {/* Compact TV Broadcast Scorebug */}
-              <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-slate-950/92 px-2.5 py-1 shadow-xl">
+              <div className="pointer-events-none absolute left-2 top-1.5 z-20 flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-slate-950/92 px-2 py-0.5 shadow-xl">
                 <div className="flex items-center gap-1">
                   <span
                     className="h-3 w-1.5 rounded-sm"
@@ -926,180 +926,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               )}
             </div>
 
-            {/* Live Match Progress Timeline */}
-            <div className="relative h-1.5 w-full shrink-0 bg-slate-900">
-              <div
-                className="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-500"
-                style={{ width: `${progressPct}%` }}
-              />
-              <div
-                className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] bg-amber-300/60"
-                title="Half-Time / Midpoint"
-              />
-            </div>
-
-            {/* Compact Single-Row Touchline Controls Bar (maximizes 3D stadium height on mobile!) */}
-            <div className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-t border-slate-800 bg-[#101829] px-2 py-1 [@media(max-height:540px)]:py-0.5">
-              <div className="flex shrink-0 items-center gap-1">
-                {([
-                  { id: 'attacking', label: 'ATT', icon: Swords },
-                  { id: 'balanced', label: 'BAL', icon: Scale },
-                  { id: 'defensive', label: 'DEF', icon: Shield },
-                ] as const).map((t) => {
-                  const Icon = t.icon;
-                  const active = liveTactic === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      disabled={isFinished || isReplay}
-                      onClick={() => handleTacticSwitch(t.id)}
-                      className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-bold transition sm:px-2 ${
-                        active
-                          ? 'bg-sky-500 text-slate-950'
-                          : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white disabled:opacity-40'
-                      }`}
-                    >
-                      <Icon className="h-2.5 w-2.5" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
-                  onClick={() => handleShout('push_forward')}
-                  title="+5 ATT surge this period"
-                  className="inline-flex items-center gap-0.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-1 text-[10px] font-bold text-amber-300 disabled:opacity-35"
-                >
-                  <Flame className="h-2.5 w-2.5" />
-                  <span>Push!</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
-                  onClick={() => handleShout('demand_more')}
-                  title="+4 ATT / +2 DEF comeback intensity"
-                  className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-1 text-[10px] font-bold text-rose-300 disabled:opacity-35"
-                >
-                  <Megaphone className="h-2.5 w-2.5" />
-                  <span>Demand!</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
-                  onClick={() => handleShout('tighten_up')}
-                  title="+5 DEF lockdown this period"
-                  className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-1 text-[10px] font-bold text-emerald-300 disabled:opacity-35"
-                >
-                  <Shield className="h-2.5 w-2.5" />
-                  <span>Tighten!</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
-                  onClick={() => handleShout('calm_control')}
-                  title="+2 ATT / +4 DEF calm composure"
-                  className="inline-flex items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-1 text-[10px] font-bold text-sky-300 disabled:opacity-35"
-                >
-                  <Scale className="h-2.5 w-2.5" />
-                  <span>Calm</span>
-                </button>
-
-                {subRules.timeoutsPerMatch > 0 && (
-                  <button
-                    type="button"
-                    disabled={timeoutsUsed >= subRules.timeoutsPerMatch || isFinished || isReplay}
-                    onClick={handleTimeout}
-                    className="inline-flex items-center gap-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 text-[10px] font-bold text-cyan-200 disabled:opacity-35"
-                  >
-                    <Clock className="h-2.5 w-2.5" />
-                    <span>TO ({subRules.timeoutsPerMatch - timeoutsUsed})</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={!canSubMore || benchPlayers.length === 0}
-                  onClick={() => {
-                    if (knockedStarterId) setSelectedOutId(knockedStarterId);
-                    toggleSubsDrawer();
-                  }}
-                  title={subRules.ruleSummary}
-                  className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-1 text-[10px] font-bold disabled:opacity-35 ${
-                    knockedStarterId && canSubMore
-                      ? 'animate-pulse border-rose-400 bg-rose-500/25 text-rose-100'
-                      : subsOpen
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                  }`}
-                >
-                  <ArrowLeftRight className="h-2.5 w-2.5 text-sky-400" />
-                  <span>
-                    {knockedStarterId && canSubMore
-                      ? 'Sub Knock!'
-                      : subRules.maxSubs === 0
-                        ? 'No Subs'
-                        : subRules.maxSubs === null
-                          ? 'Rotate ∞'
-                          : `Subs (${subsRemaining})`}
-                  </span>
-                </button>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  disabled={isFinished}
-                  onClick={() => {
-                    if (!playing) {
-                      setPeriodBreakPrompt(null);
-                      if (!teamTalkDone) setTeamTalkDone(true);
-                    }
-                    setPlaying((p) => !p);
-                  }}
-                  className="rounded-md border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-sky-400"
-                  title={playing ? 'Pause Match & 3D Animations' : 'Resume Match'}
-                >
-                  {playing && !isFinished ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                </button>
-                {([0.5, 1, 2, 4] as Speed[]).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setSpeed(s)}
-                    className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
-                      speed === s ? 'bg-slate-100 text-slate-950' : 'bg-slate-900 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {s}x
-                  </button>
-                ))}
-                {!isFinished && (
-                  <button
-                    id="skip-match-btn"
-                    type="button"
-                    disabled={!canSkipToEnd}
-                    onClick={() => {
-                      setVisibleCount(match.events.length);
-                      setPeriodBreakPrompt(null);
-                      setPlaying(false);
-                    }}
-                    className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 disabled:opacity-35"
-                  >
-                    <SkipForward className="h-2.5 w-2.5" />
-                    <span>{canSkipToEnd ? 'Skip' : 'HT'}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
             {/* Authentic Sport-Rule Substitution Drawer (pick OUT starter -> pick IN bench player) */}
             {subsOpen && !isFinished && (
-              <div className="absolute inset-x-3 bottom-12 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl">
+              <div className="absolute inset-x-3 bottom-2 z-20 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/96 p-3 shadow-2xl">
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <div>
                     <p className="font-bold text-white">Live Substitution Bench · Clock Paused</p>
@@ -1485,6 +1314,181 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     : 'Return to Club HQ'}
                 </button>
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Full-Width Live Match Progress Timeline */}
+        <div className="relative h-1.5 w-full shrink-0 bg-slate-900">
+          <div
+            className="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-500"
+            style={{ width: `${progressPct}%` }}
+          />
+          <div
+            className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] bg-amber-300/60"
+            title="Half-Time / Midpoint"
+          />
+        </div>
+
+        {/* Full-Width Touchline Bar (Left: Tactics/Shouts/TO/Subs · Right: Pinned Playback & Speed Setter) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-800 bg-[#101829] px-2 py-1 [@media(max-height:540px)]:py-0.5">
+          {/* Touchline Tactics, Shouts, Timeouts & Substitutions */}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+            <div className="flex shrink-0 items-center gap-1">
+              {([
+                { id: 'attacking', label: 'ATT', icon: Swords },
+                { id: 'balanced', label: 'BAL', icon: Scale },
+                { id: 'defensive', label: 'DEF', icon: Shield },
+              ] as const).map((t) => {
+                const Icon = t.icon;
+                const active = liveTactic === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={isFinished || isReplay}
+                    onClick={() => handleTacticSwitch(t.id)}
+                    className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-bold transition sm:px-2 ${
+                      active
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white disabled:opacity-40'
+                    }`}
+                  >
+                    <Icon className="h-2.5 w-2.5" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
+                onClick={() => handleShout('push_forward')}
+                title="+5 ATT surge this period"
+                className="inline-flex items-center gap-0.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-1 text-[10px] font-bold text-amber-300 disabled:opacity-35"
+              >
+                <Flame className="h-2.5 w-2.5" />
+                <span>Push!</span>
+              </button>
+              <button
+                type="button"
+                disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
+                onClick={() => handleShout('demand_more')}
+                title="+4 ATT / +2 DEF comeback intensity"
+                className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-1 text-[10px] font-bold text-rose-300 disabled:opacity-35"
+              >
+                <Megaphone className="h-2.5 w-2.5" />
+                <span>Demand!</span>
+              </button>
+              <button
+                type="button"
+                disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
+                onClick={() => handleShout('tighten_up')}
+                title="+5 DEF lockdown this period"
+                className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-1 text-[10px] font-bold text-emerald-300 disabled:opacity-35"
+              >
+                <Shield className="h-2.5 w-2.5" />
+                <span>Tighten!</span>
+              </button>
+              <button
+                type="button"
+                disabled={shoutUsedPeriod >= currentPeriod || isFinished || isReplay}
+                onClick={() => handleShout('calm_control')}
+                title="+2 ATT / +4 DEF calm composure"
+                className="inline-flex items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-1 text-[10px] font-bold text-sky-300 disabled:opacity-35"
+              >
+                <Scale className="h-2.5 w-2.5" />
+                <span>Calm</span>
+              </button>
+
+              {subRules.timeoutsPerMatch > 0 && (
+                <button
+                  type="button"
+                  disabled={timeoutsUsed >= subRules.timeoutsPerMatch || isFinished || isReplay}
+                  onClick={handleTimeout}
+                  className="inline-flex items-center gap-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-1 text-[10px] font-bold text-cyan-200 disabled:opacity-35"
+                >
+                  <Clock className="h-2.5 w-2.5" />
+                  <span>TO ({subRules.timeoutsPerMatch - timeoutsUsed})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={!canSubMore || benchPlayers.length === 0}
+                onClick={() => {
+                  if (knockedStarterId) setSelectedOutId(knockedStarterId);
+                  toggleSubsDrawer();
+                }}
+                title={subRules.ruleSummary}
+                className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-1 text-[10px] font-bold disabled:opacity-35 ${
+                  knockedStarterId && canSubMore
+                    ? 'animate-pulse border-rose-400 bg-rose-500/25 text-rose-100'
+                    : subsOpen
+                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <ArrowLeftRight className="h-2.5 w-2.5 text-sky-400" />
+                <span>
+                  {knockedStarterId && canSubMore
+                    ? 'Sub Knock!'
+                    : subRules.maxSubs === 0
+                      ? 'No Subs'
+                      : subRules.maxSubs === null
+                        ? 'Rotate ∞'
+                        : `Subs (${subsRemaining})`}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Dedicated Pinned Playback & Speed Controls (always visible, never inside a scrollable strip) */}
+          <div className="flex shrink-0 items-center gap-1 border-l border-slate-700/80 pl-2">
+            <button
+              type="button"
+              disabled={isFinished}
+              onClick={() => {
+                if (!playing) {
+                  setPeriodBreakPrompt(null);
+                  if (!teamTalkDone) setTeamTalkDone(true);
+                }
+                setPlaying((p) => !p);
+              }}
+              className="rounded-md border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-sky-400"
+              title={playing ? 'Pause Match & 3D Animations' : 'Resume Match'}
+            >
+              {playing && !isFinished ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            </button>
+            {([0.5, 1, 2, 4] as Speed[]).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSpeed(s)}
+                className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
+                  speed === s ? 'bg-slate-100 text-slate-950' : 'bg-slate-900 text-slate-400 hover:text-white'
+                }`}
+              >
+                {s}x
+              </button>
+            ))}
+            {!isFinished && (
+              <button
+                id="skip-match-btn"
+                type="button"
+                disabled={!canSkipToEnd}
+                onClick={() => {
+                  setVisibleCount(match.events.length);
+                  setPeriodBreakPrompt(null);
+                  setPlaying(false);
+                }}
+                className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 disabled:opacity-35"
+              >
+                <SkipForward className="h-2.5 w-2.5" />
+                <span>{canSkipToEnd ? 'Skip' : 'HT'}</span>
+              </button>
             )}
           </div>
         </div>
