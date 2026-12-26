@@ -13,6 +13,12 @@ import {
 } from '../../three/playerAssetManager';
 import { createReal3DInstancedCrowd, mountReal3DGrandstands } from '../../three/crowd3D';
 import { getGraphicsQuality, makeContactShadow } from '../../three/renderCore';
+import {
+  mountArenaJumbotron3D,
+  mountBasketballHoops3D,
+  mountSportGoals3D,
+  type StadiumFixtureHandle,
+} from '../../three/stadiumFixtures';
 import { createWaterPoloPool3D, type WaterPool3DHandle, type WaterRippleSource } from '../../three/waterPool3D';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
 
@@ -1426,14 +1432,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       scene.add(cone);
     }
 
-    // Hanging Center-Court Jumbotron for Indoor Arenas (kept high above camera sightlines)
+    const fixtureHandles: StadiumFixtureHandle[] = [];
+    // Real artist-modeled Jumbotron (`/models/stadiums/jumbotron.glb`) shown cleanly ONLY in Endzone camera
+    // so it NEVER obstructs Broadcast or Tactical camera sightlines!
+    let jumbotronFixture: StadiumFixtureHandle | null = null;
     if (dims.isIndoor) {
-      const jumbo = new THREE.Mesh(
-        new THREE.BoxGeometry(5.4, 2.0, 5.4),
-        new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x0ea5e9, emissiveIntensity: 0.25 })
-      );
-      jumbo.position.set(0, 18.0, 0);
-      scene.add(jumbo);
+      jumbotronFixture = mountArenaJumbotron3D({ isDisposed: () => disposed });
+      scene.add(jumbotronFixture.group);
+      fixtureHandles.push(jumbotronFixture);
     }
 
     // Crisp Broadcast Perimeter LED Sponsor Boards (Blue, Yellow, Green & White panels in sleek matte-black cabinets!)
@@ -1469,9 +1475,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     ledBoardEast.rotation.y = -Math.PI / 2;
     scene.add(ledBoardEast);
 
-    // Sport-Specific 3D Goals, Hoops, or Nets
+    // Sport-Specific 3D Goals, Hoops, or Nets (auto-loads real GLB stadium models with crisp square-mesh fallbacks!)
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
-    const netMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.38, wireframe: true });
 
     if (dims.hasGoals) {
       if (dims.isIce) {
@@ -1558,53 +1563,32 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           scene.add(frame);
         }
       } else {
-        const goalW = sportId === 'football' || sportId === 'womens_football' ? 5.6 : 3.2;
-        const goalH = sportId === 'football' || sportId === 'womens_football' ? 2.5 : dims.isPool ? 1.38 : 1.9;
-        for (const side of [-1, 1]) {
-          const frame = new THREE.Group();
-          const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, goalH, 10), whiteMat);
-          postL.position.set(0, goalH / 2, -goalW / 2);
-          const postR = postL.clone();
-          postR.position.z = goalW / 2;
-          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, goalW, 10), whiteMat);
-          bar.rotation.x = Math.PI / 2;
-          bar.position.set(0, goalH, 0);
-          const net = new THREE.Mesh(new THREE.BoxGeometry(1.6, goalH, goalW), netMat);
-          net.position.set(side * 0.8, goalH / 2, 0);
-          frame.add(postL, postR, bar, net);
-          if (dims.isPool) {
-            // Floating white water-polo goal pontoons sitting right on the waterline
-            const pontoonGeo = new THREE.BoxGeometry(1.75, 0.14, 0.22);
-            const pontoonL = new THREE.Mesh(pontoonGeo, whiteMat);
-            pontoonL.position.set(side * 0.78, 0.04, -goalW / 2);
-            const pontoonR = new THREE.Mesh(pontoonGeo, whiteMat);
-            pontoonR.position.set(side * 0.78, 0.04, goalW / 2);
-            const backFloat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, goalW + 0.2), whiteMat);
-            backFloat.position.set(side * 1.56, 0.04, 0);
-            frame.add(pontoonL, pontoonR, backFloat);
-          }
-          frame.position.x = side * (halfLen - (dims.isPool ? 0.55 : 0.12));
-          scene.add(frame);
-        }
+        const goalSport: 'football' | 'womens_football' | 'handball' | 'water_polo' =
+          sportId === 'handball'
+            ? 'handball'
+            : sportId === 'water_polo'
+              ? 'water_polo'
+              : sportId === 'womens_football'
+                ? 'womens_football'
+                : 'football';
+        const goalsHandle = mountSportGoals3D({
+          sportId: goalSport,
+          halfLen,
+          isDisposed: () => disposed,
+        });
+        scene.add(goalsHandle.group);
+        fixtureHandles.push(goalsHandle);
       }
     }
 
     if (dims.hasHoops) {
-      const rimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.5 });
-      const glassBoard = new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.55 });
-      for (const side of [-1, 1]) {
-        const gx = side * (halfLen - 1.2);
-        const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 3.9, 10), pylonMat);
-        stanchion.position.set(gx + side * 0.85, 1.95, 0);
-        const board = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 2.4), glassBoard);
-        board.position.set(gx, 3.6, 0);
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.06, 10, 24), rimMat);
-        rim.rotation.x = Math.PI / 2;
-        rim.position.set(gx - side * 0.55, 3.15, 0);
-        const netCone = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.24, 0.65, 10, 2, true), netMat);
-        netCone.position.set(gx - side * 0.55, 2.82, 0);
-        scene.add(stanchion, board, rim, netCone);
-      }
+      const hoopsHandle = mountBasketballHoops3D({
+        halfLen,
+        homeColor,
+        isDisposed: () => disposed,
+      });
+      scene.add(hoopsHandle.group);
+      fixtureHandles.push(hoopsHandle);
     }
 
     if (dims.hasNetCenter) {
@@ -3027,6 +3011,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       fallbackSouthGroup.visible = isEndzoneCam;
       fallbackWestGroup.visible = !isEndzoneCam;
       ledBoardSouth.visible = isEndzoneCam;
+      if (jumbotronFixture) {
+        jumbotronFixture.group.visible = isEndzoneCam;
+      }
 
       // Keep Tennis Singles (Rubbers 1–4) vs Deciding Doubles (Rubber 5) court roster synced even while paused
       const isDoublesRubber = isTennis && getTennisDoublesActive(cur.latestEvent);
@@ -3912,6 +3899,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       impactRingMat.dispose();
       realStands.dispose();
       realCrowd3D.dispose();
+      for (const fh of fixtureHandles) fh.dispose();
       for (const d of standDisposables) d.dispose();
       renderer.dispose();
     };
