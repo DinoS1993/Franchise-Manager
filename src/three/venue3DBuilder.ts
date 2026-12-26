@@ -650,7 +650,7 @@ export function createFull3DVenueEnvironment(params: {
     includeSides: true,
     includeSouth: false,
     standGap: 4.0,
-    targetCrowdRows: 6,
+    targetCrowdRows: 7,
   });
   root.add(grandstands.group);
 
@@ -661,11 +661,11 @@ export function createFull3DVenueEnvironment(params: {
     halfW: ceremonyStandHalfW,
     homeColor: club.primaryColor,
     awayColor: club.secondaryColor,
-    rows: 6,
+    rows: 7,
     includeSides: true,
     includeSouth: false,
     standGap: 4.0,
-    fanHeight: 1.66,
+    fanHeight: 1.44,
     isHomeCeremony: true,
     layoutPromise: grandstands.layout,
   });

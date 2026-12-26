@@ -13,6 +13,7 @@ import {
   type PostProcessingHandle,
 } from '../../three/renderCore';
 import {
+  applyOrganicHeroMotion,
   BAKED_SET_PATHS,
   bindClipToSkeleton,
   findMatchingClips,
@@ -21,6 +22,7 @@ import {
   loadNormalizedTrophyGLB,
   loadSharedAnimationClips,
   pickSquadModelEntries,
+  type NormalizedPlayerRig,
 } from '../../three/playerAssetManager';
 import {
   buildArchitecturalTrophyStage,
@@ -118,7 +120,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     const camera = new THREE.PerspectiveCamera(30, width / height, 0.2, 180);
     camera.position.set(0, 1.95, 9.5);
 
-    const renderer = createMobileRenderer(container, { exposure: 0.96 });
+    const renderer = createMobileRenderer(container, { exposure: 0.96, enableShadows: true });
     const envRT = createStudioEnvironment(renderer, scene, 0.92);
 
     // Unified Full-3D Sport Venue (real 3D pitch/court/rink/pool + Cycles-baked or 3D stands + live 3D crowd)
@@ -141,10 +143,21 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       post.setQuality(nextQ);
     });
 
-    // Balanced night championship floodlights & warm gold rim lighting (zero white Bloom washout)
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', 0.56));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.38);
+    // Balanced night championship floodlights & warm gold rim lighting + soft hero podium shadows
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', 0.58));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.44);
     keyLight.position.set(4.5, 9.5, 7.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 1.5;
+    keyLight.shadow.camera.far = 22;
+    keyLight.shadow.camera.left = -5.5;
+    keyLight.shadow.camera.right = 5.5;
+    keyLight.shadow.camera.top = 5.5;
+    keyLight.shadow.camera.bottom = -5.5;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.022;
+    keyLight.shadow.radius = 3.5;
     scene.add(keyLight);
 
     const goldRim = new THREE.DirectionalLight('#FBBF24', 1.15);
@@ -172,7 +185,12 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
     // Sculpted Architectural Championship Stage (swaps seamlessly to Cycles-baked `trophy-podium-baked.glb` when present)
     const podiumHolder = new THREE.Group();
     scene.add(podiumHolder);
-    podiumHolder.add(buildArchitecturalTrophyStage(club, stageLedTex));
+    const fallbackPodium = buildArchitecturalTrophyStage(club, stageLedTex);
+    fallbackPodium.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) m.receiveShadow = true;
+    });
+    podiumHolder.add(fallbackPodium);
     scene.add(buildArchSpotlightCones(club.primaryColor));
     venueHandle.triggerCrowdReaction(0.85);
 
@@ -185,6 +203,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
       setClone.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
+        mesh.receiveShadow = true;
         const n = mesh.name.toLowerCase();
         if (n.includes('ringclub')) {
           mesh.material = new THREE.MeshStandardMaterial({
@@ -298,6 +317,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
     // Spawn sport-accurate diverse squad in a symmetric 2-row semi-circle arc centered behind the trophy
     const mixers: THREE.AnimationMixer[] = [];
+    const squadRigs: NormalizedPlayerRig[] = [];
     const squadCount = getCelebrationSquadCount(payload.sportId, activeQuality);
 
     void (async () => {
@@ -340,6 +360,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
             secondaryColor: kit.secondary,
             heightVariance: 0.95 + ((idx * 37) % 11) * 0.01,
             targetHeight: 1.8,
+            castShadow: true,
           })
         )
       );
@@ -360,6 +381,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
         scene.add(rig.container);
         mixers.push(rig.mixer);
+        squadRigs.push(rig);
 
         const rawClip =
           celebrationClips[idx % Math.max(1, celebrationClips.length)] ?? clips[0] ?? null;
@@ -405,6 +427,9 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = ({
 
       if (!isPaused) {
         for (const m of mixers) m.update(dt);
+        for (let r = 0; r < squadRigs.length; r++) {
+          applyOrganicHeroMotion(squadRigs[r], sec, { phaseOffset: r * 0.85, breatheAmp: 0.9 });
+        }
         venueHandle.update(sec, dt);
         stageLedTex.offset.x = (stageLedTex.offset.x + dt * 0.14) % 1;
         trophyMount.rotation.y += dt * 0.65;

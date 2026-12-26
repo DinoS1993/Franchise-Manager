@@ -122,7 +122,7 @@ function sampleSeatSlotsFromBayGeometry(
 
   // Only inspect vertices inside the clear seating bowl (strictly below the roof canopy overhang!)
   const seatMinY = heightY * 0.06;
-  const seatMaxY = heightY * 0.54;
+  const seatMaxY = heightY * 0.58;
 
   bayTemplate.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -212,7 +212,7 @@ function sampleSeatSlotsFromBayGeometry(
   for (let ix = 1; ix < nx - 1; ix++) {
     if (isSeatCol[ix]) seatCols.push(ix);
   }
-  const strideX = Math.max(1, Math.round(seatCols.length / 9));
+  const strideX = Math.max(1, Math.round(seatCols.length / 11));
 
   for (let r = 0; r < chosenSlices.length; r++) {
     const sl = chosenSlices[r];
@@ -866,14 +866,15 @@ vClothColor = aClothColor;
 #ifdef USE_INSTANCING
 float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
 float cfPhase = uCrowdTime + cfSeed;
-float cfUpper = smoothstep(0.45, 1.32, transformed.y);
-float cfArm = smoothstep(0.14, 0.34, abs(transformed.x)) * smoothstep(0.88, 1.42, transformed.y);
+float cfUpper = smoothstep(0.42, 1.45, transformed.y);
+// Wide, gentle forearm wave mask so shoulders & elbows stay 100% anatomically connected
+float cfArm = smoothstep(0.19, 0.46, abs(transformed.x)) * smoothstep(0.95, 1.48, transformed.y);
 float cfWave = sin(cfPhase * 1.55);
 float cfSway = sin(cfPhase * 0.92);
-transformed.y += cfArm * cfWave * (0.12 + uCrowdExcite * 0.14);
-transformed.x += cfUpper * cfSway * (0.08 + uCrowdExcite * 0.07)
-               + cfArm * cos(cfPhase * 1.55) * (0.08 + uCrowdExcite * 0.09) * sign(transformed.x);
-transformed.z += cfUpper * sin(cfPhase * 1.2) * (0.06 + uCrowdExcite * 0.075);
+transformed.y += cfArm * cfWave * (0.042 + uCrowdExcite * 0.044);
+transformed.x += cfUpper * cfSway * (0.045 + uCrowdExcite * 0.035)
+               + cfArm * cos(cfPhase * 1.55) * (0.032 + uCrowdExcite * 0.038) * sign(transformed.x);
+transformed.z += cfUpper * sin(cfPhase * 1.2) * (0.035 + uCrowdExcite * 0.04);
 #endif`
       );
     shader.fragmentShader = shader.fragmentShader
@@ -893,7 +894,7 @@ if (vClothMask > 0.01) {
 }`
       );
   };
-  mat.customProgramCacheKey = () => 'crowd_fan_wave_cloth_v2';
+  mat.customProgramCacheKey = () => 'crowd_fan_wave_cloth_v3';
 }
 
 type CrowdFanRole = 'home' | 'away' | 'casual';
@@ -930,8 +931,8 @@ function applyRealWorldPantsAndSneakers(
   const shoeTopY = Math.max(0.06 * scaleRef, waistY * 0.13);
   const waistTopY = Math.min(fanHeight * 0.56, Math.max(fanHeight * 0.40, waistY * 1.07));
   const beltFade = 0.045 * scaleRef;
-  const calfLowY = shoeTopY + 0.03 * scaleRef;
-  const calfHighY = waistY * 0.68;
+  const calfLowY = shoeTopY + 0.02 * scaleRef;
+  const calfHighY = waistY * 0.72;
 
   for (let i = 0; i < count; i++) {
     let x = pos.getX(i);
@@ -957,11 +958,13 @@ function applyRealWorldPantsAndSneakers(
         colorArr[i * 3 + 1] = Math.min(1, pantsCol.g * weave);
         colorArr[i * 3 + 2] = Math.min(1, pantsCol.b * weave);
 
-        // Gently relax skinny bare-calf/sock silhouettes into full-length pant legs
+        // Smooth bell-curve taper on lower legs so full-length jeans have zero steps at knees/ankles
         if (y > calfLowY && y < calfHighY && absX > 0.015 * scaleRef) {
+          const u = (y - calfLowY) / Math.max(0.01, calfHighY - calfLowY);
+          const taper = Math.sin(u * Math.PI);
           const legCenter = Math.sign(x) * 0.095 * scaleRef;
-          x = legCenter + (x - legCenter) * 1.14;
-          z *= 1.12;
+          x = legCenter + (x - legCenter) * (1 + taper * 0.09);
+          z *= 1 + taper * 0.08;
           pos.setXYZ(i, x, y, z);
         }
       }
@@ -1528,9 +1531,9 @@ export function createReal3DInstancedCrowd(params: {
           const cosR = Math.cos(bay.rotY);
           const sinR = Math.sin(bay.rotY);
           for (let si = 0; si < layout.seatSlots.length; si++) {
-            // Scatter natural empty seats evenly inside EVERY bay (coprime hash so bays are NEVER skipped!)
+            // Scatter natural empty seats evenly inside EVERY bay (~90% packed stadium!)
             const seatHash = (bi * 37 + si * 19 + 11) % 100;
-            const skipEmpty = isHighPolyRuntime ? seatHash < 20 : seatHash < 12;
+            const skipEmpty = isHighPolyRuntime ? seatHash < 10 : seatHash < 8;
             if (skipEmpty) {
               continue;
             }

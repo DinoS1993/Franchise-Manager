@@ -882,7 +882,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       includeSides: true,
       includeSouth: true,
       standGap: 3.5,
-      targetCrowdRows: 5,
+      targetCrowdRows: 6,
     });
     scene.add(realStands.group);
     void realStands.loaded.then((hasReal) => {
@@ -897,11 +897,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       halfW: halfWid,
       homeColor,
       awayColor,
-      rows: 5,
+      rows: 6,
       includeSides: true,
       includeSouth: true,
       standGap: 3.5,
-      fanHeight: 1.76,
+      fanHeight: 1.52,
       layoutPromise: realStands.layout,
     });
     scene.add(realCrowd3D.group);

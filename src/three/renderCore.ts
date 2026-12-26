@@ -70,7 +70,7 @@ export function subscribeGraphicsQuality(cb: (quality: GraphicsQuality) => void)
  */
 export function createMobileRenderer(
   container: HTMLElement,
-  opts?: { exposure?: number; alpha?: boolean; antialias?: boolean }
+  opts?: { exposure?: number; alpha?: boolean; antialias?: boolean; enableShadows?: boolean }
 ): THREE.WebGLRenderer {
   const width = Math.max(300, container.clientWidth);
   const height = Math.max(200, container.clientHeight);
@@ -84,7 +84,10 @@ export function createMobileRenderer(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = opts?.exposure ?? 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = false;
+  renderer.shadowMap.enabled = Boolean(opts?.enableShadows);
+  if (opts?.enableShadows) {
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
   container.innerHTML = '';
   container.appendChild(renderer.domElement);
   return renderer;

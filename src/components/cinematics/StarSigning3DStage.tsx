@@ -13,6 +13,7 @@ import {
   type PostProcessingHandle,
 } from '../../three/renderCore';
 import {
+  applyOrganicHeroMotion,
   BAKED_SET_PATHS,
   bindClipToSkeleton,
   crossFadeAction,
@@ -394,8 +395,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.15, 160);
     camera.position.set(0.35, 1.48, 3.65);
 
-    const renderer = createMobileRenderer(container, { exposure: 0.98 });
-    const envRT = createStudioEnvironment(renderer, scene, 0.88);
+    const renderer = createMobileRenderer(container, { exposure: 0.98, enableShadows: true });
+    const envRT = createStudioEnvironment(renderer, scene, 0.9);
     const activeQuality = quality ?? getGraphicsQuality();
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -404,11 +405,26 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       post.setQuality(nextQ);
     });
 
-    // Balanced studio & night stadium broadcast lights + camera flashes
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', 0.62));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.48);
-    keyLight.position.set(3.2, 6.5, 5.2);
+    // Studio 3-point broadcast lighting + crisp soft hero shadow map (1024x1024) + camera flashes
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', 0.64));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.52);
+    keyLight.position.set(3.2, 6.8, 5.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 1.0;
+    keyLight.shadow.camera.far = 18;
+    keyLight.shadow.camera.left = -4.2;
+    keyLight.shadow.camera.right = 4.2;
+    keyLight.shadow.camera.top = 4.2;
+    keyLight.shadow.camera.bottom = -4.2;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.radius = 3.5;
     scene.add(keyLight);
+
+    const studioBackRim = new THREE.DirectionalLight('#BAE6FD', 0.92);
+    studioBackRim.position.set(-3.4, 4.4, -3.6);
+    scene.add(studioBackRim);
 
     const clubRim = new THREE.PointLight(club.primaryColor, 6.5, 14);
     clubRim.position.set(-2.8, 2.6, -1.2);
@@ -463,6 +479,10 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       sponsorTex,
       headerLedTex
     );
+    fallbackStudio.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) m.receiveShadow = true;
+    });
     studioHolder.add(fallbackStudio);
 
     // Auto-load Cycles-baked `press-studio-baked.glb` if generated locally via Blender
@@ -470,17 +490,25 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     void loadCachedGLB(BAKED_SET_PATHS.pressStudio).then((baked) => {
       if (disposed || !baked) return;
       usedBakedStudio = true;
+      // glTF meshes exported from Blender use top-left V=0 (`flipY = false`), whereas CanvasTexture
+      // defaults to `flipY = true`. Flip cleanly so Press Desk backdrop & header text read upright!
+      sponsorTex.flipY = false;
+      sponsorTex.needsUpdate = true;
+      headerLedTex.flipY = false;
+      headerLedTex.needsUpdate = true;
+
       studioHolder.clear();
       const setClone = baked.scene.clone(true);
       setClone.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
+        mesh.receiveShadow = true;
         const nameLower = mesh.name.toLowerCase();
         if (nameLower.includes('sponsorwall')) {
           mesh.material = new THREE.MeshStandardMaterial({
             map: sponsorTex,
-            roughness: 0.52,
-            metalness: 0.08,
+            roughness: 0.56,
+            metalness: 0.06,
           });
         } else if (nameLower.includes('headerled')) {
           mesh.material = new THREE.MeshStandardMaterial({
@@ -520,10 +548,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     });
     arenaRoot.add(venueHandle.root);
     const unveilingDais = buildUnveilingDais(payload.athlete.sportId, club.primaryColor);
+    unveilingDais.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) m.receiveShadow = true;
+    });
     // Offset dais slightly left so player + pedestal frame heroically beside the right-hand scouting card
     const ACT3_HERO_X = -0.62;
     unveilingDais.position.x = ACT3_HERO_X;
     arenaRoot.add(unveilingDais);
+
+    const daisContactShadow = makeContactShadow(0.56, 0.62);
+    daisContactShadow.position.set(ACT3_HERO_X, 0.186, 0);
+    arenaRoot.add(daisContactShadow);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];
@@ -536,7 +572,24 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
     let activeAction: THREE.AnimationAction | null = null;
     let currentAct: 1 | 2 | 3 = 1;
 
-    const syncRigToAct = (actNum: 1 | 2 | 3) => {
+    const snapStandingAction = (
+      target: THREE.AnimationAction | null,
+      trimStartSec = 0
+    ): THREE.AnimationAction | null => {
+      if (!target || !athleteRig) return activeAction;
+      // Hard broadcast camera cut (zero sitting-to-standing mid-air blend!)
+      athleteRig.mixer.stopAllAction();
+      target.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+      const clipDur = target.getClip().duration || 1.2;
+      const seekT = trimStartSec > 0 ? Math.min(trimStartSec, clipDur * 0.25) : 0;
+      athleteRig.mixer.update(0);
+      if (seekT > 0) {
+        athleteRig.mixer.update(seekT);
+      }
+      return target;
+    };
+
+    const syncRigToAct = (actNum: 1 | 2 | 3, prevAct?: 1 | 2 | 3) => {
       const inArena = actNum === 3;
       pressRoot.visible = !inArena;
       arenaRoot.visible = inArena;
@@ -549,20 +602,26 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       if (actNum === 1) {
         athleteRig.container.position.set(0, -0.34, -0.44);
         standingShadow.visible = false;
-        activeAction = crossFadeAction(activeAction, sitAction ?? photoAction, 0.22);
+        activeAction = snapStandingAction(sitAction ?? photoAction, 0.12);
       } else if (actNum === 2) {
-        // Stand cleanly in front of SponsorWall (or in front of desk if baked studio is active)
+        // Hard TV cut to standing Photo-Op in front of SponsorWall/desk — trimmed 0.34s past any
+        // intro transition frames so the player NEVER appears rising from a mid-air sitting pose!
         const zPos = usedBakedStudio ? 1.05 : 0.35;
         athleteRig.container.position.set(0, 0, zPos);
         standingShadow.position.z = zPos;
         standingShadow.visible = true;
-        activeAction = crossFadeAction(activeAction, photoAction ?? sitAction, 0.22);
+        activeAction = snapStandingAction(photoAction ?? sitAction, 0.34);
       } else {
-        // Act 3: Standing atop the sculpted 3D unveiling dais (y = 0.18m), shifted left for right-side card
+        // Act 3: Standing flush atop the sculpted 3D unveiling dais (y = 0.18m), shifted left for right-side card
         athleteRig.container.position.set(ACT3_HERO_X, 0.18, 0);
         standingShadow.visible = false;
         venueHandle.triggerCrowdReaction(1.0);
-        activeAction = crossFadeAction(activeAction, debutAction ?? photoAction, 0.22);
+        // Hard-cut if jumping straight from sitting Act 1 -> Act 3; smooth crossfade if already standing in Act 2
+        if (prevAct === 1 || activeAction === sitAction) {
+          activeAction = snapStandingAction(debutAction ?? photoAction, 0.22);
+        } else {
+          activeAction = crossFadeAction(activeAction, debutAction ?? photoAction, 0.22);
+        }
       }
     };
 
@@ -576,6 +635,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
           primaryColor: kit.primary,
           secondaryColor: kit.secondary,
           targetHeight: 1.8,
+          castShadow: true,
         }),
         loadSharedAnimationClips(),
       ]);
@@ -646,12 +706,17 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = ({
       const nextAct: 1 | 2 | 3 = ms < ACT2_START_MS ? 1 : ms < ACT3_START_MS ? 2 : 3;
 
       if (nextAct !== currentAct) {
+        const prevAct = currentAct;
         currentAct = nextAct;
-        syncRigToAct(nextAct);
+        syncRigToAct(nextAct, prevAct);
       }
 
       if (!isPaused) {
         for (const m of mixers) m.update(dt);
+        // Subtle procedural breathing + camera look-at engagement layered atop Mixamo clips
+        const lookYaw =
+          nextAct === 1 ? 0.08 : nextAct === 2 ? Math.sin(sec * 0.9) * 0.08 : 0.1;
+        applyOrganicHeroMotion(athleteRig, sec, { headLookYaw: lookYaw, breatheAmp: 1.0 });
         if (nextAct === 3) {
           venueHandle.update(sec, dt);
         }

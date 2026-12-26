@@ -107,10 +107,16 @@ const LEGACY_ATHLETE_FALLBACKS: Record<'male' | 'female', string[]> = {
   female: ['models/athlete_women.glb', 'models/athlete.glb'],
 };
 
+interface PlayerPBRMaps {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
 const sharedLoader = new GLTFLoader();
 const gltfCache = new Map<string, Promise<GLTF | null>>();
 let sharedAnimPackPromise: Promise<THREE.AnimationClip[]> | null = null;
-const tintedTextureCache = new Map<string, THREE.CanvasTexture>();
+const tintedPbrCache = new Map<string, PlayerPBRMaps>();
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -427,15 +433,19 @@ export function crossFadeAction(
 }
 
 /**
- * Creates a canvas-tinted diffuse texture that shifts neutral/white jersey pixels to the club's
- * primary color while preserving human skin tones and dark hair pixels.
+ * Generates a cached PBR texture trio (`map`, `roughnessMap`, `bumpMap`) from an athlete's
+ * diffuse map in a single fast canvas pass:
+ * - Preserves warm skin tones and gives them soft athletic specular sheen (`roughness ~0.48`)
+ * - Tints neutral/light kit panels to `primaryHex` with matte woven athletic fabric (`roughness ~0.84`)
+ *   plus subtle micro-weave `bumpMap` detail so jerseys never look like shiny plastic
+ * - Keeps dark hair (`roughness ~0.76`) and boots (`roughness ~0.40`) distinct and realistic
  */
-function getJerseyTintedTexture(
+function getEnhancedPlayerPBRMaps(
   sourceTex: THREE.Texture,
   cacheKey: string,
-  primaryHex: string
-): THREE.CanvasTexture | null {
-  const existing = tintedTextureCache.get(cacheKey);
+  primaryHex?: string
+): PlayerPBRMaps | null {
+  const existing = tintedPbrCache.get(cacheKey);
   if (existing) return existing;
 
   const img = sourceTex.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined;
@@ -446,55 +456,123 @@ function getJerseyTintedTexture(
     const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
     const w = Math.max(16, Math.round(img.width * scale));
     const h = Math.max(16, Math.round(img.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
+
+    const albedoCanvas = document.createElement('canvas');
+    albedoCanvas.width = w;
+    albedoCanvas.height = h;
+    const ctx = albedoCanvas.getContext('2d');
     if (!ctx) return null;
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = w;
+    roughCanvas.height = h;
+    const rCtx = roughCanvas.getContext('2d');
+    if (!rCtx) return null;
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = w;
+    bumpCanvas.height = h;
+    const bCtx = bumpCanvas.getContext('2d');
+    if (!bCtx) return null;
 
     ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
     const imgData = ctx.getImageData(0, 0, w, h);
     const data = imgData.data;
 
-    const target = new THREE.Color(primaryHex);
-    const tr = target.r;
-    const tg = target.g;
-    const tb = target.b;
+    const roughData = rCtx.createImageData(w, h);
+    const rBuf = roughData.data;
+    const bumpData = bCtx.createImageData(w, h);
+    const bBuf = bumpData.data;
 
-    for (let i = 0; i < data.length; i += 4) {
-      const a = data[i + 3];
-      if (a < 20) continue;
-      const r = data[i] / 255;
-      const g = data[i + 1] / 255;
-      const b = data[i + 2] / 255;
+    const target = primaryHex ? new THREE.Color(primaryHex) : null;
+    const tr = target?.r ?? 1;
+    const tg = target?.g ?? 1;
+    const tb = target?.b ?? 1;
 
-      const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const sat = maxC > 0.001 ? (maxC - minC) / maxC : 0;
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const a = data[i + 3];
+        if (a < 20) {
+          rBuf[i] = rBuf[i + 1] = rBuf[i + 2] = 178;
+          rBuf[i + 3] = 255;
+          bBuf[i] = bBuf[i + 1] = bBuf[i + 2] = 128;
+          bBuf[i + 3] = 255;
+          continue;
+        }
+        const r = data[i] / 255;
+        const g = data[i + 1] / 255;
+        const b = data[i + 2] / 255;
 
-      // Preserve skin tones (warm red > green > blue with moderate saturation) & dark hair
-      const isSkin = r > 0.28 && r > g * 1.07 && g > b * 1.04 && sat > 0.14 && sat < 0.68;
-      const isDarkHairOrShoes = lum < 0.22;
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const sat = maxC > 0.001 ? (maxC - minC) / maxC : 0;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
-      // Tint light/neutral kit fabric (whites, grays, light jersey panels)
-      if (!isSkin && !isDarkHairOrShoes && sat < 0.24 && lum > 0.42) {
-        const shade = Math.min(1.08, lum * 1.05);
-        const blend = 0.78;
-        data[i] = Math.min(255, Math.round((r * (1 - blend) + tr * shade * blend) * 255));
-        data[i + 1] = Math.min(255, Math.round((g * (1 - blend) + tg * shade * blend) * 255));
-        data[i + 2] = Math.min(255, Math.round((b * (1 - blend) + tb * shade * blend) * 255));
+        // Preserve skin tones (warm red > green > blue with moderate saturation) & dark hair
+        const isSkin = r > 0.28 && r > g * 1.07 && g > b * 1.04 && sat > 0.14 && sat < 0.68;
+        const isDarkHairOrShoes = lum < 0.22;
+        const isLightKitFabric = !isSkin && !isDarkHairOrShoes && sat < 0.24 && lum > 0.42;
+
+        if (target && isLightKitFabric) {
+          const shade = Math.min(1.08, lum * 1.05);
+          const blend = 0.78;
+          data[i] = Math.min(255, Math.round((r * (1 - blend) + tr * shade * blend) * 255));
+          data[i + 1] = Math.min(255, Math.round((g * (1 - blend) + tg * shade * blend) * 255));
+          data[i + 2] = Math.min(255, Math.round((b * (1 - blend) + tb * shade * blend) * 255));
+        }
+
+        // Per-pixel roughness & subtle micro-texture:
+        // Skin = 0.48 soft athletic sheen, Hair = 0.76, Kit cloth = 0.84 matte weave
+        let roughVal = 0.76;
+        let bumpVal = 128;
+        if (isSkin) {
+          roughVal = 0.48 + ((x * 13 + y * 7) % 5) * 0.01;
+          bumpVal = 124 + Math.round(lum * 10);
+        } else if (isDarkHairOrShoes) {
+          roughVal = lum < 0.12 ? 0.74 : 0.44;
+          bumpVal = 120 + ((x * 5 + y * 11) % 16);
+        } else {
+          // Matte athletic knit fabric with micro-weave checker
+          const weave = ((x & 1) ^ (y & 1)) ? 1 : -1;
+          roughVal = 0.82 + weave * 0.02;
+          bumpVal = 128 + weave * 18 + Math.round((lum - 0.5) * 22);
+        }
+
+        const rByte = Math.max(60, Math.min(242, Math.round(roughVal * 255)));
+        const bByte = Math.max(0, Math.min(255, bumpVal));
+        rBuf[i] = rBuf[i + 1] = rBuf[i + 2] = rByte;
+        rBuf[i + 3] = 255;
+        bBuf[i] = bBuf[i + 1] = bBuf[i + 2] = bByte;
+        bBuf[i + 3] = 255;
       }
     }
 
     ctx.putImageData(imgData, 0, 0);
-    const out = new THREE.CanvasTexture(canvas);
-    out.flipY = sourceTex.flipY;
-    out.colorSpace = THREE.SRGBColorSpace;
-    out.needsUpdate = true;
-    markSharedAsset(out);
-    tintedTextureCache.set(cacheKey, out);
-    return out;
+    rCtx.putImageData(roughData, 0, 0);
+    bCtx.putImageData(bumpData, 0, 0);
+
+    const map = new THREE.CanvasTexture(albedoCanvas);
+    map.flipY = sourceTex.flipY;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+    markSharedAsset(map);
+
+    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+    roughnessMap.flipY = sourceTex.flipY;
+    roughnessMap.colorSpace = THREE.NoColorSpace;
+    roughnessMap.needsUpdate = true;
+    markSharedAsset(roughnessMap);
+
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    bumpMap.flipY = sourceTex.flipY;
+    bumpMap.colorSpace = THREE.NoColorSpace;
+    bumpMap.needsUpdate = true;
+    markSharedAsset(bumpMap);
+
+    const result: PlayerPBRMaps = { map, roughnessMap, bumpMap };
+    tintedPbrCache.set(cacheKey, result);
+    return result;
   } catch {
     return null;
   }
@@ -509,6 +587,38 @@ export interface NormalizedPlayerRig {
   rightHandBone: THREE.Object3D | null;
   leftHandBone: THREE.Object3D | null;
   headBone: THREE.Object3D | null;
+  neckBone: THREE.Object3D | null;
+  spineBone: THREE.Object3D | null;
+}
+
+/**
+ * Adds a lightweight organic secondary-motion layer AFTER `mixer.update(dt)` on hero cinematics:
+ * subtle chest breathing (`Spine1`) and gentle camera engagement (`Neck`/`Head`) so athletes
+ * look alive and responsive instead of stiffly looping raw clips.
+ */
+export function applyOrganicHeroMotion(
+  rig: NormalizedPlayerRig | null,
+  sec: number,
+  opts?: { phaseOffset?: number; headLookYaw?: number; breatheAmp?: number }
+): void {
+  if (!rig) return;
+  const phase = opts?.phaseOffset ?? 0;
+  const breathe = Math.sin(sec * 1.9 + phase);
+  const breatheAmp = opts?.breatheAmp ?? 1.0;
+
+  if (rig.spineBone) {
+    rig.spineBone.rotation.x += breathe * 0.018 * breatheAmp;
+    rig.spineBone.rotation.z += Math.sin(sec * 0.85 + phase) * 0.01 * breatheAmp;
+  }
+  if (rig.neckBone) {
+    rig.neckBone.rotation.y +=
+      Math.sin(sec * 0.72 + phase * 1.3) * 0.045 + (opts?.headLookYaw ?? 0) * 0.45;
+    rig.neckBone.rotation.x += Math.sin(sec * 1.15 + phase) * 0.02;
+  }
+  if (rig.headBone) {
+    rig.headBone.rotation.y +=
+      Math.sin(sec * 0.65 + phase * 0.7) * 0.04 + (opts?.headLookYaw ?? 0) * 0.55;
+  }
 }
 
 /**
@@ -517,8 +627,8 @@ export interface NormalizedPlayerRig {
  * - Runs `skeleton.update()` and `frustumCulled = false` on every `SkinnedMesh`
  * - Measures rig height strictly from Bone world positions (`(maxY - minY) * 1.08`) to prevent 100x scaling glitches
  * - Normalizes to `1.80m` (with optional height variance & athletic head/hand/basketball scaling)
- * - Grounds feet to `y = 0`
- * - Optionally applies skin-safe canvas club jersey tinting
+ * - Grounds boot soles flush on `y = 0`
+ * - Applies skin-safe PBR albedo + per-pixel skin/cloth roughness + fabric micro-weave bump maps
  */
 export async function instantiateNormalizedPlayer(opts: {
   sportId: SportId | 'pvp';
@@ -528,6 +638,7 @@ export async function instantiateNormalizedPlayer(opts: {
   secondaryColor?: string;
   heightVariance?: number;
   targetHeight?: number;
+  castShadow?: boolean;
   customGlbUrl?: string | null;
 }): Promise<NormalizedPlayerRig | null> {
   const effectiveSport: SportId = opts.sportId === 'pvp' ? 'football' : opts.sportId;
@@ -562,6 +673,8 @@ export async function instantiateNormalizedPlayer(opts: {
 
   const bones: THREE.Bone[] = [];
   let headBone: THREE.Object3D | null = null;
+  let neckBone: THREE.Object3D | null = null;
+  let spineBone: THREE.Object3D | null = null;
   let rightHandBone: THREE.Object3D | null = null;
   let leftHandBone: THREE.Object3D | null = null;
 
@@ -570,6 +683,10 @@ export async function instantiateNormalizedPlayer(opts: {
       bones.push(obj as THREE.Bone);
       if (/(^|[:_])head$/i.test(obj.name)) {
         headBone = obj;
+      } else if (/(^|[:_])neck$/i.test(obj.name)) {
+        neckBone = obj;
+      } else if (/(^|[:_])spine1$/i.test(obj.name) || (!spineBone && /(^|[:_])spine$/i.test(obj.name))) {
+        spineBone = obj;
       } else if (/(^|[:_])righthand$/i.test(obj.name)) {
         rightHandBone = obj;
       } else if (/(^|[:_])lefthand$/i.test(obj.name)) {
@@ -579,7 +696,7 @@ export async function instantiateNormalizedPlayer(opts: {
     const skinned = obj as THREE.SkinnedMesh;
     if (skinned.isSkinnedMesh) {
       skinned.frustumCulled = false;
-      skinned.castShadow = false;
+      skinned.castShadow = Boolean(opts.castShadow);
       skinned.receiveShadow = false;
       if (skinned.skeleton) {
         skinned.skeleton.update();
@@ -587,19 +704,25 @@ export async function instantiateNormalizedPlayer(opts: {
     }
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh && mesh.material) {
+      if (opts.castShadow) mesh.castShadow = true;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const nextMats = mats.map((m, idx) => {
         const mat = m.clone() as THREE.MeshStandardMaterial;
         mat.roughness = Math.max(0.45, mat.roughness ?? 0.65);
-        mat.metalness = Math.min(0.18, mat.metalness ?? 0.05);
+        mat.metalness = Math.min(0.12, mat.metalness ?? 0.04);
         const nameLower = `${mesh.name} ${mat.name}`.toLowerCase();
 
-        // Preserve skin/hair/eyes, tint neutral jersey texture regions to club primary color
-        if (opts.primaryColor && mat.map && !/eye|teeth|tongue|lash/i.test(nameLower)) {
-          const cacheKey = `${usedKey}_${mesh.name}_${idx}_${opts.primaryColor}`;
-          const tinted = getJerseyTintedTexture(mat.map, cacheKey, opts.primaryColor);
-          if (tinted) {
-            mat.map = tinted;
+        // Preserve skin/hair/eyes, tint neutral jersey panels, AND apply per-pixel PBR skin/cloth roughness + bump
+        if (mat.map && !/eye|teeth|tongue|lash/i.test(nameLower)) {
+          const cacheKey = `${usedKey}_${mesh.name}_${idx}_${opts.primaryColor ?? 'raw'}`;
+          const pbr = getEnhancedPlayerPBRMaps(mat.map, cacheKey, opts.primaryColor);
+          if (pbr) {
+            mat.map = pbr.map;
+            mat.roughness = 1.0;
+            mat.roughnessMap = pbr.roughnessMap;
+            mat.bumpMap = pbr.bumpMap;
+            mat.bumpScale = 0.008;
+            mat.envMapIntensity = 0.82;
             mat.needsUpdate = true;
           }
         } else if (
@@ -608,12 +731,14 @@ export async function instantiateNormalizedPlayer(opts: {
           /jersey|shirt|top|kit|torso|uniform/i.test(nameLower)
         ) {
           mat.color.set(opts.primaryColor);
+          mat.roughness = 0.84;
         } else if (
           opts.secondaryColor &&
           !mat.map &&
           /short|trim|collar|sock/i.test(nameLower)
         ) {
           mat.color.set(opts.secondaryColor);
+          mat.roughness = 0.82;
         }
         return mat;
       });
@@ -643,7 +768,7 @@ export async function instantiateNormalizedPlayer(opts: {
   cloned.scale.multiplyScalar(normScale);
   cloned.updateMatrixWorld(true);
 
-  // Re-measure bone minY and ground feet flush on y = 0 (accounting for ~8.5cm cleat/sole below ankle bone)
+  // Re-measure bone minY and ground boot soles flush on y = 0 (~5.2cm below lowest toe/foot bone)
   let groundedMinY = Infinity;
   if (bones.length >= 4) {
     for (const b of bones) {
@@ -651,7 +776,7 @@ export async function instantiateNormalizedPlayer(opts: {
       if (tmpPos.y < groundedMinY) groundedMinY = tmpPos.y;
     }
     if (Number.isFinite(groundedMinY)) {
-      cloned.position.y -= groundedMinY - 0.085;
+      cloned.position.y -= groundedMinY - 0.052;
     }
   } else {
     groundedMinY = new THREE.Box3().setFromObject(cloned).min.y;
@@ -693,6 +818,8 @@ export async function instantiateNormalizedPlayer(opts: {
     rightHandBone,
     leftHandBone,
     headBone,
+    neckBone,
+    spineBone,
   };
 }
 
