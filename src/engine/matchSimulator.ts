@@ -1024,6 +1024,32 @@ function simulateTimedPeriodsMatch(
           points: (prev?.points ?? 0) + option.points,
         });
 
+        const scoreText =
+          config.id === 'basketball'
+            ? option.points === 3
+              ? rng.pick([
+                  `SPLASH FROM DOWNTOWN! ${actor} drains a 3-pointer (+3) for ${teamName}!`,
+                  `STEP-BACK THREE! ${actor} buries it from beyond the arc (+3) for ${teamName}!`,
+                  `CORNER THREE! ${actor} fires off the kick-out for +3 for ${teamName}!`,
+                ])
+              : option.points === 1
+                ? rng.pick([
+                    `FREE THROW GOOD! ${actor} calmly sinks the charity-stripe shot (+1) for ${teamName}!`,
+                    `CLUTCH AT THE LINE! ${actor} swishes the free throw (+1) for ${teamName}!`,
+                  ])
+                : rng.pick([
+                    `BUCKET! ${actor} drives the lane and lays it in (+2) for ${teamName}!`,
+                    `SLAM DUNK! ${actor} throws it down off the pick-and-roll (+2) for ${teamName}!`,
+                    `SMOOTH MID-RANGE! ${actor} pulls up from the elbow for +2 for ${teamName}!`,
+                  ])
+            : formatTemplate(rng.pick(config.commentaryTemplates.score), {
+                actor,
+                team: teamName,
+                opponent: oppName,
+                points: option.points,
+                scoreLabel: option.label,
+              });
+
         events.push({
           id: createId('ev', rng),
           clock,
@@ -1034,13 +1060,7 @@ function simulateTimedPeriodsMatch(
           points: option.points,
           homeScore,
           awayScore,
-          text: formatTemplate(rng.pick(config.commentaryTemplates.score), {
-            actor,
-            team: teamName,
-            opponent: oppName,
-            points: option.points,
-            scoreLabel: option.label,
-          }),
+          text: scoreText,
         });
       } else if (rng.chance(0.55)) {
         const defenderSide: 'home' | 'away' = isHomeAttack ? 'away' : 'home';
@@ -1115,33 +1135,78 @@ function simulateTimedPeriodsMatch(
     overtime = true;
     const homeEdge = clamp(0.5 + (homeStrength.overall - awayStrength.overall) * 0.012, 0.35, 0.65);
     const homeWinsOt = rng.chance(homeEdge);
-    const otPoints = config.id === 'basketball' ? rng.int(6, 12) : 1;
-    const loserOt = config.id === 'basketball' ? Math.max(2, otPoints - rng.int(1, 5)) : 0;
 
-    const otHome = homeWinsOt ? otPoints : loserOt;
-    const otAway = homeWinsOt ? loserOt : otPoints;
-    homeScore += otHome;
-    awayScore += otAway;
+    if (config.id === 'basketball') {
+      // Authentic mini-OT sequence using strictly legal 2PT / 3PT baskets (never a +5/+10 jump!)
+      let otHome = 0;
+      let otAway = 0;
+      const otSteps: { side: 'home' | 'away'; pts: 2 | 3; clock: string }[] = homeWinsOt
+        ? [
+            { side: 'away', pts: 2, clock: "OT 2'" },
+            { side: 'home', pts: 2, clock: "OT 3'" },
+            { side: 'home', pts: rng.chance(0.45) ? 3 : 2, clock: "OT 5'" },
+          ]
+        : [
+            { side: 'home', pts: 2, clock: "OT 2'" },
+            { side: 'away', pts: 2, clock: "OT 3'" },
+            { side: 'away', pts: rng.chance(0.45) ? 3 : 2, clock: "OT 5'" },
+          ];
+      otSteps.forEach((step, sIdx) => {
+        const isUserStep = (step.side === 'home' && userIsHome) || (step.side === 'away' && !userIsHome);
+        const actor = pickActorName(isUserStep, starters, 'attack', rng);
+        if (step.side === 'home') {
+          homeScore += step.pts;
+          otHome += step.pts;
+        } else {
+          awayScore += step.pts;
+          otAway += step.pts;
+        }
+        const prev = scorerCounts.get(actor);
+        scorerCounts.set(actor, { team: step.side, points: (prev?.points ?? 0) + step.pts });
+        const stepTeamName = step.side === 'home' ? homeTeam.name : awayTeam.name;
+        const isWinner = sIdx === otSteps.length - 1;
+        events.push({
+          id: createId('ev', rng),
+          clock: step.clock,
+          period: config.periods + 1,
+          team: step.side,
+          type: 'score',
+          actorName: actor,
+          points: step.pts,
+          homeScore,
+          awayScore,
+          text: isWinner
+            ? `OVERTIME BUZZER-BEATER! ${actor} nails the ${step.pts}PT winner (+${step.pts}) for ${stepTeamName}!`
+            : `OVERTIME BUCKET! ${actor} converts a clutch ${step.pts}PT shot (+${step.pts}) for ${stepTeamName}!`,
+        });
+      });
+      periodScores.push({ label: 'OT', home: otHome, away: otAway });
+    } else {
+      const otHome = homeWinsOt ? 1 : 0;
+      const otAway = homeWinsOt ? 0 : 1;
+      homeScore += otHome;
+      awayScore += otAway;
 
-    const winSide: 'home' | 'away' = homeWinsOt ? 'home' : 'away';
-    const isUserWin = (homeWinsOt && userIsHome) || (!homeWinsOt && !userIsHome);
-    const actor = pickActorName(isUserWin, starters, 'attack', rng);
+      const winSide: 'home' | 'away' = homeWinsOt ? 'home' : 'away';
+      const isUserWin = (homeWinsOt && userIsHome) || (!homeWinsOt && !userIsHome);
+      const actor = pickActorName(isUserWin, starters, 'attack', rng);
 
-    periodScores.push({ label: 'OT', home: otHome, away: otAway });
-    events.push({
-      id: createId('ev', rng),
-      clock: 'OT',
-      period: config.periods + 1,
-      team: winSide,
-      type: 'score',
-      actorName: actor,
-      points: otPoints - loserOt,
-      homeScore,
-      awayScore,
-      text: `OVERTIME DECIDER! ${actor} delivers under maximum pressure to seal it for ${
-        homeWinsOt ? homeTeam.name : awayTeam.name
-      }!`,
-    });
+      periodScores.push({ label: 'OT', home: otHome, away: otAway });
+      events.push({
+        id: createId('ev', rng),
+        clock: 'OT',
+        period: config.periods + 1,
+        team: winSide,
+        type: 'score',
+        actorName: actor,
+        points: 1,
+        homeScore,
+        awayScore,
+        text: `OVERTIME DECIDER! ${actor} delivers under maximum pressure to seal it for ${
+          homeWinsOt ? homeTeam.name : awayTeam.name
+        }!`,
+      });
+    }
   }
 
   events.push({

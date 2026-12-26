@@ -325,6 +325,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     const hasGk = sportId !== 'basketball' && sportId !== 'volleyball' && sportId !== 'tennis';
     const hasNetCenter = sportId === 'volleyball' || sportId === 'tennis';
     const isTennis = sportId === 'tennis';
+    const isVolleyball = sportId === 'volleyball';
+    const isIceHockey = sportId === 'ice_hockey';
+    const isBasketball = sportId === 'basketball';
 
     const dots: SimDot[] = [];
     for (let side = 0; side < 2; side++) {
@@ -346,6 +349,18 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               ? W - pad - 34
               : W / 2 + fw * 0.16;
           by = i === 0 ? (isHome ? H * 0.62 : H * 0.38) : isHome ? H * 0.32 : H * 0.68;
+        } else if (isVolleyball) {
+          // Authentic 6v6 Olympic Volleyball rows strictly on own side of center net (4 = back-row center Libero!)
+          const isFront = i < 3;
+          const lane = (i % 3) - 1; // -1, 0, +1
+          bx = isHome
+            ? W / 2 - (isFront ? fw * 0.11 : fw * 0.3)
+            : W / 2 + (isFront ? fw * 0.11 : fw * 0.3);
+          by = H / 2 + lane * (fh * 0.28);
+        } else if (isIceHockey && i === 0) {
+          // Anchor hockey goaltender inside the blue crease in front of the red goal line
+          bx = isHome ? pad + 44 : W - pad - 44;
+          by = H / 2;
         }
         const athlete = isUserSide ? startersRef.current[i] : undefined;
         dots.push({
@@ -595,6 +610,131 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       };
     };
 
+    interface VolleyArc2D {
+      fromHome: boolean;
+      touch: 'serve' | 'dig' | 'set' | 'spike' | 'kill' | 'block_win' | 'ace';
+      startSim: number;
+      dur: number;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      peakZ: number;
+      hitterIdx: number;
+      receiverIdx: number;
+      blockerIdx: number | null;
+      landed: boolean;
+      pointOverUntil: number;
+      callout: string;
+      calloutColor: string;
+    }
+
+    let volleyArc2D: VolleyArc2D | null = null;
+    let volleyServeHome2D = true;
+    let volleySeq2D = 0;
+    let pendingVolleyOutcome2D: { kind: 'kill' | 'block_win' | 'ace'; sideHome: boolean } | null = null;
+
+    const launchVolleyArc2D = (opts: {
+      fromHome: boolean;
+      touch: VolleyArc2D['touch'];
+      startSim: number;
+      fromIdx?: number;
+      seed?: number;
+    }): VolleyArc2D => {
+      volleySeq2D++;
+      const seq = (opts.seed ?? volleySeq2D) + volleySeq2D;
+      const fromBase = opts.fromHome ? 0 : perSide;
+      const toBase = opts.fromHome ? perSide : 0;
+      const sideSign = opts.fromHome ? -1 : 1;
+      const oppSign = -sideSign;
+      const yRange = fh * 0.34;
+
+      let hitterIdx = opts.fromIdx ?? fromBase + 4;
+      let receiverIdx = toBase + 4;
+      let blockerIdx: number | null = null;
+      let fromX = dots[hitterIdx]?.x ?? W / 2 + sideSign * fw * 0.25;
+      let fromY = dots[hitterIdx]?.y ?? H / 2;
+      let toX = dots[receiverIdx]?.x ?? W / 2 + oppSign * fw * 0.25;
+      let toY = dots[receiverIdx]?.y ?? H / 2;
+      let peakZ = 24;
+      let dur = 0.85;
+      let callout = '';
+      let calloutColor = '#FACC15';
+
+      if (opts.touch === 'serve' || opts.touch === 'ace') {
+        // Libero (4) never serves — back-row wings (3 or 5) serve; opposing Libero (4) anchors ~75% of receptions!
+        hitterIdx = fromBase + (seq % 2 === 0 ? 3 : 5);
+        const recvOff = seq % 4 === 3 ? (Math.floor(seq / 4) % 2 === 0 ? 3 : 5) : 4;
+        receiverIdx = toBase + recvOff;
+        fromX = W / 2 + sideSign * (fw * 0.42);
+        fromY = H / 2 + ((seq % 3) - 1) * (yRange * 0.65);
+        toX = W / 2 + oppSign * (opts.touch === 'ace' ? fw * 0.39 : fw * 0.31);
+        toY = H / 2 + (seq % 2 === 0 ? 1 : -1) * (yRange * (opts.touch === 'ace' ? 0.82 : 0.45));
+        peakZ = opts.touch === 'ace' ? 22 : 28;
+        dur = opts.touch === 'ace' ? 0.72 : 0.92;
+        if (opts.touch === 'ace') callout = 'SERVICE ACE!';
+      } else if (opts.touch === 'dig') {
+        // Libero / defender digs cleanly to front-row Setter (idx 1)
+        receiverIdx = fromBase + 1;
+        toX = W / 2 + sideSign * (fw * 0.11);
+        toY = H / 2 + (seq % 2 === 0 ? 1 : -1) * (fh * 0.1);
+        peakZ = 24;
+        dur = 0.7;
+      } else if (opts.touch === 'set') {
+        // Setter lofts high set to Left (0) or Right (2) wing spiker near the net
+        const spikerOff = seq % 2 === 0 ? 0 : 2;
+        receiverIdx = fromBase + spikerOff;
+        toX = W / 2 + sideSign * (fw * 0.08);
+        toY = H / 2 + (spikerOff === 0 ? -1 : 1) * (yRange * 0.78);
+        peakZ = 30;
+        dur = 0.78;
+      } else if (opts.touch === 'block_win') {
+        blockerIdx = toBase + (seq % 3);
+        receiverIdx = hitterIdx;
+        fromX = W / 2 + sideSign * 14;
+        toX = W / 2 + sideSign * (fw * 0.18);
+        toY = fromY;
+        peakZ = 18;
+        dur = 0.54;
+        callout = 'ROOF BLOCK!';
+        calloutColor = '#38BDF8';
+      } else {
+        const isKill = opts.touch === 'kill';
+        blockerIdx = toBase + (fromY < H / 2 ? 0 : 2);
+        const digOff = seq % 4 === 2 ? (Math.floor(seq / 4) % 2 === 0 ? 3 : 5) : 4;
+        receiverIdx = toBase + digOff;
+        fromX = W / 2 + sideSign * (fw * 0.08);
+        toX = W / 2 + oppSign * (isKill ? fw * 0.24 + (seq % 3) * 26 : fw * 0.31);
+        toY = H / 2 + (seq % 2 === 0 ? -1 : 1) * (yRange * (isKill ? 0.78 : 0.48));
+        peakZ = isKill ? 18 : 22;
+        dur = isKill ? 0.56 : 0.74;
+        if (isKill) callout = 'SPIKE KILL!';
+      }
+
+      carrierIdx = hitterIdx;
+      return {
+        fromHome: opts.fromHome,
+        touch: opts.touch,
+        startSim: opts.startSim,
+        dur,
+        fromX,
+        fromY,
+        toX,
+        toY,
+        peakZ,
+        hitterIdx,
+        receiverIdx,
+        blockerIdx,
+        landed: false,
+        pointOverUntil:
+          opts.touch === 'kill' || opts.touch === 'block_win' || opts.touch === 'ace'
+            ? opts.startSim + dur + 0.95
+            : 0,
+        callout,
+        calloutColor,
+      };
+    };
+
     const easeOutCubic = (u: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
     const easeInOut = (u: number) => {
       const c = Math.max(0, Math.min(1, u));
@@ -651,6 +791,37 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         return;
       }
 
+      if (isVolleyball) {
+        const evText = `${ev.text ?? ''}`.toLowerCase();
+        if (ev.type === 'score') {
+          const winnerHome = ev.team !== 'away';
+          const isAceEv = /ace|serve/i.test(evText);
+          const isBlockEv = /block|stuff|roof/i.test(evText);
+          pendingVolleyOutcome2D = {
+            kind: isAceEv ? 'ace' : isBlockEv ? 'block_win' : 'kill',
+            sideHome: winnerHome,
+          };
+          if (!volleyArc2D) {
+            volleyArc2D = launchVolleyArc2D({
+              fromHome: winnerHome,
+              touch: isAceEv ? 'ace' : 'serve',
+              startSim: simTime,
+              seed: ev.id.charCodeAt(ev.id.length - 1),
+            });
+            ball.trail = [];
+          }
+        } else if (ev.type === 'defense') {
+          pendingVolleyOutcome2D = { kind: 'block_win', sideHome: ev.team === 'home' };
+        } else if (!volleyArc2D) {
+          volleyArc2D = launchVolleyArc2D({
+            fromHome: volleyServeHome2D,
+            touch: 'serve',
+            startSim: simTime,
+          });
+        }
+        return;
+      }
+
       // For 'defense', ev.team is the defending team, so the OTHER side is attacking into their box!
       const isDefense = ev.type === 'defense';
       const isScore = ev.type === 'score';
@@ -674,17 +845,45 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         : defPool[0] ?? { d: dots[0], idx: 0 };
 
       const dir = attHome ? 1 : -1;
-      const goalX = attHome ? W - pad - 6 : pad + 6;
-      const goalOffset = ((ev.id.charCodeAt(ev.id.length - 1) % 3) - 1) * 26;
-      const goalY = H / 2 + goalOffset;
-      const shotOriginX = hasNetCenter
+      const shotPts = ev.points ?? 1;
+      const goalX = isBasketball
         ? attHome
-          ? W / 2 - fw * 0.14
-          : W / 2 + fw * 0.14
-        : attHome
-          ? W - pad - fw * 0.2
-          : pad + fw * 0.2;
-      const shotOriginY = H / 2 + goalOffset * 1.4;
+          ? W - pad - 24
+          : pad + 24
+        : isIceHockey
+          ? attHome
+            ? W - pad - 36
+            : pad + 36
+          : attHome
+            ? W - pad - 6
+            : pad + 6;
+      const goalOffset = ((ev.id.charCodeAt(ev.id.length - 1) % 3) - 1) * (isIceHockey ? 14 : 26);
+      const goalY = isBasketball ? H / 2 : H / 2 + goalOffset;
+      const shotOriginX = isBasketball
+        ? shotPts === 3
+          ? attHome
+            ? W - pad - fw * 0.3
+            : pad + fw * 0.3
+          : shotPts === 1
+            ? attHome
+              ? W - pad - fw * 0.21
+              : pad + fw * 0.21
+            : attHome
+              ? W - pad - fw * 0.11
+              : pad + fw * 0.11
+        : hasNetCenter
+          ? attHome
+            ? W / 2 - fw * 0.14
+            : W / 2 + fw * 0.14
+          : attHome
+            ? W - pad - fw * 0.2
+            : pad + fw * 0.2;
+      const shotOriginY =
+        isBasketball && shotPts === 1
+          ? H / 2
+          : isBasketball && shotPts === 3
+            ? H / 2 + goalOffset * 2.4
+            : H / 2 + goalOffset * 1.4;
       const clearX = attHome ? W - pad - fw * 0.38 : pad + fw * 0.38;
       const clearY = H / 2 - goalOffset * 1.6;
 
@@ -706,11 +905,13 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           clearX,
           clearY,
           callout: isScore
-            ? sportId === 'basketball'
-              ? 'BUCKET!'
-              : sportId === 'volleyball'
-                ? 'SPIKE POINT!'
-                : 'GOAL!'
+            ? isBasketball
+              ? shotPts === 3
+                ? '3PT SPLASH!'
+                : shotPts === 1
+                  ? 'FREE THROW!'
+                  : 'BUCKET!'
+              : 'GOAL!'
             : hasGk
               ? 'BIG SAVE!'
               : 'BLOCKED!',
@@ -976,6 +1177,121 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             ctx.stroke();
           }
         }
+      } else if (isVolleyball) {
+        // Dedicated 6v6 Olympic Volleyball 3-touch rally engine (Serve -> Libero Dig -> Set -> Spike/Block)
+        if (st.isPlaying) {
+          if (!volleyArc2D) {
+            volleyArc2D = launchVolleyArc2D({
+              fromHome: volleyServeHome2D,
+              touch: 'serve',
+              startSim: simTime,
+            });
+            ball.trail = [];
+          }
+          const arc = volleyArc2D;
+          const uRaw = (simTime - arc.startSim) / arc.dur;
+          const isPointEnding =
+            arc.touch === 'kill' || arc.touch === 'block_win' || arc.touch === 'ace';
+
+          if (uRaw <= 1.0) {
+            const u = Math.max(0, uRaw);
+            ball.x = arc.fromX + (arc.toX - arc.fromX) * u;
+            ball.y = arc.fromY + (arc.toY - arc.fromY) * u;
+            ball.z = Math.sin(u * Math.PI) * arc.peakZ;
+            carrierIdx = u < 0.35 ? arc.hitterIdx : arc.receiverIdx;
+          } else if (isPointEnding && simTime < arc.pointOverUntil) {
+            arc.landed = true;
+            ball.x += (arc.toX - ball.x) * (1 - Math.exp(-7 * dt));
+            ball.y += (arc.toY - ball.y) * (1 - Math.exp(-7 * dt));
+            ball.z *= 0.78;
+          } else {
+            if (isPointEnding) {
+              volleyServeHome2D = arc.touch === 'block_win' ? !arc.fromHome : arc.fromHome;
+              let nextServe: VolleyArc2D['touch'] = 'serve';
+              if (pendingVolleyOutcome2D?.kind === 'ace') {
+                volleyServeHome2D = pendingVolleyOutcome2D.sideHome;
+                nextServe = 'ace';
+                pendingVolleyOutcome2D = null;
+              }
+              volleyArc2D = launchVolleyArc2D({
+                fromHome: volleyServeHome2D,
+                touch: nextServe,
+                startSim: simTime,
+              });
+              ball.trail = [];
+            } else if (arc.touch === 'serve' || arc.touch === 'spike') {
+              volleyArc2D = launchVolleyArc2D({
+                fromHome: !arc.fromHome,
+                touch: 'dig',
+                fromIdx: arc.receiverIdx,
+                startSim: simTime,
+              });
+            } else if (arc.touch === 'dig') {
+              volleyArc2D = launchVolleyArc2D({
+                fromHome: arc.fromHome,
+                touch: 'set',
+                fromIdx: arc.receiverIdx,
+                startSim: simTime,
+              });
+            } else {
+              let nextAttack: VolleyArc2D['touch'] = 'spike';
+              if (pendingVolleyOutcome2D) {
+                if (pendingVolleyOutcome2D.kind === 'kill' && pendingVolleyOutcome2D.sideHome === arc.fromHome) {
+                  nextAttack = 'kill';
+                  pendingVolleyOutcome2D = null;
+                } else if (
+                  pendingVolleyOutcome2D.kind === 'block_win' &&
+                  pendingVolleyOutcome2D.sideHome !== arc.fromHome
+                ) {
+                  nextAttack = 'block_win';
+                  pendingVolleyOutcome2D = null;
+                }
+              }
+              volleyArc2D = launchVolleyArc2D({
+                fromHome: arc.fromHome,
+                touch: nextAttack,
+                fromIdx: arc.receiverIdx,
+                startSim: simTime,
+              });
+            }
+          }
+
+          ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+          if (ball.trail.length > 22) ball.trail.shift();
+
+          const cur = volleyArc2D;
+          const vMove = 1 - Math.exp(-5.0 * dt);
+          const vSprint = 1 - Math.exp(-8.2 * dt);
+          dots.forEach((d, idx) => {
+            let tx = d.baseX + Math.sin(simTime * 1.4 + d.phase) * 8;
+            let ty = d.baseY + Math.cos(simTime * 1.3 + d.phase) * 10;
+            let sprint = false;
+            if (idx === cur.receiverIdx && cur.touch !== 'block_win') {
+              tx = cur.toX;
+              ty = cur.toY;
+              sprint = true;
+            } else if (idx === cur.hitterIdx) {
+              tx = cur.fromX;
+              ty = cur.fromY;
+            } else if (idx === cur.blockerIdx) {
+              tx = d.isHome ? W / 2 - 24 : W / 2 + 24;
+              ty = cur.fromY;
+              sprint = true;
+            }
+            // Strictly keep all 12 Volleyball players on their own half of the center net!
+            tx = d.isHome
+              ? Math.max(pad + 18, Math.min(W / 2 - 22, tx))
+              : Math.max(W / 2 + 22, Math.min(W - pad - 18, tx));
+            ty = Math.max(pad + 18, Math.min(H - pad - 18, ty));
+            const prevX = d.x;
+            const prevY = d.y;
+            const k = sprint ? vSprint : vMove;
+            d.x += (tx - d.x) * k;
+            d.y += (ty - d.y) * k;
+            d.vx = d.x - prevX;
+            d.vy = d.y - prevY;
+          });
+        }
       } else {
         const tacticShift = st.userTactic === 'attacking' ? 48 : st.userTactic === 'defensive' ? -42 : 0;
 
@@ -1020,9 +1336,10 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             } else if (idx === play.defenderIdx) {
               useSprint = true;
               if (isGk) {
-                // GK shifts across goalmouth and dives toward the shot!
-                targetX = play.attackHome ? W - pad - 18 : pad + 18;
-                targetY = elapsed >= 1.55 ? play.goalY : H / 2 + (play.shotOriginY - H / 2) * 0.35;
+                // GK shifts across goalmouth / blue hockey crease and dives toward the shot!
+                const gkInset = isIceHockey ? 44 : 18;
+                targetX = play.attackHome ? W - pad - gkInset : pad + gkInset;
+                targetY = elapsed >= 1.55 ? play.goalY : H / 2 + (play.shotOriginY - H / 2) * (isIceHockey ? 0.22 : 0.35);
               } else {
                 targetX = play.shotOriginX + (play.attackHome ? 22 : -22);
                 targetY = play.shotOriginY;
@@ -1037,6 +1354,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             targetX = d.isHome
               ? Math.max(pad + 18, Math.min(W / 2 - 22, targetX))
               : Math.max(W / 2 + 22, Math.min(W - pad - 18, targetX));
+          } else if (isIceHockey && isGk) {
+            targetX = d.isHome ? pad + 44 : W - pad - 44;
+            targetY = Math.max(H / 2 - 22, Math.min(H / 2 + 22, targetY));
           } else {
             targetX = Math.max(pad + 16, Math.min(W - pad - 16, targetX));
           }
@@ -1053,13 +1373,13 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           }
         });
 
-        // 3. Choreograph ball flight with smooth Bezier/parabolic loft
+        // 3. Choreograph ball / puck flight with smooth sport-authentic loft
         if (st.isPlaying) {
           if (play) {
             const shooter = dots[play.shooterIdx];
             const passer = dots[play.passerIdx];
             if (elapsed < 0.95) {
-              // Phase 1: Crisp through-pass from passer to striker
+              // Phase 1: Crisp through-pass (flat tape-to-tape ice glide in Ice Hockey!)
               const u = easeInOut(elapsed / 0.95);
               const sx = passer ? passer.x : play.passOriginX;
               const sy = passer ? passer.y : play.passOriginY;
@@ -1067,7 +1387,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               const ty = shooter ? shooter.y : play.shotOriginY;
               ball.x = sx + (tx - sx) * u;
               ball.y = sy + (ty - sy) * u;
-              ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 22 : 10);
+              ball.z = isIceHockey ? 0 : Math.sin(u * Math.PI) * (hasNetCenter ? 22 : 10);
               carrierIdx = u > 0.72 ? play.shooterIdx : play.passerIdx;
             } else if (elapsed < 1.6) {
               // Phase 2: Striker controls & drives into shooting zone
@@ -1076,25 +1396,26 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               const bAlpha = 1 - Math.exp(-12 * dt);
               ball.x += (tx - ball.x) * bAlpha;
               ball.y += (ty - ball.y) * bAlpha;
-              ball.z = Math.abs(Math.sin(elapsed * 8)) * (sportId === 'basketball' ? 8 : 2);
+              ball.z = isIceHockey ? 0 : Math.abs(Math.sin(elapsed * 8)) * (isBasketball ? 8 : 2);
               carrierIdx = play.shooterIdx;
             } else if (elapsed < 2.38) {
-              // Phase 3: THE SHOT! Smooth, unmissable flight toward the corner of the goal/hoop!
+              // Phase 3: THE SHOT! Smooth, unmissable flight toward the goal/hoop!
               const u = easeOutCubic((elapsed - 1.6) / 0.78);
               const fromX = play.shotOriginX;
               const fromY = play.shotOriginY;
+              const saveInset = isIceHockey ? 42 : 24;
               const endX =
                 play.kind === 'defense'
                   ? play.attackHome
-                    ? W - pad - 24
-                    : pad + 24
+                    ? W - pad - saveInset
+                    : pad + saveInset
                   : play.goalX;
               const endY = play.goalY;
               ball.x = fromX + (endX - fromX) * u;
               ball.y = fromY + (endY - fromY) * u;
-              ball.z = Math.sin(u * Math.PI) * (sportId === 'basketball' || hasNetCenter ? 26 : 16);
+              ball.z = Math.sin(u * Math.PI) * (isIceHockey ? 4 : isBasketball || hasNetCenter ? 26 : 16);
             } else if (play.kind === 'score') {
-              // Ball settles cleanly inside the net!
+              // Ball / puck settles cleanly inside the net!
               const settle = 1 - Math.exp(-7 * dt);
               ball.x += (play.goalX - ball.x) * settle;
               ball.y += (play.goalY - ball.y) * settle;
@@ -1102,10 +1423,11 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             } else {
               // Defense: GK parry / defender clearance rebound away from goal!
               const u = easeOutCubic(Math.min(1, (elapsed - 2.38) / 0.95));
-              const startX = play.attackHome ? W - pad - 24 : pad + 24;
+              const saveInset = isIceHockey ? 42 : 24;
+              const startX = play.attackHome ? W - pad - saveInset : pad + saveInset;
               ball.x = startX + (play.clearX - startX) * u;
               ball.y = play.goalY + (play.clearY - play.goalY) * u;
-              ball.z = Math.sin(u * Math.PI) * 14;
+              ball.z = Math.sin(u * Math.PI) * (isIceHockey ? 3 : 14);
               carrierIdx = play.defenderIdx;
             }
           } else {
@@ -1132,12 +1454,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
                 const e = easeInOut(u);
                 ball.x = buildFromX + (receiver.x - buildFromX) * e;
                 ball.y = buildFromY + (receiver.y - buildFromY) * e;
-                ball.z = Math.sin(u * Math.PI) * (hasNetCenter ? 20 : 8);
+                ball.z = isIceHockey ? 0 : Math.sin(u * Math.PI) * (hasNetCenter ? 20 : 8);
               } else {
                 const follow = 1 - Math.exp(-10 * dt);
                 ball.x += (receiver.x + (receiver.isHome ? 10 : -10) - ball.x) * follow;
                 ball.y += (receiver.y - ball.y) * follow;
-                ball.z *= 0.82;
+                ball.z = isIceHockey ? 0 : ball.z * 0.82;
               }
             }
           }
@@ -1290,30 +1612,52 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         }
       });
 
-      // 7. Draw lofted ball with separated ground shadow so aerial passes/shots pop!
+      // 7. Draw sport-authentic ball / flat hockey puck with separated ground shadow
       const ballDrawY = ball.y - ball.z;
-      const ballScale = 1 + ball.z * 0.022;
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
-      ctx.beginPath();
-      ctx.ellipse(ball.x + 2, ball.y + 4, Math.max(4, 6.5 - ball.z * 0.08), 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const ballScale = isIceHockey ? 1 : 1 + ball.z * 0.022;
+      if (!isIceHockey) {
+        ctx.fillStyle = 'rgba(0,0,0,0.42)';
+        ctx.beginPath();
+        ctx.ellipse(ball.x + 2, ball.y + 4, Math.max(4, 6.2 - ball.z * 0.08), 3.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
+      const ballR = isIceHockey
+        ? 4.6
+        : sportId === 'tennis'
+          ? 4.8 * ballScale
+          : sportId === 'handball'
+            ? 5.0 * ballScale
+            : 5.8 * ballScale;
       ctx.fillStyle =
         sportId === 'basketball'
           ? '#F97316'
           : sportId === 'tennis'
             ? '#BEF264'
-            : sportId === 'ice_hockey'
-              ? '#0F172A'
-              : '#FFFFFF';
+            : sportId === 'volleyball' || sportId === 'water_polo'
+              ? '#FACC15'
+              : sportId === 'handball'
+                ? '#F59E0B'
+                : sportId === 'ice_hockey'
+                  ? '#0F172A'
+                  : '#FFFFFF';
       ctx.strokeStyle = isShotPhase || isImpactPhase ? '#FACC15' : '#020617';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(ball.x, ballDrawY, 6.2 * ballScale, 0, Math.PI * 2);
+      ctx.arc(ball.x, ballDrawY, ballR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // 8. Impact Shockwave & On-Pitch Broadcast Callout ("ACE!" / "WINNER!" / "GOAL!" / "BIG SAVE!")
+      if (sportId === 'volleyball') {
+        // Blue FIVB panel stripe across the yellow volleyball
+        ctx.strokeStyle = '#1D4ED8';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(ball.x, ballDrawY, ballR * 0.65, -0.5, Math.PI * 0.75);
+        ctx.stroke();
+      }
+
+      // 8. Impact Shockwave & On-Pitch Broadcast Callout ("ACE!" / "SPIKE KILL!" / "3PT SPLASH!" / "GOAL!" / "BIG SAVE!")
       if (isTennis && tennisShot && tennisShot.bounced && tennisShot.callout) {
         const impactAge = simTime - tennisShot.bounceAtSim;
         if (impactAge >= 0 && impactAge < 1.35) {
@@ -1337,7 +1681,30 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           ctx.fillText(tennisShot.callout, pillX, pillY);
           ctx.restore();
         }
-      } else if (!isTennis && play && isImpactPhase) {
+      } else if (isVolleyball && volleyArc2D && volleyArc2D.landed && volleyArc2D.callout) {
+        const impactAge = simTime - (volleyArc2D.startSim + volleyArc2D.dur);
+        if (impactAge >= 0 && impactAge < 1.25) {
+          const fade = Math.max(0, 1 - impactAge / 1.25);
+          const pillX = Math.max(110, Math.min(W - 110, volleyArc2D.toX));
+          const pillY = Math.max(46, Math.min(H - 46, volleyArc2D.toY - 26));
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, fade * 1.4);
+          ctx.font = '800 13px system-ui, sans-serif';
+          const labelW = ctx.measureText(volleyArc2D.callout).width + 20;
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+          ctx.strokeStyle = volleyArc2D.calloutColor;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(pillX - labelW / 2, pillY - 13, labelW, 26, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = volleyArc2D.calloutColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(volleyArc2D.callout, pillX, pillY);
+          ctx.restore();
+        }
+      } else if (!isTennis && !isVolleyball && play && isImpactPhase) {
         const impactAge = elapsed - 2.35;
         const ringR = 14 + impactAge * 42;
         const fade = Math.max(0, 1 - impactAge / 1.55);

@@ -175,4 +175,49 @@ describe('matchSimulator', () => {
     }
     expect(result.homeScore + result.awayScore).toBe(scoreEvents.length);
   });
+
+  it('awards strictly legal 1, 2, or 3 points per Basketball score (never 4 or 5) and 1 goal per Ice Hockey / Water Polo score', () => {
+    let state = makeTestFranchise();
+    const bbDiv = state.sports.basketball!;
+    const bbMatch = simulateMatch({
+      state,
+      sportId: 'basketball',
+      season: 1,
+      round: 2,
+      homeTeam: bbDiv.teams[0],
+      awayTeam: bbDiv.teams[2],
+      now: 1_700_000_000_000,
+      seed: 707,
+    });
+    const bbScores = bbMatch.events.filter((ev) => ev.type === 'score');
+    expect(bbScores.length).toBeGreaterThan(25);
+    for (const ev of bbScores) {
+      expect([1, 2, 3]).toContain(ev.points);
+    }
+    expect(bbMatch.homeScore + bbMatch.awayScore).toBe(
+      bbScores.reduce((sum, ev) => sum + (ev.points ?? 0), 0)
+    );
+
+    for (const sportId of ['water_polo', 'ice_hockey'] as const) {
+      const unlocked = unlockSportDivision(state, sportId, 1_700_000_000_000, createRng(33));
+      expect(unlocked.ok).toBe(true);
+      state = unlocked.state;
+      const div = state.sports[sportId]!;
+      const res = simulateMatch({
+        state,
+        sportId,
+        season: 1,
+        round: 1,
+        homeTeam: div.teams[0],
+        awayTeam: div.teams[1],
+        now: 1_700_000_000_000,
+        seed: 808,
+      });
+      const goalEvents = res.events.filter((ev) => ev.type === 'score');
+      for (const ev of goalEvents) {
+        expect(ev.points).toBe(1);
+      }
+      expect(res.homeScore + res.awayScore).toBe(goalEvents.length);
+    }
+  });
 });

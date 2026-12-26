@@ -58,13 +58,12 @@
   "allowDraws": false,
   "pointsSystem": { "win": 2, "draw": 0, "loss": 1 },
   "scoringModel": {
-    "eventsPerPeriod": 16,
-    "baseScoreChance": 0.72,
+    "eventsPerPeriod": 20,
+    "baseScoreChance": 0.78,
     "scoreOptions": [
-      { "label": "2PT", "points": 2, "weight": 0.3 },
+      { "label": "2PT", "points": 2, "weight": 0.56 },
       { "label": "3PT", "points": 3, "weight": 0.3 },
-      { "label": "4-pt Burst", "points": 4, "weight": 0.22 },
-      { "label": "5-pt Run", "points": 5, "weight": 0.18 }
+      { "label": "Free Throw", "points": 1, "weight": 0.14 }
     ]
   },
   "commentaryTemplates": {
@@ -73,10 +72,8 @@
       "The horn sounds and the ball goes up — {home} vs {away} is live on the hardwood!"
     ],
     "score": [
-      "SPLASH! {actor} drills a clutch {scoreLabel} (+{points}) for {team}!",
-      "BUCKET! {actor} attacks the rim and converts the {scoreLabel} (+{points}) for {team}!",
-      "NOTHING BUT NET! {actor} punishes the switch with a smooth {scoreLabel} (+{points}) for {team}!",
-      "AND-ONE ENERGY! {actor} scores (+{points}, {scoreLabel}) off a crisp pick-and-roll for {team}!"
+      "BUCKET! {actor} converts the {scoreLabel} (+{points}) for {team}!",
+      "NOTHING BUT NET! {actor} finishes the {scoreLabel} (+{points}) for {team}!"
     ],
     "defense": [
       "REJECTED AT THE RIM! {actor} swat-blocks {opponent}'s drive into the second row!",

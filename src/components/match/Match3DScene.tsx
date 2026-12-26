@@ -128,19 +128,19 @@ interface VenueDimensions {
 function getVenueDimensions(sportId: SportId): VenueDimensions {
   switch (sportId) {
     case 'basketball':
-      return { length: 30, width: 17, playersPerSide: 5, ballRadius: 0.33, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: 30, width: 17, playersPerSide: 5, ballRadius: 0.24, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'volleyball':
       return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.2, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'handball':
       return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.17, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
     case 'water_polo':
-      return { length: 32, width: 18, playersPerSide: 7, ballRadius: 0.28, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
+      return { length: 32, width: 18, playersPerSide: 7, ballRadius: 0.2, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
     case 'tennis':
-      return { length: 26, width: 13, playersPerSide: 2, ballRadius: 0.22, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
+      return { length: 26, width: 13, playersPerSide: 2, ballRadius: 0.15, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
     case 'ice_hockey':
       return { length: 38, width: 19, playersPerSide: 6, ballRadius: 0.24, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
     default:
-      return { length: 48, width: 30, playersPerSide: 11, ballRadius: 0.28, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
+      return { length: 48, width: 30, playersPerSide: 11, ballRadius: 0.24, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
   }
 }
 
@@ -1994,6 +1994,28 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         bctx.lineTo(gx + 24, 128);
         bctx.stroke();
       }
+    } else if (sportId === 'water_polo') {
+      // Iconic FINA / Olympic bright yellow grippy ribbed water polo ball
+      bctx.fillStyle = '#FACC15';
+      bctx.fillRect(0, 0, 256, 128);
+      bctx.strokeStyle = '#0F172A';
+      bctx.lineWidth = 4;
+      bctx.beginPath();
+      bctx.moveTo(0, 64);
+      bctx.lineTo(256, 64);
+      for (let gx = 32; gx < 256; gx += 64) {
+        bctx.moveTo(gx, 0);
+        bctx.lineTo(gx, 128);
+      }
+      bctx.stroke();
+      bctx.strokeStyle = '#1D4ED8';
+      bctx.lineWidth = 6;
+      bctx.beginPath();
+      bctx.moveTo(0, 22);
+      bctx.lineTo(256, 22);
+      bctx.moveTo(0, 106);
+      bctx.lineTo(256, 106);
+      bctx.stroke();
     } else if (sportId === 'ice_hockey') {
       bctx.fillStyle = '#0F172A';
       bctx.fillRect(0, 0, 256, 128);
@@ -2114,6 +2136,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       clearZ: number;
       passStartX: number;
       passStartZ: number;
+      shotPoints?: number;
     }
 
     const homeOutfield = homePlayers.filter((p) => !p.isGk);
@@ -2581,12 +2604,29 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       const dir = attHome ? 1 : -1;
       const laneSeed = (ev.id.charCodeAt(ev.id.length - 1) % 3) - 1; // -1, 0, 1
-      const goalX = dir * (halfLen - (dims.isIce ? 2.05 : 0.85));
-      const goalZ = laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
-      const shotX = dims.hasNetCenter
-        ? dir * -Math.min(4.2, halfLen * 0.28)
-        : dir * (halfLen * 0.62);
-      const shotZ = laneSeed * (halfWid * 0.36);
+      const shotPoints = ev.points ?? 1;
+      const goalX = dims.hasHoops
+        ? dir * (halfLen - 1.75)
+        : dir * (halfLen - (dims.isIce ? 2.05 : 0.85));
+      const goalZ = dims.hasHoops
+        ? 0
+        : laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
+      const shotX = dims.hasHoops
+        ? shotPoints === 3
+          ? dir * (halfLen * 0.44)
+          : shotPoints === 1
+            ? dir * (halfLen * 0.62)
+            : dir * (halfLen * 0.77)
+        : dims.hasNetCenter
+          ? dir * -Math.min(4.2, halfLen * 0.28)
+          : dir * (halfLen * 0.62);
+      const shotZ = dims.hasHoops
+        ? shotPoints === 1
+          ? 0
+          : shotPoints === 3
+            ? laneSeed * (halfWid * 0.48)
+            : laneSeed * (halfWid * 0.2)
+        : laneSeed * (halfWid * 0.36);
       const clearX = dir * (halfLen * 0.22);
       const clearZ = -laneSeed * (halfWid * 0.42);
 
@@ -2607,6 +2647,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           clearZ,
           passStartX: ball.position.x,
           passStartZ: ball.position.z,
+          shotPoints,
         };
         carrier = passer;
         resetTrailAt(ball.position.x, ball.position.y, ball.position.z);
@@ -3268,14 +3309,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
           // 2. Choreograph 3D Ball Flight (Pass -> Drive -> Parabolic Shot -> Goal / Save!)
           const isHandball = sportId === 'handball';
-          const carryBaseY = isHandball ? 1.18 : ballRestY;
+          const carryBaseY = isHandball ? 1.18 : dims.isPool ? 0.62 : ballRestY;
           let bx = ball.position.x;
           let by = ball.position.y;
           let bz = ball.position.z;
 
           if (play) {
             if (el < 0.95) {
-              // Phase 1: Crisp lofted through-pass from passer to striker (chest-to-chest in Handball!)
+              // Phase 1: Crisp lofted through-pass from passer to striker (chest-to-chest in Handball/Basketball, above water in Water Polo!)
               const u = easeInOut(el / 0.95);
               const sx = play.passer.root.position.x;
               const sz = play.passer.root.position.z;
@@ -3283,36 +3324,39 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const tz = play.shooter.root.position.z;
               bx = sx + (tx - sx) * u;
               bz = sz + (tz - sz) * u;
+              const passBase = dims.hasHoops ? 1.15 : carryBaseY;
               by =
-                carryBaseY +
+                passBase +
                 (dims.isIce
                   ? 0
                   : Math.sin(u * Math.PI) *
-                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.8 : isHandball ? 0.55 : 1.1));
+                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 0.95 : dims.isPool ? 1.05 : isHandball ? 0.55 : 1.1));
               carrier = u > 0.7 ? play.shooter : play.passer;
               trailMat.color.setHex(0x38bdf8);
               goalFlash.intensity *= Math.exp(-4 * dt);
               impactRingMat.opacity = 0;
             } else if (el < 1.62) {
-              // Phase 2: Striker drives cleanly into shooting window (hand carry/dribble in Handball & Basketball!)
+              // Phase 2: Striker drives cleanly into shooting window (bounce dribble in Basketball, hand carry in Handball/Water Polo!)
               const dir = play.attackHome ? 1 : -1;
-              const tx = play.shooter.root.position.x + dir * (isHandball ? 0.52 : 0.95);
+              const tx = play.shooter.root.position.x + dir * (isHandball || dims.isPool ? 0.52 : 0.95);
               const tz = play.shooter.root.position.z;
               const bAlpha = 1 - Math.exp(-12 * dt);
               bx += (tx - bx) * bAlpha;
               bz += (tz - bz) * bAlpha;
               by = dims.hasHoops
-                ? dims.ballRadius + Math.abs(Math.sin(t * 8)) * 1.15
+                ? dims.ballRadius + Math.abs(Math.sin(t * 8.5)) * 0.92
                 : isHandball
                   ? 1.18 + Math.sin(t * 10) * 0.14
-                  : ballRestY;
+                  : dims.isPool
+                    ? 0.62 + Math.sin(t * 6.5) * 0.08
+                    : ballRestY;
               carrier = play.shooter;
               trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
               impactRingMat.opacity = 0;
             } else if (el < 2.38) {
-              // Phase 3: THE SHOT! Smooth, high-arc golden/cyan shot toward goal/hoop!
+              // Phase 3: THE SHOT! Smooth, sport-authentic release height & arc into goal or 3.15m hoop rim!
               const u = easeOutCubic((el - 1.62) / 0.76);
-              const saveOffset = dims.isIce ? 3.2 : 2.3;
+              const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
               const stopX =
                 play.kind === 'defense'
                   ? play.attackHome
@@ -3321,23 +3365,27 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   : play.goalX;
               bx = play.shotX + (stopX - play.shotX) * u;
               bz = play.shotZ + (play.goalZ - play.shotZ) * u;
-              const startShotY = isHandball ? 1.62 : ballRestY;
+              const startShotY = dims.hasHoops ? 1.95 : isHandball ? 1.62 : dims.isPool ? 1.05 : ballRestY;
               const peak = dims.hasHoops
-                ? 4.4
+                ? play.shotPoints === 3
+                  ? 2.75
+                  : 1.65
                 : dims.isIce
                   ? 0.38
                   : isHandball
                     ? 0.65
-                    : dims.hasNetCenter
-                      ? 4.2
-                      : 2.35;
-              const endY = dims.hasHoops ? 3.1 : dims.isIce ? ballRestY + 0.18 : 1.25;
+                    : dims.isPool
+                      ? 0.95
+                      : dims.hasNetCenter
+                        ? 4.2
+                        : 2.35;
+              const endY = dims.hasHoops ? 3.18 : dims.isIce ? ballRestY + 0.18 : dims.isPool ? 0.95 : 1.25;
               by = startShotY + (endY - startShotY) * u + Math.sin(u * Math.PI) * peak;
               trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
               impactRingMat.opacity = 0;
             } else if (play.kind === 'score') {
-              // Goal impact + settle in net!
-              const settle = 1 - Math.exp(-6 * dt);
+              // Goal impact / Basketball clean drop straight through the net!
+              const settle = 1 - Math.exp(-(dims.hasHoops ? 9 : 6) * dt);
               bx += (play.goalX - bx) * settle;
               bz += (play.goalZ - bz) * settle;
               by += (ballRestY - by) * settle;
@@ -3350,14 +3398,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               impactRing.scale.set(s, s, 1);
               impactRingMat.opacity = Math.max(0, 0.9 - age * 0.65);
             } else {
-              // Defense Save / Clearance rebound away from goal!
+              // Defense Save / Rim Block rebound away from goal!
               const age = el - 2.38;
               const u = easeOutCubic(Math.min(1, age / 0.95));
-              const saveOffset = dims.isIce ? 3.2 : 2.3;
+              const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
               const startX = play.attackHome ? halfLen - saveOffset : -(halfLen - saveOffset);
               bx = startX + (play.clearX - startX) * u;
               bz = play.goalZ + (play.clearZ - play.goalZ) * u;
-              by = carryBaseY + Math.sin(u * Math.PI) * (dims.isIce ? 0.28 : isHandball ? 0.9 : 2.1);
+              by = carryBaseY + Math.sin(u * Math.PI) * (dims.isIce ? 0.28 : isHandball ? 0.9 : dims.isPool ? 0.85 : 2.1);
               carrier = play.defender;
               impactRing.position.set(startX, 0.09, play.goalZ);
               impactRingMat.color.setHex(0x38bdf8);
@@ -3395,22 +3443,25 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const e = easeInOut(u);
               bx = buildFromX + (carrier.root.position.x - buildFromX) * e;
               bz = buildFromZ + (carrier.root.position.z - buildFromZ) * e;
+              const passBase = dims.hasHoops ? 1.15 : carryBaseY;
               by =
-                carryBaseY +
+                passBase +
                 (dims.isIce
                   ? 0
                   : Math.sin(u * Math.PI) *
-                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 1.7 : isHandball ? 0.45 : 0.75));
+                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 0.85 : dims.isPool ? 0.95 : isHandball ? 0.45 : 0.75));
             } else {
               const follow = 1 - Math.exp(-10 * dt);
               const dir = carrier.isHome ? 1 : -1;
-              bx += (carrier.root.position.x + dir * (isHandball ? 0.48 : 0.85) - bx) * follow;
+              bx += (carrier.root.position.x + dir * (isHandball || dims.isPool ? 0.48 : 0.85) - bx) * follow;
               bz += (carrier.root.position.z - bz) * follow;
               const idleY = dims.hasHoops
-                ? dims.ballRadius + Math.abs(Math.sin(t * 7)) * 0.95
+                ? dims.ballRadius + Math.abs(Math.sin(t * 7.5)) * 0.88
                 : isHandball
                   ? 1.16 + Math.sin(t * 8) * 0.12
-                  : ballRestY;
+                  : dims.isPool
+                    ? 0.58 + Math.sin(t * 5.2) * 0.08
+                    : ballRestY;
               by += (idleY - by) * follow;
             }
           }
