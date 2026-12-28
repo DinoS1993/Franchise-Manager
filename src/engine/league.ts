@@ -757,6 +757,13 @@ export function startNextSeason(
         Math.min(a.potential, a.overall + 3),
         a.potential
       );
+      const prevCareer = a.careerStats ?? {
+        appearances: a.seasonStats?.matches ?? 0,
+        goalsOrPoints: a.seasonStats?.goalsOrPoints ?? 0,
+        assists: 0,
+        trophies: 0,
+        seasonsAtClub: 1,
+      };
       return {
         ...a,
         attack: nextAtt,
@@ -769,11 +776,28 @@ export function startNextSeason(
         loanClubName: undefined,
         loanReturnSeason: undefined,
         seasonStats: undefined,
+        careerStats: {
+          ...prevCareer,
+          seasonsAtClub: prevCareer.seasonsAtClub + 1,
+          trophies: prevCareer.trophies + (summary.userRank === 1 ? 1 : 0),
+        },
       };
     }
+    const prevCareer = a.careerStats ?? {
+      appearances: a.seasonStats?.matches ?? 0,
+      goalsOrPoints: a.seasonStats?.goalsOrPoints ?? 0,
+      assists: 0,
+      trophies: 0,
+      seasonsAtClub: 1,
+    };
     return {
       ...a,
       seasonStats: undefined,
+      careerStats: {
+        ...prevCareer,
+        seasonsAtClub: prevCareer.seasonsAtClub + 1,
+        trophies: prevCareer.trophies + (summary.userRank === 1 ? 1 : 0),
+      },
     };
   });
   const isRelegated = division.divisionTier > 1 && summary.userRank >= division.teams.length - 1;

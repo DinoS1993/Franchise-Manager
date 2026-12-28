@@ -117,6 +117,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const [attackDelta, setAttackDelta] = useState(0);
   const [defenseDelta, setDefenseDelta] = useState(0);
   const [shoutUsedPeriod, setShoutUsedPeriod] = useState<number>(0);
+  const [activeShout, setActiveShout] = useState<LiveShoutType | null>(null);
   const [subsUsed, setSubsUsed] = useState(0);
   const [timeoutsUsed, setTimeoutsUsed] = useState(0);
   const [subsOpen, setSubsOpen] = useState(false);
@@ -479,6 +480,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const handleShout = (shout: LiveShoutType) => {
     if (shoutUsedPeriod >= currentPeriod || isFinished || isReplay) return;
     setShoutUsedPeriod(currentPeriod);
+    setActiveShout(shout);
+    window.setTimeout(() => {
+      setActiveShout((prev) => (prev === shout ? null : prev));
+    }, 14_000);
     const attGain =
       shout === 'push_forward' ? 5 : shout === 'demand_more' ? 4 : shout === 'calm_control' ? 2 : 0;
     const defGain =
@@ -487,13 +492,25 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     const nextDef = defenseDelta + defGain;
     setAttackDelta(nextAtt);
     setDefenseDelta(nextDef);
+    const bannerLabel =
+      shout === 'push_forward'
+        ? 'SHOUT: PUSH FORWARD! High Line + Attacking Surge'
+        : shout === 'tighten_up'
+          ? 'SHOUT: TIGHTEN UP! Compact Low Block Locked'
+          : shout === 'demand_more'
+            ? 'SHOUT: DEMAND MORE! High Press & Intensity Surge'
+            : 'SHOUT: CALM DOWN! Composed Possession Tempo';
+    setBannerAlert(bannerLabel);
+    window.setTimeout(() => {
+      setBannerAlert((prev) => (prev === bannerLabel ? null : prev));
+    }, 2200);
     const msg =
       shout === 'push_forward'
-        ? 'TOUCHLINE SHOUT: "PUSH FORWARD!" Players attack with high intensity (+5 ATT)!'
+        ? 'TOUCHLINE SHOUT: "PUSH FORWARD!" Players push higher up the pitch (+5 ATT)!'
         : shout === 'tighten_up'
-          ? 'TOUCHLINE SHOUT: "TIGHTEN UP!" Defensive structure locks down (+5 DEF)!'
+          ? 'TOUCHLINE SHOUT: "TIGHTEN UP!" Defensive line drops compact (+5 DEF)!'
           : shout === 'demand_more'
-            ? 'TOUCHLINE SHOUT: "DEMAND MORE!" Captain rallies the squad for a fierce surge (+4 ATT / +2 DEF)!'
+            ? 'TOUCHLINE SHOUT: "DEMAND MORE!" Squad triggers fierce high press (+4 ATT / +2 DEF)!'
             : 'TOUCHLINE SHOUT: "CALM DOWN!" Squad slows tempo and controls possession (+2 ATT / +4 DEF)!';
     applyLiveCoachingImpact(liveTactic, liveStarterIds, nextAtt, nextDef, msg);
   };
@@ -863,6 +880,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   userIsHome={match.userIsHome}
                   userTactic={liveTactic}
                   userFormation={liveFormation}
+                  activeShout={activeShout}
                   cameraMode={cameraMode}
                   cameraZoom={cameraZoom}
                   theme={franchise?.vip.theme ?? 'classic_night'}

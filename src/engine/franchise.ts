@@ -658,6 +658,14 @@ export function commitLeagueMatchResult(
       ratingSum: 0,
       motm: 0,
     };
+    const prevCareer = a.careerStats ?? {
+      appearances: prevStats.matches,
+      goalsOrPoints: prevStats.goalsOrPoints,
+      assists: 0,
+      trophies: 0,
+      seasonsAtClub: 1,
+    };
+    const inferredAssist = pr && pr.rating >= 7.6 && pr.goalsOrPoints === 0 ? 1 : 0;
     const baseUpdated = {
       ...a,
       morale: clamp(a.morale + resultMoraleShift + recoveryBoost, 40, 100),
@@ -671,6 +679,15 @@ export function commitLeagueMatchResult(
             motm: prevStats.motm + (pr.isMotm ? 1 : 0),
           }
         : a.seasonStats,
+      careerStats: played
+        ? {
+            appearances: prevCareer.appearances + 1,
+            goalsOrPoints: prevCareer.goalsOrPoints + (pr?.goalsOrPoints ?? 0),
+            assists: prevCareer.assists + inferredAssist,
+            trophies: prevCareer.trophies,
+            seasonsAtClub: Math.max(1, prevCareer.seasonsAtClub),
+          }
+        : prevCareer,
     };
 
     const formSat = updateAthleteFormAndSatisfaction(baseUpdated, {

@@ -41,6 +41,7 @@ import {
   SECRET_CAMP_TOKEN_COST,
 } from '../engine/seasonLifecycle';
 import {
+  deriveSmartTeamTactics,
   getAthleteRarity,
   getDefaultDetailedTactics,
   getEffectiveCondition,
@@ -236,6 +237,13 @@ export const RosterView: React.FC = () => {
                     ★ {SPECIAL_ABILITY_META[athlete.specialAbility].label}
                   </span>
                 )}
+                {((athlete.careerStats?.appearances ?? 0) >= 40 ||
+                  (athlete.careerStats?.trophies ?? 0) >= 2 ||
+                  (athlete.careerStats?.seasonsAtClub ?? 1) >= 3) && (
+                  <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-200">
+                    ★ Club Legend
+                  </span>
+                )}
                 {athlete.onLoan && (
                   <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-indigo-200">
                     On Loan · {athlete.loanClubName ?? 'Partner Club'}
@@ -381,6 +389,67 @@ export const RosterView: React.FC = () => {
                 <span className="rounded bg-slate-900 px-1.5 py-0.5 font-bold text-sky-300">{`OVR ${avgStarterOvr}`}</span>
                 <span className="rounded bg-slate-900 px-1.5 py-0.5 font-bold text-emerald-300">{`Cond ${avgCondition}%`}</span>
                 <span className="rounded bg-slate-900 px-1.5 py-0.5 font-bold text-amber-300">{`Coh ${division.cohesion ?? 68}%`}</span>
+              </div>
+            </div>
+
+            {/* Two-Layer Control: 1-Tap Assistant Coach Presets (Manual Controls Stay 100% Intact) */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/80 bg-[#0b172d] px-2.5 py-1">
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-sky-300">
+                <Bot className="h-3 w-3" />
+                Assistant Coach
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Swap any bench player who has higher effective rating than a same-position starter
+                    const activeBench = bench.filter((b) => !b.onLoan);
+                    for (const st of starters) {
+                      const stScore = st.overall * 0.8 + getEffectiveCondition(st) * 0.2;
+                      const bestSub = activeBench
+                        .filter((b) => b.position === st.position)
+                        .sort(
+                          (a, b) =>
+                            b.overall * 0.8 +
+                            getEffectiveCondition(b) * 0.2 -
+                            (a.overall * 0.8 + getEffectiveCondition(a) * 0.2)
+                        )[0];
+                      if (
+                        bestSub &&
+                        bestSub.overall * 0.8 + getEffectiveCondition(bestSub) * 0.2 > stScore + 0.5
+                      ) {
+                        swapPlayers(sportId, st.id, bestSub.id);
+                        break;
+                      }
+                    }
+                  }}
+                  className="rounded-md border border-emerald-400/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  Auto-Pick Best XI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const smart = deriveSmartTeamTactics(sportId, division.roster, division.starterIds);
+                    updateDetailedTactics(sportId, smart.tactics);
+                  }}
+                  className="rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/25"
+                >
+                  Recommended Tactic
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    runTeamDrill(sportId, 'attack');
+                    const trainable = starters.find(
+                      (a) => !a.onLoan && getTrainingCooldownRemainingMs(a, now) <= 0
+                    );
+                    if (trainable) trainPlayer(sportId, trainable.id);
+                  }}
+                  className="rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/25"
+                >
+                  Quick Train
+                </button>
               </div>
             </div>
 

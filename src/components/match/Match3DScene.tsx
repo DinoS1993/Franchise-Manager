@@ -133,6 +133,7 @@ interface Match3DSceneProps {
   userIsHome: boolean;
   userTactic: TacticStyle;
   userFormation?: string;
+  activeShout?: 'push_forward' | 'tighten_up' | 'demand_more' | 'calm_control' | null;
   cameraMode: CameraMode;
   cameraZoom?: number;
   theme: StadiumThemeId;
@@ -1035,6 +1036,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   userIsHome,
   userTactic,
   userFormation,
+  activeShout = null,
   cameraMode,
   cameraZoom = 1,
   theme,
@@ -1052,6 +1054,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const [totalClipCount, setTotalClipCount] = useState<number>(0);
   const stateRef = useRef({
     userTactic,
+    activeShout,
     cameraMode,
     cameraZoom,
     gestureZoom: 1,
@@ -1070,6 +1073,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   });
 
   stateRef.current.userTactic = userTactic;
+  stateRef.current.activeShout = activeShout;
   stateRef.current.cameraMode = cameraMode;
   if (stateRef.current.cameraZoom !== cameraZoom) {
     stateRef.current.cameraZoom = cameraZoom;
@@ -3794,12 +3798,26 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           // =========================================================================
           // TEAM SPORTS 3D ENGINE (Football, Basketball, Handball, Hockey, Water Polo)
           // =========================================================================
+          const shoutLineShift =
+            cur.activeShout === 'push_forward'
+              ? halfLen * 0.12
+              : cur.activeShout === 'tighten_up'
+                ? -halfLen * 0.12
+                : cur.activeShout === 'demand_more'
+                  ? halfLen * 0.07
+                  : 0;
+          const shoutPressBoost =
+            cur.activeShout === 'demand_more' || cur.activeShout === 'push_forward'
+              ? 0.12
+              : cur.activeShout === 'calm_control'
+                ? -0.06
+                : 0;
           const tacticShift =
-            cur.userTactic === 'attacking'
+            (cur.userTactic === 'attacking'
               ? halfLen * 0.16
               : cur.userTactic === 'defensive'
                 ? -halfLen * 0.13
-                : 0;
+                : 0) + shoutLineShift;
 
           if (dims.isPool) {
             waterRipplesBuffer.length = 0;
@@ -3811,7 +3829,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             const dir = p.isHome ? 1 : -1;
             const shift = isUserPlayer ? tacticShift * dir : 0;
             const attPush = p.isHome === attackingHome ? halfLen * 0.14 * dir : -halfLen * 0.08 * dir;
-            const pull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.1 : 0.28;
+            const basePull = p.isGk ? 0.06 : dims.hasNetCenter ? 0.1 : 0.28;
+            const pull = Math.max(0.05, basePull + (isUserPlayer && !p.isGk ? shoutPressBoost : 0));
 
             let tx =
               p.baseX +

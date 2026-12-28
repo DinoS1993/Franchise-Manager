@@ -184,6 +184,14 @@ export type AthleteRegion =
   | 'balkans_east'
   | 'oceania';
 
+export interface AthleteCareerStats {
+  appearances: number;
+  goalsOrPoints: number;
+  assists: number;
+  trophies: number;
+  seasonsAtClub: number;
+}
+
 export interface AthleteSeasonStats {
   matches: number;
   goalsOrPoints: number;
@@ -193,7 +201,7 @@ export interface AthleteSeasonStats {
 }
 
 /**
- * Unified Athlete Schema across all 8 sports + FM Depth attributes.
+ * Unified Athlete Schema across all 8 divisions + deep tactical & career attributes.
  */
 export interface Athlete {
   id: string;
@@ -234,6 +242,7 @@ export interface Athlete {
   lastPraisedAt?: number;
   lastTrainedAt?: number;
   seasonStats?: AthleteSeasonStats;
+  careerStats?: AthleteCareerStats;
   onLoan?: boolean;
   loanClubName?: string;
   loanReturnSeason?: number;
@@ -817,6 +826,8 @@ export interface PublicClubSnapshot {
         tempo?: TempoStyle;
         transition?: TransitionStyle;
         styleSummary?: string;
+        avgCondition?: number;
+        snapshotLockedAt?: number;
       }
     >
   >;

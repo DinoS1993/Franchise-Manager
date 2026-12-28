@@ -30,6 +30,13 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
     const star = [...div.roster].sort((a, b) => b.overall - a.overall)[0];
     const smart = deriveSmartTeamTactics(sportId, div.roster, div.starterIds);
     const dt = div.detailedTactics ?? smart.tactics;
+    const starterPool = div.roster.filter((a) => div.starterIds.includes(a.id));
+    const avgCondition =
+      starterPool.length > 0
+        ? Math.round(
+            starterPool.reduce((sum, a) => sum + (a.condition ?? 90), 0) / starterPool.length
+          )
+        : 90;
     sportRatings[sportId] = {
       rating: getLineupAverageRating(div.roster, div.starterIds),
       tactic: dt.mentality ?? div.tactic,
@@ -41,6 +48,8 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
       tempo: dt.tempo ?? smart.tactics.tempo,
       transition: dt.transition ?? smart.tactics.transition,
       styleSummary: smart.styleSummary,
+      avgCondition,
+      snapshotLockedAt: state.updatedAt || Date.now(),
     };
   }
 

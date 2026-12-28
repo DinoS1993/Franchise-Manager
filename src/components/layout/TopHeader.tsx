@@ -373,6 +373,54 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                       className="h-1.5 w-full cursor-pointer accent-emerald-400"
                       aria-label={tt('Master Volume')}
                     />
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>{tt('Music & Crowd')}</span>
+                          <span className="font-mono-num font-bold text-slate-200">
+                            {Math.round((audioSettings.musicVolume ?? 0.7) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round((audioSettings.musicVolume ?? 0.7) * 100)}
+                          onChange={(e) => {
+                            const pct = Number(e.target.value);
+                            soundEngine.updateSettings({
+                              musicVolume: pct / 100,
+                              crowdEnabled: pct > 0,
+                            });
+                          }}
+                          className="h-1.5 w-full cursor-pointer accent-amber-400"
+                          aria-label={tt('Music & Crowd')}
+                        />
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>{tt('Match & UI SFX')}</span>
+                          <span className="font-mono-num font-bold text-slate-200">
+                            {Math.round((audioSettings.sfxVolume ?? 0.85) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round((audioSettings.sfxVolume ?? 0.85) * 100)}
+                          onChange={(e) => {
+                            const pct = Number(e.target.value);
+                            soundEngine.updateSettings({
+                              sfxVolume: pct / 100,
+                              sfxEnabled: pct > 0,
+                            });
+                          }}
+                          className="h-1.5 w-full cursor-pointer accent-sky-400"
+                          aria-label={tt('Match & UI SFX')}
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5">

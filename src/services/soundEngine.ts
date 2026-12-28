@@ -31,6 +31,8 @@ export type SoundEffectId =
 export interface AudioSettings {
   muted: boolean;
   masterVolume: number; // 0..1
+  musicVolume: number; // 0..1 (stadium ambience / crowd bed)
+  sfxVolume: number; // 0..1 (whistles, buzzers, horns, UI clicks)
   sfxEnabled: boolean;
   crowdEnabled: boolean;
 }
@@ -40,6 +42,8 @@ export const AUDIO_STORAGE_KEY = 'franchise_manager_audio_v1';
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   muted: false,
   masterVolume: 0.72,
+  musicVolume: 0.7,
+  sfxVolume: 0.85,
   sfxEnabled: true,
   crowdEnabled: true,
 };
@@ -77,6 +81,14 @@ class SportsSoundEngine {
           typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)
             ? Math.max(0, Math.min(1, parsed.masterVolume))
             : DEFAULT_AUDIO_SETTINGS.masterVolume,
+        musicVolume:
+          typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+            ? Math.max(0, Math.min(1, parsed.musicVolume))
+            : DEFAULT_AUDIO_SETTINGS.musicVolume,
+        sfxVolume:
+          typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+            ? Math.max(0, Math.min(1, parsed.sfxVolume))
+            : DEFAULT_AUDIO_SETTINGS.sfxVolume,
         sfxEnabled:
           typeof parsed.sfxEnabled === 'boolean'
             ? parsed.sfxEnabled
@@ -112,6 +124,14 @@ class SportsSoundEngine {
         patch.masterVolume !== undefined
           ? Math.max(0, Math.min(1, patch.masterVolume))
           : this.settings.masterVolume,
+      musicVolume:
+        patch.musicVolume !== undefined
+          ? Math.max(0, Math.min(1, patch.musicVolume))
+          : this.settings.musicVolume,
+      sfxVolume:
+        patch.sfxVolume !== undefined
+          ? Math.max(0, Math.min(1, patch.sfxVolume))
+          : this.settings.sfxVolume,
     };
     this.saveSettings();
     this.syncAmbienceVolume();
@@ -215,9 +235,11 @@ class SportsSoundEngine {
     return buffer;
   }
 
-  private getEffectiveGain(scale = 1): number {
+  private getEffectiveGain(scale = 1, channel: 'sfx' | 'music' = 'sfx'): number {
     if (this.settings.muted || this.settings.masterVolume <= 0.001) return 0;
-    return Math.max(0, Math.min(1, this.settings.masterVolume * scale));
+    const channelVol =
+      channel === 'music' ? (this.settings.musicVolume ?? 0.7) : (this.settings.sfxVolume ?? 0.85);
+    return Math.max(0, Math.min(1, this.settings.masterVolume * channelVol * scale));
   }
 
   // ---------------------------------------------------------------------------
@@ -449,7 +471,7 @@ class SportsSoundEngine {
     const target =
       this.settings.muted || !this.settings.crowdEnabled
         ? 0.0001
-        : Math.max(0.0001, this.getEffectiveGain(isDerby ? 0.14 : 0.09));
+        : Math.max(0.0001, this.getEffectiveGain(isDerby ? 0.14 : 0.09, 'music'));
     this.crowdGain.gain.cancelScheduledValues(now);
     this.crowdGain.gain.setTargetAtTime(target, now, 0.12);
   }

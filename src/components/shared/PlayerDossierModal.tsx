@@ -450,6 +450,30 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
                   S{division?.season ?? 1}: {seasonStats?.matches ?? 0}M · {seasonStats?.goalsOrPoints ?? 0}G/P · Avg {seasonAvg}
                 </span>
               </div>
+              {(() => {
+                const cs = athlete.careerStats;
+                const apps = cs?.appearances ?? seasonStats?.matches ?? 0;
+                const gp = cs?.goalsOrPoints ?? seasonStats?.goalsOrPoints ?? 0;
+                const ast = cs?.assists ?? 0;
+                const trophies = cs?.trophies ?? 0;
+                const seasons = cs?.seasonsAtClub ?? 1;
+                const isLegend = apps >= 40 || trophies >= 2 || seasons >= 3;
+                return (
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5 text-[10px]">
+                    <span className="font-mono-num text-slate-300">
+                      Career: <strong className="text-white">{apps}</strong> Apps ·{' '}
+                      <strong className="text-emerald-300">{gp}</strong> G/P ·{' '}
+                      <strong className="text-sky-300">{ast}</strong> Ast ·{' '}
+                      <strong className="text-amber-300">{trophies}</strong> 🏆 ({seasons}S)
+                    </span>
+                    {isLegend && (
+                      <span className="rounded border border-amber-400/70 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                        ★ Club Legend
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
