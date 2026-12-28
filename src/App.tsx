@@ -73,13 +73,7 @@ export const App: React.FC = () => {
 
   // Initialize guided 3-minute FTUE strictly for brand-new clubs (never interrupts existing saves)
   const clubCreatedAt = franchise?.createdAt ?? 0;
-  const totalMatchesPlayed = useMemo(() => {
-    if (!franchise) return 0;
-    return franchise.unlockedSports.reduce(
-      (sum, sid) => sum + (franchise.sports[sid]?.recentResults.length ?? 0),
-      0
-    );
-  }, [franchise]);
+  const totalMatchesPlayed = franchise?.totalMatchesPlayed ?? 0;
 
   useEffect(() => {
     if (!clubCreatedAt) return;

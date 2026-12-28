@@ -440,7 +440,7 @@ export const RosterView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    runTeamDrill(sportId, 'attack');
+                    runTeamDrill(sportId, 'attacking');
                     const trainable = starters.find(
                       (a) => !a.onLoan && getTrainingCooldownRemainingMs(a, now) <= 0
                     );

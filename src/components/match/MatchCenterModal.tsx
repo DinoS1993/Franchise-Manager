@@ -271,7 +271,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       currentEv &&
       currentEv.type !== 'score' &&
       currentEv.type !== 'defense' &&
-      currentEv.type !== 'penalty' &&
+      currentEv.type !== 'drama' &&
       currentEv.type !== 'period_end' &&
       currentEv.type !== 'full_time';
     const intervalMs = isRoutineEvent ? 220 : SPEED_INTERVAL_MS[speed];

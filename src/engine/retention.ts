@@ -267,6 +267,7 @@ export function syncDailyState(state: FranchiseState, now: number): FranchiseSta
       streak: nextStreak,
       loginClaimed: false,
       adsWatchedToday: 0,
+      energyAdsWatchedToday: 0,
       maxAdsPerDay: MAX_REWARDED_ADS_PER_DAY,
       quests: createDailyQuests(today),
     },
