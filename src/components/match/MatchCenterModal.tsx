@@ -85,6 +85,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   // Wait for pre-match team talk before kicking off live matches!
   const [playing, setPlaying] = useState(isReplay);
   const [speed, setSpeed] = useState<Speed>(1);
+  const [highlightsOnly, setHighlightsOnly] = useState<boolean>(false);
   const [visualEngine, setVisualEngineState] = useState<MatchVisualEngine>(() => {
     if (session.force3D) return '3d';
     try {
@@ -263,12 +264,21 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
   useEffect(() => {
     if (!playing || isFinished) return;
-    const intervalMs = SPEED_INTERVAL_MS[speed];
-    const id = window.setInterval(() => {
+    const currentEv = match.events[Math.max(0, visibleCount - 1)];
+    const isRoutineEvent =
+      highlightsOnly &&
+      currentEv &&
+      currentEv.type !== 'score' &&
+      currentEv.type !== 'defense' &&
+      currentEv.type !== 'penalty' &&
+      currentEv.type !== 'period_end' &&
+      currentEv.type !== 'full_time';
+    const intervalMs = isRoutineEvent ? 220 : SPEED_INTERVAL_MS[speed];
+    const id = window.setTimeout(() => {
       setVisibleCount((prev) => (prev >= match.events.length ? prev : prev + 1));
     }, intervalMs);
-    return () => window.clearInterval(id);
-  }, [playing, speed, isFinished, match.events.length]);
+    return () => window.clearTimeout(id);
+  }, [playing, speed, highlightsOnly, isFinished, visibleCount, match.events]);
 
   // Auto-pause at Half-Time / Period Breaks so the manager can adjust tactics & bring on subs
   useEffect(() => {
@@ -1518,6 +1528,18 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 {s}x
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setHighlightsOnly((h) => !h)}
+              title="Key Highlights Only: breeze past routine ticks and watch full 3D replays on goals, saves & cards"
+              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                highlightsOnly
+                  ? 'border-amber-400/80 bg-amber-400/20 text-amber-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+              }`}
+            >
+              Key
+            </button>
             {!isFinished && (
               <button
                 id="skip-match-btn"

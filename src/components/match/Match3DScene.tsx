@@ -914,31 +914,16 @@ function buildArticulatedAthlete(
   });
   const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.32, metalness: 0.2 });
 
-  // Ground shadow (skipped on water so swimmers never float over a solid dark disc!)
+  // Ground shadow handled by soft radial makeContactShadow on GLB mount (skipped on water)
   if (!isPool) {
     const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.54, 24),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.36 })
+      new THREE.CircleGeometry(0.48, 20),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })
     );
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.03;
-    root.add(shadow);
+    shadow.position.y = 0.02;
+    fallbackGroup.add(shadow);
   }
-
-  const kitRing = new THREE.Mesh(
-    new THREE.RingGeometry(isPool ? 0.56 : 0.46, isPool ? 0.64 : 0.56, 28),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color(kitHex),
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: isPool ? 0.44 : 0.72,
-      depthWrite: false,
-    })
-  );
-  kitRing.rotation.x = -Math.PI / 2;
-  kitRing.position.y = isPool ? 0.04 : 0.04;
-  kitRing.renderOrder = 3;
-  root.add(kitRing);
 
   // Smooth tapered athletic torso & shoulders (half-submerged cleanly for Water Polo!)
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 8, 16), isPool ? skinMat : jerseyMat);
@@ -1991,11 +1976,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       desired: AnimState,
       timeScale = 1
     ) => {
-      // Strictly restricted to clean Running + Tackle only (eliminates weird crouching/jumping clips)
-      const resolvedState: AnimState =
-        desired === 'tackle' && p.actionPools.tackle && p.actionPools.tackle.length > 0
-          ? 'tackle'
-          : 'run';
+      let resolvedState: AnimState = 'run';
+      if (desired === 'tackle' && p.actionPools.tackle && p.actionPools.tackle.length > 0) {
+        resolvedState = 'tackle';
+      } else if (desired === 'celebrate' && p.actionPools.celebrate && p.actionPools.celebrate.length > 0) {
+        resolvedState = 'celebrate';
+      } else if (desired === 'idle' && p.actionPools.idle && p.actionPools.idle.length > 0) {
+        resolvedState = 'idle';
+      } else if (desired === 'jog' && p.actionPools.jog && p.actionPools.jog.length > 0) {
+        resolvedState = 'jog';
+      }
       const pool = p.actionPools[resolvedState] ?? p.actionPools.run;
       if (!pool || pool.length === 0) return;
 
@@ -2011,7 +2001,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       targetAction.reset().play();
       if (prevAction) {
-        prevAction.crossFadeTo(targetAction, 0.22, false);
+        prevAction.crossFadeTo(targetAction, 0.18, false);
       }
       p.activeAction = targetAction;
       p.currentAnim = resolvedState;
@@ -2316,7 +2306,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           findBestClip(sharedClips, 'walk', 0) ??
           sharedClips[0] ??
           null;
+        const jogRaw = !dims.isPool ? findBestClip(sharedClips, 'jog', 0) ?? findBestClip(sharedClips, 'walk', 0) : null;
+        const idleRaw = !dims.isPool ? findBestClip(sharedClips, 'idle', 0) : null;
         const kickRaw = findBestClip(sharedClips, 'kick', 0);
+        const celebrateRaw = !dims.isPool
+          ? findBestClip(sharedClips, 'cheering', 0) ?? findBestClip(sharedClips, 'victory', 0)
+          : null;
 
         let loadedAny = false;
         let chunkStart = performance.now();
@@ -2406,12 +2401,30 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             switchPlayerAnim(p, 'run', 1);
             rig.mixer.update(0.016);
           }
+          if (jogRaw && jogRaw !== runRaw) {
+            const boundJog = bindClipToSkeleton(jogRaw, rig.modelRoot, { stripAllPosition: true });
+            const jogAct = rig.mixer.clipAction(boundJog);
+            jogAct.setLoop(THREE.LoopRepeat, Infinity);
+            p.actionPools.jog = [jogAct];
+          }
+          if (idleRaw) {
+            const boundIdle = bindClipToSkeleton(idleRaw, rig.modelRoot, { stripAllPosition: true });
+            const idleAct = rig.mixer.clipAction(boundIdle);
+            idleAct.setLoop(THREE.LoopRepeat, Infinity);
+            p.actionPools.idle = [idleAct];
+          }
           if (kickRaw) {
             const boundKick = bindClipToSkeleton(kickRaw, rig.modelRoot, { stripAllPosition: true });
             const kickAct = rig.mixer.clipAction(boundKick);
             kickAct.setLoop(THREE.LoopOnce, 1);
             kickAct.clampWhenFinished = false;
             p.actionPools.tackle = [kickAct];
+          }
+          if (celebrateRaw) {
+            const boundCel = bindClipToSkeleton(celebrateRaw, rig.modelRoot, { stripAllPosition: true });
+            const celAct = rig.mixer.clipAction(boundCel);
+            celAct.setLoop(THREE.LoopRepeat, Infinity);
+            p.actionPools.celebrate = [celAct];
           }
           if (dims.isIce) {
             syncHockeyGearToBones(p);
@@ -3213,11 +3226,85 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
     };
 
+    // Reusable zero-GC math scratch objects for broadcast quaternion slerp, sprint lean & frustum-culled mixers
+    const camFrustum = new THREE.Frustum();
+    const projScreenMatrix = new THREE.Matrix4();
+    const frustumSphere = new THREE.Sphere(new THREE.Vector3(), 2.8);
+    const UP_AXIS = new THREE.Vector3(0, 1, 0);
+    const targetFacingQuat = new THREE.Quaternion();
+    const prevEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+    const applyBroadcastAnimPose = (
+      p: ArticulatedPlayer,
+      desiredYaw: number,
+      speedPerSec: number,
+      rotAlpha: number,
+      dt: number,
+      forcedState?: AnimState,
+      customTempo?: number
+    ) => {
+      prevEuler.setFromQuaternion(p.root.quaternion, 'YXZ');
+      const prevYaw = prevEuler.y;
+      targetFacingQuat.setFromAxisAngle(UP_AXIS, desiredYaw);
+      p.root.quaternion.slerp(targetFacingQuat, rotAlpha);
+
+      // Subtle forward sprint lean & lateral turn banking on visual modelRoot (dry surfaces only)
+      if (p.modelRoot && !dims.isPool) {
+        let yawDiff = desiredYaw - prevYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        const targetPitch = Math.min(0.11, Math.max(0, (speedPerSec - 1.2) * 0.022));
+        const targetRoll = Math.max(-0.14, Math.min(0.14, -yawDiff * Math.min(1, speedPerSec * 0.18) * 0.35));
+        const leanAlpha = 1 - Math.exp(-9 * dt);
+        p.modelRoot.rotation.x += (targetPitch - p.modelRoot.rotation.x) * leanAlpha;
+        p.modelRoot.rotation.z += (targetRoll - p.modelRoot.rotation.z) * leanAlpha;
+      }
+
+      if (!p.mixer) return;
+      const desiredState: AnimState =
+        forcedState ??
+        (dims.isPool
+          ? 'run'
+          : speedPerSec < 0.42
+            ? 'idle'
+            : speedPerSec < 2.65
+              ? 'jog'
+              : 'run');
+      const tempo =
+        customTempo ??
+        (desiredState === 'idle'
+          ? 0.9
+          : desiredState === 'celebrate'
+            ? 1.05
+            : desiredState === 'tackle'
+              ? 1.08
+              : desiredState === 'jog'
+                ? Math.max(0.65, Math.min(1.25, speedPerSec * 0.38))
+                : dims.isPool
+                  ? speedPerSec < 0.65
+                    ? 0.48
+                    : Math.max(0.62, Math.min(1.45, speedPerSec * 0.26))
+                  : Math.max(0.75, Math.min(1.6, speedPerSec * 0.25)));
+
+      switchPlayerAnim(p, desiredState, tempo);
+
+      // Skip bone-skinning CPU work for athletes outside the active broadcast camera frustum
+      frustumSphere.center.set(p.root.position.x, 1.0, p.root.position.z);
+      if (camFrustum.intersectsSphere(frustumSphere)) {
+        p.mixer.update(dt);
+      }
+    };
+
     const animate = (timeMs: number) => {
       rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, Math.max(0.001, (timeMs - prevFrameMs) / 1000));
       prevFrameMs = timeMs;
       const cur = stateRef.current;
+
+      // Refresh camera frustum once per frame for off-screen AnimationMixer culling
+      camera.updateMatrixWorld();
+      projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      camFrustum.setFromProjectionMatrix(projScreenMatrix);
 
       // Toggle camera-side stands & crowd so ALL 3 visible sides (Left, Far, Right) ALWAYS have
       // full 3D crowd while NEVER blocking the camera behind the viewer!
@@ -3450,7 +3537,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               (p.isHome ? 1 : -1) * Math.max(4.5, Math.abs(bx - nx)),
               (bz - nz) * 0.55
             );
-            p.root.rotation.y = lerpAngle(p.root.rotation.y, crossNetYaw, rotAlpha);
 
             // Crisp forehand/backhand 3D racket swing on ball impact
             if (p.swingImpulse > 0.001) {
@@ -3463,11 +3549,17 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             }
 
             if (p.mixer) {
-              const runTempo =
-                speedPerSec < 0.55 ? 0.12 : Math.max(0.55, Math.min(1.5, speedPerSec * 0.22));
-              switchPlayerAnim(p, 'run', runTempo);
-              p.mixer.update(dt);
+              const celebrateSide = isScorePulse && tennisShot && p.isHome === tennisShot.fromHome;
+              applyBroadcastAnimPose(
+                p,
+                crossNetYaw,
+                speedPerSec,
+                rotAlpha,
+                dt,
+                celebrateSide ? 'celebrate' : undefined
+              );
             } else {
+              p.root.rotation.y = lerpAngle(p.root.rotation.y, crossNetYaw, rotAlpha);
               const strideAmp = Math.min(0.65, speedPerSec * 0.1 + 0.05);
               const swing = Math.sin(t * 10.5 + p.phase) * strideAmp;
               p.leftLeg.rotation.x = swing;
@@ -3661,18 +3753,20 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
             // Always face the net / ball cleanly
             const desiredYaw = Math.atan2(bx - nx, bz - nz);
-            p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
 
             if (p.mixer) {
-              const runTempo =
-                jumpY > 0.15
-                  ? 0.25
-                  : speedPerSec < 0.45
-                    ? 0.1
-                    : Math.max(0.55, Math.min(1.4, speedPerSec * 0.24));
-              switchPlayerAnim(p, 'run', runTempo);
-              p.mixer.update(dt);
+              const vbCelebrate = isScorePulse && curArc && p.isHome === curArc.fromHome;
+              applyBroadcastAnimPose(
+                p,
+                desiredYaw,
+                speedPerSec,
+                rotAlpha,
+                dt,
+                vbCelebrate ? 'celebrate' : undefined,
+                jumpY > 0.15 ? 0.3 : undefined
+              );
             } else {
+              p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
               const swing = Math.sin(t * 9 + p.phase) * Math.min(0.6, speedPerSec * 0.15);
               p.leftLeg.rotation.x = swing;
               p.rightLeg.rotation.x = -swing;
@@ -3796,41 +3890,41 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               });
             }
 
-            // Smooth shortest-angle facing (zero 180-degree snap jerks!)
+            // Smooth shortest-arc quaternion slerp facing (zero 180-degree snap jerks!)
             const faceX = speedPerSec > 0.7 ? vx : ball.position.x - nx;
             const faceZ = speedPerSec > 0.7 ? vz : ball.position.z - nz;
             const desiredYaw = Math.atan2(faceX, faceZ);
-            p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
 
-            // Trigger clean Tackle animation during defense plays or close challenges
+            // Trigger clean Tackle/Kick animation during defense challenges or strike windups
             if (
-              play?.kind === 'defense' &&
-              el >= 1.65 &&
-              el <= 2.35 &&
-              p === play.defender &&
+              ((play?.kind === 'defense' &&
+                el >= 1.65 &&
+                el <= 2.35 &&
+                p === play.defender) ||
+                (play?.kind === 'score' &&
+                  el >= 1.48 &&
+                  el <= 1.95 &&
+                  p === play.shooter)) &&
               !p.isGk &&
               p.actionLockUntilMs < simTimeMs - 1200
             ) {
               p.lockedState = 'tackle';
-              p.actionLockUntilMs = simTimeMs + 680;
+              p.actionLockUntilMs = simTimeMs + 640;
             }
             const isTackling = p.actionLockUntilMs > simTimeMs && p.lockedState === 'tackle';
+            const isCelebrating =
+              isScorePulse && !dims.isPool && Boolean(play && p.isHome === play.attackingHome);
 
-            // Clean Running + Tackle Only State Machine
+            // Velocity-driven Idle/Jog/Sprint + Event One-Shots + Frustum-Culled Mixers
             if (p.mixer) {
-              if (isTackling && p.actionPools.tackle && p.actionPools.tackle.length > 0) {
-                switchPlayerAnim(p, 'tackle', 1.05);
-              } else {
-                const runTempo =
-                  speedPerSec < 0.65
-                    ? dims.isPool
-                      ? 0.48
-                      : 0.14
-                    : Math.max(0.55, Math.min(1.55, speedPerSec * 0.24));
-                switchPlayerAnim(p, 'run', runTempo);
-              }
-              p.mixer.update(dt);
+              const forced: AnimState | undefined = isTackling
+                ? 'tackle'
+                : isCelebrating
+                  ? 'celebrate'
+                  : undefined;
+              applyBroadcastAnimPose(p, desiredYaw, speedPerSec, rotAlpha, dt, forced);
             } else {
+              p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
               const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedPerSec * 0.12 + 0.08);
               const swing = Math.sin(t * 9.5 + p.phase) * strideAmp;
               p.leftLeg.rotation.x = swing;
@@ -4113,16 +4207,26 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         );
         desiredLook.set(ball.position.x * 0.34, 1.05, ball.position.z * 0.35);
       } else {
-        const scoreZoom = isScorePulse ? 0.84 : 1.0;
+        const isShotWindow = Boolean(
+          play &&
+            (play.kind === 'score' || play.kind === 'defense') &&
+            elapsedSec >= 1.15 &&
+            elapsedSec <= 2.35
+        );
+        const celebrateScorer =
+          isScorePulse && play?.shooter && !isTennis ? play.shooter.root.position : null;
+        const focusX = celebrateScorer ? celebrateScorer.x : ball.position.x;
+        const focusZ = celebrateScorer ? celebrateScorer.z : ball.position.z;
+        const scoreZoom = celebrateScorer ? 0.78 : isScorePulse ? 0.84 : isShotWindow ? 0.91 : 1.0;
         camTarget.set(
-          ball.position.x * camCfg.broadcastFollowX,
+          focusX * (celebrateScorer ? Math.min(0.88, camCfg.broadcastFollowX + 0.14) : camCfg.broadcastFollowX),
           (camCfg.broadcastY * scoreZoom) / zoomDiv,
-          (camCfg.broadcastZ * scoreZoom) / zoomDiv + ball.position.z * camCfg.broadcastFollowZ * 0.35
+          (camCfg.broadcastZ * scoreZoom) / zoomDiv + focusZ * camCfg.broadcastFollowZ * 0.35
         );
         desiredLook.set(
-          ball.position.x * Math.min(0.82, camCfg.broadcastFollowX + 0.08),
-          1.0,
-          ball.position.z * camCfg.broadcastFollowZ
+          focusX * (celebrateScorer ? 0.92 : Math.min(0.82, camCfg.broadcastFollowX + 0.08)),
+          celebrateScorer ? 1.25 : 1.0,
+          focusZ * (celebrateScorer ? 0.85 : camCfg.broadcastFollowZ)
         );
       }
       camera.position.lerp(camTarget, camAlpha);
@@ -4225,6 +4329,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       envRT.dispose();
       trailGeo.dispose();
       trailMat.dispose();
+      for (const p of allPlayers) {
+        if (p.mixer) {
+          p.mixer.stopAllAction();
+          p.mixer.uncacheRoot(p.mixer.getRoot());
+        }
+      }
+      carrierRing.geometry.dispose();
+      (carrierRing.material as THREE.Material).dispose();
+      impactRing.geometry.dispose();
       impactRingMat.dispose();
       realStands?.dispose();
       realCrowd3D.dispose();
