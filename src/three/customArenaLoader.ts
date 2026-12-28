@@ -682,7 +682,7 @@ async function sampleSeatsFromCustomArenaAsync(
   ceremonyMode: boolean,
   isDisposed?: () => boolean
 ): Promise<GrandstandLayoutData | null> {
-  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_v3`;
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_v4`;
   if (arenaSeatLayoutCache.has(cacheKey)) {
     return arenaSeatLayoutCache.get(cacheKey) ?? null;
   }
@@ -693,29 +693,29 @@ async function sampleSeatsFromCustomArenaAsync(
   const [offX, , offZ] = ceremonyMode ? spec.ceremonyOffset : [0, 0, 0];
   const isFootball = sportId === 'football' || sportId === 'womens_football';
 
-  // Sold-out stadium crowd density: Football packed tightest, indoor arenas densely packed just slightly lighter
+  // Sold-out stadium & arena crowd density across all sports (Football densest, indoor arenas densely packed right behind)
   const cellSpacing = isFootball
     ? ceremonyMode
-      ? 0.72
-      : 1.02
+      ? 0.62
+      : 0.74
     : ceremonyMode
-      ? 0.78
-      : 0.92;
+      ? 0.66
+      : 0.7;
   const cellArea = cellSpacing * cellSpacing;
   const dedupCell = cellSpacing * 0.72;
-  const cellY = 0.45;
+  const cellY = 0.42;
 
   const maxFans = isFootball
     ? ceremonyMode
-      ? 3800
-      : 2800
+      ? 4800
+      : 3800
     : ceremonyMode
       ? spec.length >= 40
-        ? 2400
-        : 2000
+        ? 3200
+        : 2800
       : spec.length >= 40
-        ? 2100
-        : 1750;
+        ? 3200
+        : 2800;
 
   const seatMeshes: THREE.Mesh[] = [];
   arenaRoot.traverse((obj) => {
@@ -756,7 +756,7 @@ async function sampleSeatsFromCustomArenaAsync(
     const triStride = Math.max(1, Math.floor(triCount / 2200));
 
     for (let t = 0; t < triCount; t += triStride) {
-      if ((t & 127) === 0 && performance.now() - sliceStart >= 5) {
+      if ((t & 63) === 0 && performance.now() - sliceStart >= 5) {
         await yieldToMainFrame();
         if (isDisposed?.()) return null;
         sliceStart = performance.now();
@@ -783,7 +783,8 @@ async function sampleSeatsFromCustomArenaAsync(
       if (ceremonyMode && Math.min(a.z, b.z, c.z) > 6.5) continue;
 
       const area = area2 * 0.5;
-      const nSamples = Math.min(36, Math.max(1, Math.round((area * triStride) / cellArea)));
+      // Large low-poly seating tier quads can exceed 150m² — allow up to 600 seats per triangle!
+      const nSamples = Math.min(600, Math.max(1, Math.round((area * triStride) / cellArea)));
 
       for (let s = 0; s < nSamples; s++) {
         let u = (seqIdx * G1) % 1;
@@ -822,12 +823,14 @@ async function sampleSeatsFromCustomArenaAsync(
     return null;
   }
 
-  const allPoints = Array.from(buckets.values());
-  const worldSeats: WorldSeatSlot[] = [];
-  const step = allPoints.length > maxFans ? allPoints.length / maxFans : 1;
+  // Classify every sampled seat into north/west/east/south and prioritize Broadcast-visible stands (north/west/east)
+  // so the rear south stand never steals crowd budget from the main stands directly facing the camera!
+  const visiblePoints: WorldSeatSlot[] = [];
+  const southPoints: WorldSeatSlot[] = [];
+  const lookX = ceremonyMode ? 0 : offX;
+  const lookZ = ceremonyMode ? 0 : offZ;
 
-  for (let fi = 0; fi < allPoints.length && worldSeats.length < maxFans; fi += step) {
-    const pt = allPoints[Math.floor(fi)];
+  buckets.forEach((pt) => {
     const relX = pt.x - offX;
     const relZ = pt.z - offZ;
     const nx = Math.abs(relX) / Math.max(1, halfL);
@@ -839,18 +842,33 @@ async function sampleSeatsFromCustomArenaAsync(
     } else {
       sideKey = relX < 0 ? 'west' : 'east';
     }
-
-    const lookX = ceremonyMode ? 0 : offX;
-    const lookZ = ceremonyMode ? 0 : offZ;
-    const yaw = Math.atan2(lookX - pt.x, lookZ - pt.z);
-    worldSeats.push({
+    const slot: WorldSeatSlot = {
       sideKey,
       x: pt.x,
       y: pt.y,
       z: pt.z,
-      yaw,
-    });
-  }
+      yaw: Math.atan2(lookX - pt.x, lookZ - pt.z),
+    };
+    if (sideKey === 'south') southPoints.push(slot);
+    else visiblePoints.push(slot);
+  });
+
+  const worldSeats: WorldSeatSlot[] = [];
+  const visibleBudget = ceremonyMode ? maxFans : Math.round(maxFans * 0.82);
+  const southBudget = Math.max(0, maxFans - visibleBudget);
+
+  const pushStrided = (src: WorldSeatSlot[], budget: number) => {
+    if (src.length === 0 || budget <= 0) return;
+    const step = src.length > budget ? src.length / budget : 1;
+    let added = 0;
+    for (let fi = 0; fi < src.length && added < budget; fi += step) {
+      worldSeats.push(src[Math.floor(fi)]);
+      added++;
+    }
+  };
+
+  pushStrided(visiblePoints, visibleBudget);
+  pushStrided(southPoints, southBudget);
 
   const layout: GrandstandLayoutData = {
     bays: [],

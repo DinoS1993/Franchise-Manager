@@ -1633,8 +1633,7 @@ export function createReal3DInstancedCrowd(params: {
         // EXACT 1:1 SEAT SNAPPING onto custom full-arena GLB seat tiers (`M_Seats_Lower` / `M_Seats_Upper`)!
         for (let si = 0; si < layout.worldSeats.length; si++) {
           const seatHash = (si * 23 + 7) % 100;
-          const skipEmpty = isHomeCeremony ? seatHash < 3 : seatHash < 4;
-          if (skipEmpty) continue;
+          if (seatHash < 2) continue;
           const ws = layout.worldSeats[si];
           pushSeat(ws.sideKey, ws.x, ws.y, ws.z, ws.yaw);
         }

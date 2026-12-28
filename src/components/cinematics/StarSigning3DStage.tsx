@@ -395,9 +395,12 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       payload.athlete.sportId === 'football' ||
       payload.athlete.sportId === 'womens_football' ||
       payload.athlete.sportId === 'tennis';
-    const studioFog = new THREE.FogExp2('#050A15', 0.026);
-    const arenaFog = isOutdoorVenue ? null : new THREE.FogExp2('#040814', 0.0022);
-    scene.fog = studioFog;
+    // CRITICAL: Keep ONE persistent FogExp2 instance across all 3 acts and ONLY mutate `.density`!
+    // Setting `scene.fog = null` on Act 2 -> Act 3 toggles `#define USE_FOG` and forces Three.js to
+    // synchronously recompile EVERY shader in the scene on the cut frame!
+    const sceneFog = new THREE.FogExp2('#050A15', 0.024);
+    const arenaFogDensity = isOutdoorVenue ? 0.00001 : 0.0018;
+    scene.fog = sceneFog;
 
     // Warm the custom arena GLB binary during Act 1 so Act 3 cuts straight into the new stadium with zero delay
     preloadCustomArena(payload.athlete.sportId);
@@ -585,13 +588,15 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       arenaRoot.add(daisContactShadow);
 
       // Silently force WebGL to upload 100% of Act 3 arena textures, VBOs & crowd shaders during Act 1/2
-      // while hidden far below the studio floor so the Photo-Op -> Arena Debut cut has ZERO stutter!
+      // while hidden behind the opaque studio wall so the Photo-Op -> Arena Debut cut has ZERO stutter!
+      // Two passes: pass 1 uploads the arena GLB; pass 2 uploads the instanced 3D crowd once hydrated.
       void venueHandle.ready.then(() => {
         if (disposed || currentAct === 3) return;
+        arenaPreWarmFrames = Math.max(arenaPreWarmFrames, 1);
         window.setTimeout(() => {
           if (disposed || currentAct === 3) return;
-          arenaPreWarmFrames = 2;
-        }, 260);
+          arenaPreWarmFrames = Math.max(arenaPreWarmFrames, 1);
+        }, 700);
       });
     };
 
@@ -640,7 +645,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       }
       pressRoot.visible = !inArena;
       arenaRoot.visible = inArena;
-      scene.fog = inArena ? arenaFog : studioFog;
+      // Mutate `.density` only (never swap `scene.fog` object/null) -> ZERO WebGL shader recompiles!
+      sceneFog.density = inArena ? arenaFogDensity : 0.024;
 
       // Hide fallback desk/chair cleanly during Act 2 Photo-Op so nothing slices behind the player
       furnitureGroup.visible = actNum === 1;

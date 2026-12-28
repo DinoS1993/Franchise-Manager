@@ -1119,7 +1119,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const bgHex =
       theme === 'champions_gold' ? 0x111224 : theme === 'cyber_arena' ? 0x05131f : 0x080f1d;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.0042);
+    scene.fog = arenaSpec.isOutdoor ? null : new THREE.FogExp2(bgHex, 0.0042);
 
     const width = Math.max(320, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
