@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SportId, StadiumThemeId } from '../types/game';
 import type { GrandstandLayoutData, WorldSeatSlot } from './crowd3D';
-import { resolveAssetUrl } from './renderCore';
+import { resolveAssetUrl, yieldToMainFrame } from './renderCore';
 
 export type OutdoorTimeOfDay = 'day' | 'dusk' | 'night';
 export type TennisSurfacePreset = 'hard' | 'clay' | 'grass';
@@ -34,7 +34,7 @@ export interface CustomArenaSpec {
   ceremonyOffset: [number, number, number];
   isIndoor: boolean;
   isOutdoor: boolean;
-  /** Tuned RoomEnvironment IBL intensity so ice/hardwood/water/glass reflect cleanly without washing out turf */
+  /** Tuned RoomEnvironment IBL intensity so ice/hardwood/water/glass reflect cleanly without washing out */
   envIntensity: number;
   /** Goal line inset from halfLen along X */
   goalLineInset: number;
@@ -52,7 +52,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [0, 0, 12],
     isIndoor: false,
     isOutdoor: true,
-    envIntensity: 0.58,
+    envIntensity: 0.56,
     goalLineInset: 0.45,
     camera: {
       broadcastY: 22,
@@ -75,7 +75,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [0, 0, 12],
     isIndoor: false,
     isOutdoor: true,
-    envIntensity: 0.58,
+    envIntensity: 0.56,
     goalLineInset: 0.45,
     camera: {
       broadcastY: 22,
@@ -98,17 +98,18 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [0, 0, 3.5],
     isIndoor: true,
     isOutdoor: false,
-    envIntensity: 0.72,
+    // Lower IBL on shiny white ice & boards prevents overexposed white washout
+    envIntensity: 0.34,
     goalLineInset: 4.0,
     camera: {
-      broadcastY: 15.5,
-      broadcastZ: 22.5,
+      broadcastY: 15.0,
+      broadcastZ: 22.0,
       broadcastFollowX: 0.66,
       broadcastFollowZ: 0.36,
-      tacticalY: 34,
-      tacticalZ: 21,
+      tacticalY: 26,
+      tacticalZ: 19,
       endzoneOffsetX: 9.0,
-      endzoneY: 11.5,
+      endzoneY: 11.2,
     },
   },
   basketball: {
@@ -121,15 +122,15 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [0, 0, 0],
     isIndoor: true,
     isOutdoor: false,
-    envIntensity: 0.72,
+    envIntensity: 0.65,
     goalLineInset: 1.575,
     camera: {
       broadcastY: 10.2,
       broadcastZ: 14.2,
       broadcastFollowX: 0.52,
       broadcastFollowZ: 0.32,
-      tacticalY: 20.5,
-      tacticalZ: 12.0,
+      tacticalY: 17.5,
+      tacticalZ: 11.2,
       endzoneOffsetX: 7.5,
       endzoneY: 7.8,
     },
@@ -144,15 +145,15 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [0, 0, 0],
     isIndoor: true,
     isOutdoor: false,
-    envIntensity: 0.7,
+    envIntensity: 0.64,
     goalLineInset: 0.35,
     camera: {
       broadcastY: 13.0,
       broadcastZ: 17.5,
       broadcastFollowX: 0.6,
       broadcastFollowZ: 0.34,
-      tacticalY: 27,
-      tacticalZ: 16,
+      tacticalY: 22.5,
+      tacticalZ: 14.5,
       endzoneOffsetX: 8.5,
       endzoneY: 9.2,
     },
@@ -168,15 +169,15 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [4.6, 0, 0],
     isIndoor: true,
     isOutdoor: false,
-    envIntensity: 0.7,
+    envIntensity: 0.64,
     goalLineInset: 0,
     camera: {
       broadcastY: 7.8,
       broadcastZ: 10.8,
       broadcastFollowX: 0.42,
       broadcastFollowZ: 0.25,
-      tacticalY: 15.0,
-      tacticalZ: 8.8,
+      tacticalY: 13.5,
+      tacticalZ: 8.4,
       endzoneOffsetX: 6.5,
       endzoneY: 6.2,
     },
@@ -189,19 +190,20 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     // GLB water surface is at Y = -0.18; lifting root by +0.18 aligns water cleanly to Y = 0
     yOffset: 0.18,
     rotationY: 0,
-    // Shift behind the dry poolside ceremony deck so the pool & stands frame behind (0,0,0)
-    ceremonyOffset: [0, 0, -14.8],
+    // Slight +Z shift keeps the South stand behind the ceremony camera (+14m) while dry deck covers z=-4.3..+11.5
+    // and gleaming blue pool stretches visibly from z=-4.5..-9.5 with packed natatorium stands behind!
+    ceremonyOffset: [0, 0.14, 1.5],
     isIndoor: true,
     isOutdoor: false,
-    envIntensity: 0.74,
+    envIntensity: 0.48,
     goalLineInset: 0.35,
     camera: {
       broadcastY: 11.4,
       broadcastZ: 16.5,
       broadcastFollowX: 0.5,
       broadcastFollowZ: 0.34,
-      tacticalY: 22.5,
-      tacticalZ: 15.0,
+      tacticalY: 18.5,
+      tacticalZ: 13.5,
       endzoneOffsetX: 8.2,
       endzoneY: 8.5,
     },
@@ -217,7 +219,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     ceremonyOffset: [5.4, 0, 0],
     isIndoor: false,
     isOutdoor: true,
-    envIntensity: 0.65,
+    envIntensity: 0.6,
     goalLineInset: 0,
     camera: {
       broadcastY: 9.2,
@@ -249,9 +251,11 @@ const TENNIS_SURFACE_PALETTES: Record<TennisSurfacePreset, { main: string; apron
 };
 
 // Bounded 2-entry LRU binary cache (JS heap only — ZERO GPU VRAM retained across sports!)
-// Makes switching from 2D Broadcast -> 3D Engine or Act 1 -> Act 3 instant (0ms network wait).
 const MAX_CACHED_ARENA_BUFFERS = 2;
 const arenaBinaryCache = new Map<string, Promise<ArrayBuffer | null>>();
+
+// Pure numeric coordinate cache for sampled seat slots so repeat opens spend 0.0ms sampling geometry!
+const arenaSeatLayoutCache = new Map<string, GrandstandLayoutData | null>();
 
 function getArenaUrl(sportId: SportId): string {
   const spec = CUSTOM_ARENA_SPECS[sportId];
@@ -262,7 +266,6 @@ function fetchArenaBinary(sportId: SportId): Promise<ArrayBuffer | null> {
   const url = getArenaUrl(sportId);
   const existing = arenaBinaryCache.get(url);
   if (existing) {
-    // Refresh LRU recency
     arenaBinaryCache.delete(url);
     arenaBinaryCache.set(url, existing);
     return existing;
@@ -273,7 +276,6 @@ function fetchArenaBinary(sportId: SportId): Promise<ArrayBuffer | null> {
       const res = await fetch(url);
       if (!res.ok) return null;
       const buf = await res.arrayBuffer();
-      // Validate glTF binary magic header ('glTF' = 0x46546C67) so Vite SPA HTML fallbacks never parse as GLB
       if (buf.byteLength < 12) return null;
       const view = new DataView(buf);
       if (view.getUint32(0, true) !== 0x46546c67) return null;
@@ -387,10 +389,6 @@ function extractClubInitials(name?: string): string {
     .toUpperCase();
 }
 
-/**
- * Generates a lightweight gradient sky dome (Day, Dusk, or Night) for outdoor venues
- * so low-angle replays never expose a black void above the stadium roof.
- */
 function createOutdoorSkyDome(preset: OutdoorTimeOfDay): {
   mesh: THREE.Mesh;
   updatePreset: (next: OutdoorTimeOfDay) => void;
@@ -444,9 +442,77 @@ function createOutdoorSkyDome(preset: OutdoorTimeOfDay): {
 }
 
 /**
- * Generates a single 2-triangle transparent center-court / center-ice club crest decal
- * hovering 0.015m above (0, 0). On Hockey ice, opacity = 0.72 makes it appear glazed beneath the ice.
+ * Generates a deep ceramic tiled Olympic pool floor placed at y = -1.75m underneath the
+ * translucent `M_Pool_Water` surface so Water Polo displays genuine deep blue underwater depth,
+ * lane tiles, and 2m/5m/6m official zone cues!
  */
+function createWaterPoloBasinDepthFloor(poolLen = 30.6, poolWid = 21.6): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 768;
+  const ctx = canvas.getContext('2d')!;
+
+  // Deep Olympic Mediterranean royal-cyan gradient with darker pool edges for realistic depth
+  const grad = ctx.createRadialGradient(512, 384, 80, 512, 384, 620);
+  grad.addColorStop(0, '#0369A1');
+  grad.addColorStop(0.65, '#075985');
+  grad.addColorStop(1, '#0C4A6E');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 768);
+
+  // Ceramic mosaic tile grid
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.14)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= 1024; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 768);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= 768; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(1024, y);
+    ctx.stroke();
+  }
+
+  // Dark navy Olympic bottom swimming lane guides with T-caps
+  ctx.fillStyle = 'rgba(2, 24, 46, 0.52)';
+  const lanes = 7;
+  for (let i = 1; i <= lanes; i++) {
+    const ly = (i / (lanes + 1)) * 768;
+    ctx.fillRect(72, ly - 5, 880, 10);
+    ctx.fillRect(66, ly - 22, 12, 44);
+    ctx.fillRect(946, ly - 22, 12, 44);
+  }
+
+  // Subtle submerged field zone cues (2m red, 6m yellow, halfway white)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.fillRect(509, 24, 6, 720);
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+  ctx.fillRect(148, 24, 6, 720);
+  ctx.fillRect(870, 24, 6, 720);
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+  ctx.fillRect(284, 24, 6, 720);
+  ctx.fillRect(734, 24, 6, 720);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(poolLen, poolWid), mat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, -1.78, 0);
+  floor.name = 'FM_WaterPolo_Depth_Floor';
+  return floor;
+}
+
 function createCenterCourtCrestDecal(
   sportId: SportId,
   primaryHex: string,
@@ -535,7 +601,7 @@ function createCenterCourtCrestDecal(
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
-    opacity: isIce ? 0.72 : 0.88,
+    opacity: isIce ? 0.68 : 0.88,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -550,10 +616,6 @@ function createCenterCourtCrestDecal(
   return mesh;
 }
 
-/**
- * Shared 512×256 live stadium scoreboard texture (`flipY = false`, `SRGBColorSpace`).
- * Redraws ONLY when score, clock, or club identity changes.
- */
 function createLiveScoreboardController(): {
   texture: THREE.CanvasTexture;
   update: (data: ScoreboardData) => void;
@@ -634,7 +696,7 @@ function createLiveScoreboardController(): {
     if (key === lastKey) return;
     lastKey = key;
 
-    const bg = ctx.createLinearGradient(0, 0, 512, 256);
+    const bg = ctx.createLinearGradient(0, 0, 0, 256);
     bg.addColorStop(0, '#070D1B');
     bg.addColorStop(0.5, primaryHex || '#1D4ED8');
     bg.addColorStop(1, '#070D1B');
@@ -669,35 +731,48 @@ function createLiveScoreboardController(): {
 }
 
 /**
- * Samples world-space spectator seat positions directly from the loaded GLB's
- * `M_Seats_Lower` / `M_Seats_Upper` meshes so our instanced 3D human crowd sits cleanly
- * on the custom arena's actual tiered seating geometry!
+ * Surface-area triangle grid sampler for `M_Seats_Lower` / `M_Seats_Upper` meshes.
+ * Unlike vertex-only sampling (which clusters fans on stair edges of low-poly seat quads!),
+ * this drops a uniform 2D grid across every upward-facing seat triangle so the ENTIRE width
+ * of lower & upper seating tiers fills with dense, natural, evenly spaced 3D spectators!
  */
 function sampleSeatsFromCustomArena(
   arenaRoot: THREE.Object3D,
+  sportId: SportId,
   spec: CustomArenaSpec,
   ceremonyMode = false
 ): GrandstandLayoutData | null {
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}`;
+  if (arenaSeatLayoutCache.has(cacheKey)) {
+    return arenaSeatLayoutCache.get(cacheKey) ?? null;
+  }
+
   arenaRoot.updateMatrixWorld(true);
   const halfL = spec.length * 0.5;
   const halfW = spec.width * 0.5;
   const [offX, , offZ] = ceremonyMode ? spec.ceremonyOffset : [0, 0, 0];
 
-  // Tighter cell size in ceremony mode gives denser packed stands behind the hero / trophy podium!
-  const cellXZ = ceremonyMode
+  // Tight natural seat spacing across both lower & upper tiers
+  const spacingXZ = ceremonyMode
     ? spec.length >= 80
-      ? 1.75
+      ? 1.18
       : spec.length >= 50
-        ? 1.45
-        : 1.15
+        ? 1.02
+        : 0.88
     : spec.length >= 80
-      ? 2.3
+      ? 1.65
       : spec.length >= 50
-        ? 1.8
-        : 1.32;
-  const cellY = 0.52;
+        ? 1.38
+        : 1.08;
+  const cellY = 0.48;
   const buckets = new Map<string, { x: number; y: number; z: number }>();
-  const tmp = new THREE.Vector3();
+
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const normal = new THREE.Vector3();
 
   arenaRoot.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -709,49 +784,107 @@ function sampleSeatsFromCustomArena(
     if (!isSeatMesh) return;
 
     const pos = mesh.geometry.getAttribute('position');
-    if (!pos || pos.count === 0) return;
-    const step = Math.max(1, Math.floor(pos.count / (ceremonyMode ? 14000 : 9500)));
+    if (!pos || pos.count < 3) return;
+    const index = mesh.geometry.getIndex();
+    const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
+    // Cap triangle iterations cleanly while preserving full coverage on large meshes
+    const triStride = Math.max(1, Math.floor(triCount / 2600));
 
-    for (let i = 0; i < pos.count; i += step) {
-      tmp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      if (tmp.y < 0.35) continue;
-      // Check against the arena's shifted playing field bounds
-      const relX = tmp.x - offX;
-      const relZ = tmp.z - offZ;
-      if (Math.abs(relX) < halfL + 0.85 && Math.abs(relZ) < halfW + 0.85) continue;
-      // In ceremonies, skip seats behind the camera (+Z south stand) so 100% of fan budget packs visible stands!
-      if (ceremonyMode && tmp.z > 6.5) continue;
+    for (let t = 0; t < triCount; t += triStride) {
+      const i0 = index ? index.getX(t * 3) : t * 3;
+      const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
 
-      const gx = Math.round(tmp.x / cellXZ);
-      const gz = Math.round(tmp.z / cellXZ);
-      const gy = Math.round(tmp.y / cellY);
-      const key = `${gx}_${gy}_${gz}`;
-      const prev = buckets.get(key);
-      if (!prev || tmp.y > prev.y) {
-        buckets.set(key, { x: tmp.x, y: tmp.y, z: tmp.z });
+      a.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
+      c.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+
+      // Keep ONLY upward-facing seating deck surfaces (skip vertical walls, risers & backfaces)
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      normal.crossVectors(ab, ac);
+      const lenSq = normal.lengthSq();
+      if (lenSq < 1e-6) continue;
+      if (Math.abs(normal.y) / Math.sqrt(lenSq) < 0.32) continue;
+
+      const maxY = Math.max(a.y, b.y, c.y);
+      if (maxY < 0.35) continue;
+
+      const minX = Math.min(a.x, b.x, c.x);
+      const maxX = Math.max(a.x, b.x, c.x);
+      const minZ = Math.min(a.z, b.z, c.z);
+      const maxZ = Math.max(a.z, b.z, c.z);
+
+      // In ceremonies, skip south stands behind the camera (+Z) so 100% of fan budget packs visible tiers!
+      if (ceremonyMode && minZ > 6.5) continue;
+
+      const denom = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+      if (Math.abs(denom) < 1e-5) continue;
+      const invDenom = 1 / denom;
+
+      const gxStart = Math.floor(minX / spacingXZ);
+      const gxEnd = Math.ceil(maxX / spacingXZ);
+      const gzStart = Math.floor(minZ / spacingXZ);
+      const gzEnd = Math.ceil(maxZ / spacingXZ);
+
+      for (let gx = gxStart; gx <= gxEnd; gx++) {
+        const px = gx * spacingXZ;
+        for (let gz = gzStart; gz <= gzEnd; gz++) {
+          const pz = gz * spacingXZ;
+          if (ceremonyMode && pz > 6.5) continue;
+
+          // Exclude points inside playing surface footprint
+          const relX = px - offX;
+          const relZ = pz - offZ;
+          if (Math.abs(relX) < halfL + 0.8 && Math.abs(relZ) < halfW + 0.8) continue;
+
+          // Exact 2D barycentric inclusion in XZ plane
+          const w1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) * invDenom;
+          if (w1 < -0.02 || w1 > 1.02) continue;
+          const w2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) * invDenom;
+          if (w2 < -0.02 || w2 > 1.02) continue;
+          const w3 = 1 - w1 - w2;
+          if (w3 < -0.02 || w3 > 1.02) continue;
+
+          const py = w1 * a.y + w2 * b.y + w3 * c.y;
+          if (py < 0.35) continue;
+
+          const gy = Math.round(py / cellY);
+          const key = `${gx}_${gy}_${gz}`;
+          const prev = buckets.get(key);
+          if (!prev || py > prev.y) {
+            buckets.set(key, { x: px, y: py, z: pz });
+          }
+        }
       }
     }
   });
 
-  if (buckets.size === 0) return null;
+  if (buckets.size === 0) {
+    arenaSeatLayoutCache.set(cacheKey, null);
+    return null;
+  }
 
+  // Packed, energetic fan budgets (rendered in ~3-6 instanced draw calls!)
   const maxFans = ceremonyMode
     ? spec.length >= 80
-      ? 1750
+      ? 2400
+      : spec.length >= 50
+        ? 1750
+        : 1450
+    : spec.length >= 80
+      ? 1800
       : spec.length >= 50
         ? 1350
-        : 1050
-    : spec.length >= 80
-      ? 1350
-      : spec.length >= 50
-        ? 1050
-        : 850;
-  const allPoints = Array.from(buckets.values());
-  const stride = Math.max(1, Math.ceil(allPoints.length / maxFans));
+        : 1100;
 
+  const allPoints = Array.from(buckets.values());
+  // Deterministic stride selection so fans spread uniformly across the whole bowl even when capped
   const worldSeats: WorldSeatSlot[] = [];
-  for (let i = 0; i < allPoints.length; i += stride) {
-    const pt = allPoints[i];
+  const step = allPoints.length > maxFans ? allPoints.length / maxFans : 1;
+
+  for (let fi = 0; fi < allPoints.length && worldSeats.length < maxFans; fi += step) {
+    const pt = allPoints[Math.floor(fi)];
     const relX = pt.x - offX;
     const relZ = pt.z - offZ;
     const nx = Math.abs(relX) / Math.max(1, halfL);
@@ -763,7 +896,7 @@ function sampleSeatsFromCustomArena(
     } else {
       sideKey = relX < 0 ? 'west' : 'east';
     }
-    // Face cleanly inward toward the center stage (ceremony) or center pitch (match)
+
     const lookX = ceremonyMode ? 0 : offX;
     const lookZ = ceremonyMode ? 0 : offZ;
     const yaw = Math.atan2(lookX - pt.x, lookZ - pt.z);
@@ -776,13 +909,15 @@ function sampleSeatsFromCustomArena(
     });
   }
 
-  return {
+  const layout: GrandstandLayoutData = {
     bays: [],
     seatSlots: [],
     bayWidth: 0,
     bayDepth: 0,
     worldSeats,
   };
+  arenaSeatLayoutCache.set(cacheKey, layout);
+  return layout;
 }
 
 /**
@@ -826,8 +961,8 @@ export function disposeArena(arenaRoot: THREE.Object3D): void {
 
 /**
  * Loads and configures one of the 7 custom 3D venue GLBs from
- * `public/models/all_stadiums_and_arenas/`, supporting both Live Matches and 3D Cinematics.
- * Uses the zero-VRAM binary preloader so pre-fetched arenas parse & mount nearly instantaneously.
+ * `public/models/all_stadiums_and_arenas/`, yielding between heavy phases so animations
+ * stay silky smooth on both desktop and mobile browsers.
  */
 export async function loadCustomArena(
   params: LoadCustomArenaParams
@@ -862,6 +997,13 @@ export async function loadCustomArena(
     return null;
   }
 
+  if (isDisposed?.()) {
+    disposeArena(gltf.scene);
+    return null;
+  }
+
+  // Yield 1 frame after GLB binary parse so ongoing UI / Act 1-2 animations never stutter
+  await yieldToMainFrame();
   if (isDisposed?.()) {
     disposeArena(gltf.scene);
     return null;
@@ -908,6 +1050,7 @@ export async function loadCustomArena(
   const ledMaterials: THREE.MeshStandardMaterial[] = [];
   const waterMaterials: THREE.MeshStandardMaterial[] = [];
   const floodlightHalos: THREE.Object3D[] = [];
+  const overheadRoofNodes = new Set<THREE.Object3D>();
   let roofCenterCap: THREE.Object3D | null = null;
   let arenaJumbotron: THREE.Object3D | null = null;
 
@@ -917,14 +1060,20 @@ export async function loadCustomArena(
 
   const processedMaterials = new Set<THREE.Material>();
 
+  model.updateMatrixWorld(true);
+  const tmpBox = new THREE.Box3();
+  const tmpCenter = new THREE.Vector3();
+
   model.traverse((obj) => {
-    if (obj.name === 'Floodlight_Glow_Halos' || /Floodlight_Glow_Halos/i.test(obj.name)) {
+    const nameLower = obj.name.toLowerCase();
+    if (obj.name === 'Floodlight_Glow_Halos' || /floodlight_glow_halos/i.test(obj.name)) {
       floodlightHalos.push(obj);
     }
-    if (obj.name === 'Arena_Roof_Center_Cap' || /Arena_Roof_Center_Cap/i.test(obj.name)) {
+    if (obj.name === 'Arena_Roof_Center_Cap' || /arena_roof_center_cap/i.test(obj.name)) {
       roofCenterCap = obj;
+      overheadRoofNodes.add(obj);
     }
-    if (obj.name === 'Arena_Jumbotron' || /Arena_Jumbotron/i.test(obj.name)) {
+    if (obj.name === 'Arena_Jumbotron' || /arena_jumbotron|jumbotron/i.test(obj.name)) {
       arenaJumbotron = obj;
     }
 
@@ -935,6 +1084,34 @@ export async function loadCustomArena(
     mesh.receiveShadow = enableFloorShadows && FLOOR_RECEIVE_SHADOW_NAMES.has(mesh.name);
 
     const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const matNamesCombined = matList.map((m) => m?.name ?? '').join(' ');
+
+    // Identify ALL indoor roof/ceiling/truss/canopy meshes so Tactical & high Broadcast cameras NEVER clip into white roofs!
+    if (spec.isIndoor) {
+      const isSeatOrFloor =
+        /M_Seats_|M_Court_|M_Ice_|M_Pool_|M_Boards|M_Plexiglass/i.test(matNamesCombined) ||
+        FLOOR_RECEIVE_SHADOW_NAMES.has(mesh.name);
+      if (!isSeatOrFloor) {
+        const isNamedRoof =
+          /roof|ceiling|canopy|truss|rafter|catwalk|overhead|skylight/i.test(nameLower) ||
+          /M_Roof_Panels|M_Roof|M_Ceiling/i.test(matNamesCombined);
+        if (isNamedRoof) {
+          overheadRoofNodes.add(mesh);
+        } else {
+          tmpBox.setFromObject(mesh);
+          if (!tmpBox.isEmpty()) {
+            tmpBox.getCenter(tmpCenter);
+            const roofThresholdY = Math.max(8.5, spec.width * 0.42);
+            const overCourt =
+              Math.abs(tmpCenter.x) < spec.length * 0.65 && Math.abs(tmpCenter.z) < spec.width * 0.65;
+            if (tmpBox.min.y >= roofThresholdY && overCourt) {
+              overheadRoofNodes.add(mesh);
+            }
+          }
+        }
+      }
+    }
+
     for (const rawMat of matList) {
       if (!rawMat || processedMaterials.has(rawMat)) continue;
       processedMaterials.add(rawMat);
@@ -956,7 +1133,7 @@ export async function loadCustomArena(
         mat.color.copy(primaryCol);
         if (mat.emissive) {
           mat.emissive.copy(primaryCol);
-          mat.emissiveIntensity = Math.max(mat.emissiveIntensity ?? 0, 1.15);
+          mat.emissiveIntensity = Math.max(mat.emissiveIntensity ?? 0, 1.05);
         }
         if (mat.map) {
           mat.map.wrapS = THREE.RepeatWrapping;
@@ -979,12 +1156,29 @@ export async function loadCustomArena(
         mat.color.set('#FFFFFF');
         if (mat.emissive) {
           mat.emissive.set('#FFFFFF');
-          mat.emissiveIntensity = 0.9;
+          mat.emissiveIntensity = 0.85;
         }
         mat.roughness = 0.28;
         mat.metalness = 0.05;
         mat.needsUpdate = true;
+      } else if (matName === 'M_Ice_Surface') {
+        // Cool NHL broadcast ice — eliminates overexposed white bloom washout!
+        mat.color.set('#D2E2F2');
+        mat.roughness = Math.max(0.22, mat.roughness ?? 0.22);
+        mat.metalness = Math.min(0.1, mat.metalness ?? 0.08);
+        mat.envMapIntensity = 0.42;
+        mat.needsUpdate = true;
+      } else if (matName === 'M_Plexiglass') {
+        mat.envMapIntensity = 0.45;
       } else if (matName === 'M_Pool_Water') {
+        // Translucent rich Olympic cyan-blue water so the recessed ceramic pool basin & lanes show genuine depth!
+        mat.color.set('#0284C7');
+        mat.transparent = true;
+        mat.opacity = 0.68;
+        mat.roughness = 0.14;
+        mat.metalness = 0.08;
+        mat.envMapIntensity = 0.36;
+        mat.depthWrite = false;
         if (mat.map) {
           mat.map.wrapS = THREE.RepeatWrapping;
           mat.map.wrapT = THREE.RepeatWrapping;
@@ -995,6 +1189,7 @@ export async function loadCustomArena(
           mat.normalMap.wrapT = THREE.RepeatWrapping;
           mat.normalMap.needsUpdate = true;
         }
+        mat.needsUpdate = true;
         waterMaterials.push(mat);
       } else if (matName === 'M_Court_Hardwood' && sportId === 'basketball') {
         mat.color.set('#FFFFFF');
@@ -1026,13 +1221,29 @@ export async function loadCustomArena(
     }
   });
 
+  // Add recessed deep Olympic tiled pool floor directly beneath translucent Water Polo water surface
+  if (sportId === 'water_polo') {
+    const basinFloor = createWaterPoloBasinDepthFloor(30.6, 21.6);
+    model.add(basinFloor);
+  }
+
   root.updateMatrixWorld(true);
-  let roofHideY = 14;
+  let roofHideY = 12.5;
   if (roofCenterCap) {
     const box = new THREE.Box3().setFromObject(roofCenterCap);
-    if (!box.isEmpty()) roofHideY = box.min.y - 1.5;
+    if (!box.isEmpty()) roofHideY = Math.min(roofHideY, box.min.y - 2.0);
+  } else if (overheadRoofNodes.size > 0) {
+    let minRoofY = Infinity;
+    overheadRoofNodes.forEach((node) => {
+      const b = new THREE.Box3().setFromObject(node);
+      if (!b.isEmpty() && b.min.y < minRoofY) minRoofY = b.min.y;
+    });
+    if (Number.isFinite(minRoofY)) {
+      roofHideY = Math.max(8.5, minRoofY - 2.0);
+    }
   }
-  const jumbotronPos = new THREE.Vector3(0, 12, 0);
+
+  const jumbotronPos = new THREE.Vector3(0, 11, 0);
   if (arenaJumbotron) {
     const box = new THREE.Box3().setFromObject(arenaJumbotron);
     if (!box.isEmpty()) box.getCenter(jumbotronPos);
@@ -1052,7 +1263,6 @@ export async function loadCustomArena(
   };
   applyTimeOfDay(activeTimeOfDay);
 
-  // Center-court / center-ice club crest decal (attached to model so it stays aligned with court center)
   if (!ceremonyMode) {
     const centerDecal = createCenterCourtCrestDecal(
       sportId,
@@ -1123,7 +1333,16 @@ export async function loadCustomArena(
     }
   }
 
-  const seatLayout = sampleSeatsFromCustomArena(model, spec, ceremonyMode);
+  // Yield 1 frame before surface-area seat sampling (instant 0ms if cached!)
+  if (!arenaSeatLayoutCache.has(`${sportId}_${ceremonyMode ? 'ceremony' : 'match'}`)) {
+    await yieldToMainFrame();
+    if (isDisposed?.()) {
+      scoreboardCtrl.texture.dispose();
+      disposeArena(root);
+      return null;
+    }
+  }
+  const seatLayout = sampleSeatsFromCustomArena(model, sportId, spec, ceremonyMode);
 
   const tmpCamToCourt = new THREE.Vector3();
   const tmpCamToJumbo = new THREE.Vector3();
@@ -1169,12 +1388,15 @@ export async function loadCustomArena(
         }
       }
 
+      // Hide ALL indoor overhead roof/ceiling/truss meshes + jumbotron whenever Tactical or high camera would clip!
       if (spec.isIndoor && camera) {
-        if (roofCenterCap) {
-          roofCenterCap.visible = camera.position.y < roofHideY;
-        }
+        const hideRoof = cameraMode === 'tactical' || camera.position.y >= roofHideY;
+        overheadRoofNodes.forEach((node) => {
+          node.visible = !hideRoof;
+        });
+
         if (arenaJumbotron) {
-          if (cameraMode === 'tactical' || camera.position.y >= jumbotronPos.y - 1.5) {
+          if (cameraMode === 'tactical' || camera.position.y >= jumbotronPos.y - 2.0) {
             arenaJumbotron.visible = false;
           } else {
             tmpCamToCourt.set(0, 1.0, 0).sub(camera.position);
@@ -1182,11 +1404,11 @@ export async function loadCustomArena(
             const courtDist = tmpCamToCourt.length();
             const jumboDist = tmpCamToJumbo.length();
             let blocksView = false;
-            if (jumboDist < courtDist * 1.05 && jumboDist > 0.1) {
+            if (jumboDist < courtDist * 1.1 && jumboDist > 0.1) {
               tmpProj.copy(jumbotronPos).project(camera);
               const inFrustum =
-                Math.abs(tmpProj.x) < 0.92 && Math.abs(tmpProj.y) < 0.92 && tmpProj.z > -1 && tmpProj.z < 1;
-              if (inFrustum && tmpProj.y < 0.55) {
+                Math.abs(tmpProj.x) < 0.96 && Math.abs(tmpProj.y) < 0.96 && tmpProj.z > -1 && tmpProj.z < 1;
+              if (inFrustum && tmpProj.y < 0.65) {
                 blocksView = true;
               }
             }

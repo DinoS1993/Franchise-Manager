@@ -405,8 +405,12 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.15, 460);
     camera.position.set(0.35, 1.48, 3.65);
 
-    const renderer = createMobileRenderer(container, { exposure: 0.98, enableShadows: true });
-    const envRT = createStudioEnvironment(renderer, scene, 0.9);
+    const isHockeyVenue = payload.athlete.sportId === 'ice_hockey';
+    const renderer = createMobileRenderer(container, {
+      exposure: isHockeyVenue ? 0.88 : 0.96,
+      enableShadows: true,
+    });
+    const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.42 : 0.78);
     const activeQuality = quality ?? getGraphicsQuality();
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -416,8 +420,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
     });
 
     // Studio 3-point broadcast lighting + crisp soft hero shadow map (1024x1024) + camera flashes
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', 0.64));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.52);
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', isHockeyVenue ? 0.44 : 0.6));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', isHockeyVenue ? 1.12 : 1.46);
     keyLight.position.set(3.2, 6.8, 5.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -579,13 +583,26 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       const daisContactShadow = makeContactShadow(0.56, 0.62);
       daisContactShadow.position.set(ACT3_HERO_X, 0.186, 0);
       arenaRoot.add(daisContactShadow);
+
+      // Pre-upload & pre-compile Act 3 stadium shaders while still in Act 1/2 so the Arena Debut cut has zero lag!
+      void venueHandle.ready.then(() => {
+        if (disposed || currentAct === 3) return;
+        const wasVisible = arenaRoot.visible;
+        arenaRoot.visible = true;
+        try {
+          renderer.compile(scene, camera);
+        } catch {
+          // Safe fallback if driver skips precompile
+        }
+        arenaRoot.visible = wasVisible;
+      });
     };
 
     const arenaWarmTimer = window.setTimeout(() => {
       if (!disposed) {
         ensureArenaBuilt();
       }
-    }, 240);
+    }, 720);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];

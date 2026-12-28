@@ -890,6 +890,8 @@ function buildArticulatedAthlete(
 > {
   const root = new THREE.Group();
   const fallbackGroup = new THREE.Group();
+  // Keep capsule placeholder hidden while rigged Mixamo GLB athletes load; revealed only on offline fallback
+  fallbackGroup.visible = false;
   root.add(fallbackGroup);
 
   const jerseyMat = new THREE.MeshStandardMaterial({
@@ -1166,7 +1168,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           : theme === 'cyber_arena'
             ? 0x7dd3fc
             : 0xffffff,
-      arenaSpec.isIndoor ? 1.42 : outdoorPreset === 'day' ? 1.38 : 1.15
+      dims.isIce
+        ? 1.04
+        : dims.isPool
+          ? 1.14
+          : arenaSpec.isIndoor
+            ? 1.38
+            : outdoorPreset === 'day'
+              ? 1.35
+              : 1.15
     );
     sunLight.position.set(arenaSpec.isIndoor ? 8 : 22, arenaSpec.isIndoor ? 34 : 46, arenaSpec.isIndoor ? 12 : 26);
     if (enableFloorShadows) {
@@ -1183,13 +1193,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, arenaSpec.isIndoor ? 0.22 : 0.28);
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, dims.isIce ? 0.16 : arenaSpec.isIndoor ? 0.22 : 0.28);
     fillLight.position.set(-24, 22, -20);
     scene.add(fillLight);
 
     // All legacy procedural venue elements live inside `legacyVenueGroup` and are ONLY built lazily
     // if the sport's custom 3D venue GLB (`public/models/all_stadiums_and_arenas/*.glb`) is missing!
     setArenaReady(false);
+    setGlbStatus('checking');
     const legacyVenueGroup = new THREE.Group();
     legacyVenueGroup.name = 'LegacyProceduralVenue';
     legacyVenueGroup.visible = false;
@@ -2442,7 +2453,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           // Try next cached/bundled candidate
         }
       }
-      if (!disposed) setGlbStatus('fallback');
+      if (!disposed) {
+        for (const p of allPlayers) {
+          p.fallbackGroup.visible = true;
+        }
+        setGlbStatus('fallback');
+      }
     })();
 
     // Patterned 3D Sport Ball / Puck Texture
@@ -4230,11 +4246,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   return (
     <div className="relative h-full w-full overflow-hidden rounded-lg bg-[#060C1A]">
       <div ref={containerRef} className="h-full w-full" />
-      {!arenaReady && (
+      {(!arenaReady || glbStatus === 'checking') && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#060C1A]">
           <div className="flex items-center gap-2 rounded-lg border border-sky-400/35 bg-slate-950/95 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200 shadow-lg">
             <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
-            <span>Loading 3D Arena…</span>
+            <span>Loading 3D Match…</span>
           </div>
         </div>
       )}

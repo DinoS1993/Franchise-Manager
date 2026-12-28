@@ -137,8 +137,12 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     const camera = new THREE.PerspectiveCamera(30, width / height, 0.2, 460);
     camera.position.set(0, 1.95, 9.5);
 
-    const renderer = createMobileRenderer(container, { exposure: 0.96, enableShadows: true });
-    const envRT = createStudioEnvironment(renderer, scene, 0.85);
+    const isHockeyVenue = payload.sportId === 'ice_hockey';
+    const renderer = createMobileRenderer(container, {
+      exposure: isHockeyVenue ? 0.86 : 0.94,
+      enableShadows: true,
+    });
+    const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.4 : 0.76);
 
     // Unified Full-3D Sport Venue (loads custom GLB stadium directly + packed seat-sampled 3D crowd)
     let usedBakedVenue = false;
@@ -152,7 +156,9 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       },
     });
     scene.add(venueHandle.root);
-    void venueHandle.ready.then(() => {
+    void venueHandle.ready.then(async () => {
+      if (disposed) return;
+      await compileSceneSafe(renderer, scene, camera);
       if (!disposed) setVenueReady(true);
     });
 
@@ -164,8 +170,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     });
 
     // Balanced night championship floodlights & warm gold rim lighting + soft hero podium shadows
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', 0.58));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.44);
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', isHockeyVenue ? 0.42 : 0.56));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', isHockeyVenue ? 1.08 : 1.4);
     keyLight.position.set(4.5, 9.5, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -180,7 +186,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     keyLight.shadow.radius = 3.5;
     scene.add(keyLight);
 
-    const goldRim = new THREE.DirectionalLight('#FBBF24', 1.15);
+    const goldRim = new THREE.DirectionalLight('#FBBF24', isHockeyVenue ? 0.82 : 1.15);
     goldRim.position.set(-5.5, 7.5, -5.5);
     scene.add(goldRim);
 

@@ -633,10 +633,13 @@ export function createFull3DVenueEnvironment(params: {
       emissiveIntensity: 0.35,
       roughness: 0.3,
     });
-    const frontDeckGeo = new THREE.BoxGeometry(44, 0.8, 18.7);
-    const copingGeo = new THREE.BoxGeometry(44, 0.08, 0.42);
-    const grateGeo = new THREE.BoxGeometry(44, 0.016, 0.18);
-    const trimGeo = new THREE.BoxGeometry(44, 0.012, 0.07);
+    const deckW = includeRearAprons ? 44 : 30.8;
+    const deckD = includeRearAprons ? 18.7 : 15.4;
+    const deckCenterZ = includeRearAprons ? 5.0 : 3.5;
+    const frontDeckGeo = new THREE.BoxGeometry(deckW, 0.8, deckD);
+    const copingGeo = new THREE.BoxGeometry(deckW, 0.08, 0.42);
+    const grateGeo = new THREE.BoxGeometry(deckW, 0.016, 0.18);
+    const trimGeo = new THREE.BoxGeometry(deckW, 0.012, 0.07);
     disposables.push(
       poolDeckMat,
       copingMat,
@@ -649,7 +652,7 @@ export function createFull3DVenueEnvironment(params: {
     );
 
     const frontDeck = new THREE.Mesh(frontDeckGeo, poolDeckMat);
-    frontDeck.position.set(0, -0.4, 5.0);
+    frontDeck.position.set(0, -0.4, deckCenterZ);
     frontDeck.receiveShadow = true;
     root.add(frontDeck);
 
