@@ -30,6 +30,8 @@ export interface CustomArenaSpec {
   yOffset: number;
   /** Rotation around Y in radians (0 = playing length along X, matching our match engine) */
   rotationY: number;
+  /** Ceremony root translation so (0,0,0) podium/hero clears nets/water and frames the main grandstand closely */
+  ceremonyOffset: [number, number, number];
   isIndoor: boolean;
   isOutdoor: boolean;
   /** Tuned RoomEnvironment IBL intensity so ice/hardwood/water/glass reflect cleanly without washing out turf */
@@ -47,6 +49,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    ceremonyOffset: [0, 0, 12],
     isIndoor: false,
     isOutdoor: true,
     envIntensity: 0.58,
@@ -69,6 +72,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    ceremonyOffset: [0, 0, 12],
     isIndoor: false,
     isOutdoor: true,
     envIntensity: 0.58,
@@ -91,6 +95,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    ceremonyOffset: [0, 0, 3.5],
     isIndoor: true,
     isOutdoor: false,
     envIntensity: 0.72,
@@ -113,6 +118,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    ceremonyOffset: [0, 0, 0],
     isIndoor: true,
     isOutdoor: false,
     envIntensity: 0.72,
@@ -135,6 +141,7 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    ceremonyOffset: [0, 0, 0],
     isIndoor: true,
     isOutdoor: false,
     envIntensity: 0.7,
@@ -157,6 +164,8 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    // Offset X so (0,0,0) podium/hero stands cleanly on the open half-court clear of the X=0 net
+    ceremonyOffset: [4.6, 0, 0],
     isIndoor: true,
     isOutdoor: false,
     envIntensity: 0.7,
@@ -180,6 +189,8 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     // GLB water surface is at Y = -0.18; lifting root by +0.18 aligns water cleanly to Y = 0
     yOffset: 0.18,
     rotationY: 0,
+    // Shift behind the dry poolside ceremony deck so the pool & stands frame behind (0,0,0)
+    ceremonyOffset: [0, 0, -14.8],
     isIndoor: true,
     isOutdoor: false,
     envIntensity: 0.74,
@@ -202,6 +213,8 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
     uniformScale: 1.0,
     yOffset: 0,
     rotationY: 0,
+    // Offset X so (0,0,0) podium/hero stands cleanly on open half-court clear of the X=0 net
+    ceremonyOffset: [5.4, 0, 0],
     isIndoor: false,
     isOutdoor: true,
     envIntensity: 0.65,
@@ -235,6 +248,64 @@ const TENNIS_SURFACE_PALETTES: Record<TennisSurfacePreset, { main: string; apron
   grass: { main: '#2f7d32', apron: '#1b5e20' },
 };
 
+// Bounded 2-entry LRU binary cache (JS heap only — ZERO GPU VRAM retained across sports!)
+// Makes switching from 2D Broadcast -> 3D Engine or Act 1 -> Act 3 instant (0ms network wait).
+const MAX_CACHED_ARENA_BUFFERS = 2;
+const arenaBinaryCache = new Map<string, Promise<ArrayBuffer | null>>();
+
+function getArenaUrl(sportId: SportId): string {
+  const spec = CUSTOM_ARENA_SPECS[sportId];
+  return resolveAssetUrl(`models/all_stadiums_and_arenas/${spec.fileName}`);
+}
+
+function fetchArenaBinary(sportId: SportId): Promise<ArrayBuffer | null> {
+  const url = getArenaUrl(sportId);
+  const existing = arenaBinaryCache.get(url);
+  if (existing) {
+    // Refresh LRU recency
+    arenaBinaryCache.delete(url);
+    arenaBinaryCache.set(url, existing);
+    return existing;
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      // Validate glTF binary magic header ('glTF' = 0x46546C67) so Vite SPA HTML fallbacks never parse as GLB
+      if (buf.byteLength < 12) return null;
+      const view = new DataView(buf);
+      if (view.getUint32(0, true) !== 0x46546c67) return null;
+      return buf;
+    } catch {
+      return null;
+    }
+  })().then((buf) => {
+    if (!buf) {
+      arenaBinaryCache.delete(url);
+    }
+    return buf;
+  });
+
+  arenaBinaryCache.set(url, promise);
+  while (arenaBinaryCache.size > MAX_CACHED_ARENA_BUFFERS) {
+    const oldestKey = arenaBinaryCache.keys().next().value;
+    if (oldestKey) arenaBinaryCache.delete(oldestKey);
+    else break;
+  }
+  return promise;
+}
+
+/**
+ * Warms the browser fetch + JS binary buffer for a sport's custom 3D arena GLB ahead of time
+ * (e.g. when opening MatchCenterModal or starting Star Signing Act 1) with zero GPU VRAM cost.
+ */
+export function preloadCustomArena(sportId: SportId | 'pvp'): void {
+  const resolved: SportId = sportId === 'pvp' ? 'football' : sportId;
+  void fetchArenaBinary(resolved);
+}
+
 export interface ScoreboardData {
   homeName: string;
   awayName: string;
@@ -250,7 +321,11 @@ export interface CustomArenaHandle {
   spec: CustomArenaSpec;
   seatLayout: GrandstandLayoutData | null;
   updateScoreboard: (data: ScoreboardData) => void;
-  updateFrame: (dt: number, camera: THREE.PerspectiveCamera, cameraMode: 'broadcast' | 'tactical' | 'endzone') => void;
+  updateFrame: (
+    dt: number,
+    camera?: THREE.PerspectiveCamera,
+    cameraMode?: 'broadcast' | 'tactical' | 'endzone'
+  ) => void;
   triggerGoalLamp: (side: -1 | 1) => void;
   triggerBuzzerFlash: () => void;
   setOutdoorTimeOfDay: (preset: OutdoorTimeOfDay) => void;
@@ -268,12 +343,10 @@ export interface LoadCustomArenaParams {
   timeOfDay?: OutdoorTimeOfDay;
   tennisSurface?: TennisSurfacePreset;
   enableFloorShadows?: boolean;
+  /** Optimizes placement, scoreboard banner, and packed north/side crowd sampling for 3D cinematics */
+  ceremonyMode?: boolean;
+  ceremonyHeadline?: string;
   isDisposed?: () => boolean;
-}
-
-function getArenaUrl(sportId: SportId): string {
-  const spec = CUSTOM_ARENA_SPECS[sportId];
-  return resolveAssetUrl(`models/all_stadiums_and_arenas/${spec.fileName}`);
 }
 
 export function resolveOutdoorTimeOfDay(theme?: StadiumThemeId, explicit?: OutdoorTimeOfDay): OutdoorTimeOfDay {
@@ -392,7 +465,6 @@ function createCenterCourtCrestDecal(
   const cx = size / 2;
   const cy = size / 2;
 
-  // Outer ring
   ctx.beginPath();
   ctx.arc(cx, cy, 212, 0, Math.PI * 2);
   ctx.fillStyle = primaryHex;
@@ -403,7 +475,6 @@ function createCenterCourtCrestDecal(
   ctx.strokeStyle = primaryHex;
   ctx.stroke();
 
-  // Inner shield crest
   ctx.beginPath();
   ctx.moveTo(cx, cy - 156);
   ctx.lineTo(cx + 128, cy - 102);
@@ -423,7 +494,6 @@ function createCenterCourtCrestDecal(
   ctx.strokeStyle = '#F8FAFC';
   ctx.stroke();
 
-  // Diagonal sash
   ctx.save();
   ctx.clip();
   ctx.fillStyle = 'rgba(255,255,255,0.16)';
@@ -436,7 +506,6 @@ function createCenterCourtCrestDecal(
   ctx.fill();
   ctx.restore();
 
-  // Club initials
   const initials = extractClubInitials(homeTeamName);
   ctx.globalAlpha = 0.96;
   ctx.fillStyle = '#FFFFFF';
@@ -488,6 +557,7 @@ function createCenterCourtCrestDecal(
 function createLiveScoreboardController(): {
   texture: THREE.CanvasTexture;
   update: (data: ScoreboardData) => void;
+  renderCeremonyBanner: (clubName: string, headline: string, primaryHex: string) => void;
 } {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -506,20 +576,17 @@ function createLiveScoreboardController(): {
     if (key === lastKey) return;
     lastKey = key;
 
-    // Deep broadcast scoreboard backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, 256);
     bg.addColorStop(0, '#070D1B');
     bg.addColorStop(1, '#0F172A');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 512, 256);
 
-    // Subtle LED scanline grid
     ctx.fillStyle = 'rgba(255,255,255,0.03)';
     for (let y = 0; y < 256; y += 8) {
       ctx.fillRect(0, y, 512, 2);
     }
 
-    // Top header banner + clock
     ctx.fillStyle = '#020617';
     ctx.fillRect(0, 0, 512, 54);
     ctx.fillStyle = '#38BDF8';
@@ -536,7 +603,6 @@ function createLiveScoreboardController(): {
     ctx.textAlign = 'right';
     ctx.fillText(data.clock || 'LIVE', 492, 27);
 
-    // Home team color bar & name
     ctx.fillStyle = data.homeColor || '#2563EB';
     ctx.fillRect(16, 74, 14, 152);
     ctx.fillStyle = data.awayColor || '#DC2626';
@@ -551,13 +617,11 @@ function createLiveScoreboardController(): {
     ctx.fillText(homeLabel, 128, 102);
     ctx.fillText(awayLabel, 384, 102);
 
-    // Giant LED score numbers
     ctx.font = '900 92px "DejaVu Sans", monospace';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(String(data.homeScore), 128, 178);
     ctx.fillText(String(data.awayScore), 384, 178);
 
-    // Center divider
     ctx.fillStyle = '#FBBF24';
     ctx.font = '900 64px "DejaVu Sans", monospace';
     ctx.fillText('-', 256, 172);
@@ -565,7 +629,43 @@ function createLiveScoreboardController(): {
     texture.needsUpdate = true;
   };
 
-  return { texture, update };
+  const renderCeremonyBanner = (clubName: string, headline: string, primaryHex: string) => {
+    const key = `CEREMONY|${clubName}|${headline}|${primaryHex}`;
+    if (key === lastKey) return;
+    lastKey = key;
+
+    const bg = ctx.createLinearGradient(0, 0, 512, 256);
+    bg.addColorStop(0, '#070D1B');
+    bg.addColorStop(0.5, primaryHex || '#1D4ED8');
+    bg.addColorStop(1, '#070D1B');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 256);
+
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+    ctx.fillRect(14, 14, 484, 228);
+
+    ctx.fillStyle = '#FBBF24';
+    ctx.fillRect(14, 14, 484, 8);
+    ctx.fillRect(14, 234, 484, 8);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 24px "DejaVu Sans", Arial, sans-serif';
+    ctx.fillStyle = '#FDE047';
+    ctx.fillText(`★ ${(clubName || 'FRANCHISE CLUB').toUpperCase().slice(0, 22)} ★`, 256, 76);
+
+    ctx.font = '900 38px "DejaVu Sans", Arial, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText((headline || 'OFFICIAL CEREMONY').toUpperCase().slice(0, 20), 256, 148);
+
+    ctx.font = '700 18px "DejaVu Sans", Arial, sans-serif';
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillText('LIVE ARENA CELEBRATION', 256, 204);
+
+    texture.needsUpdate = true;
+  };
+
+  return { texture, update, renderCeremonyBanner };
 }
 
 /**
@@ -575,15 +675,27 @@ function createLiveScoreboardController(): {
  */
 function sampleSeatsFromCustomArena(
   arenaRoot: THREE.Object3D,
-  spec: CustomArenaSpec
+  spec: CustomArenaSpec,
+  ceremonyMode = false
 ): GrandstandLayoutData | null {
   arenaRoot.updateMatrixWorld(true);
   const halfL = spec.length * 0.5;
   const halfW = spec.width * 0.5;
+  const [offX, , offZ] = ceremonyMode ? spec.ceremonyOffset : [0, 0, 0];
 
-  // Coarse grid buckets to deduplicate dense seat vertices into natural 1-fan-per-seat slots
-  const cellXZ = spec.length >= 80 ? 2.4 : spec.length >= 50 ? 1.85 : 1.35;
-  const cellY = 0.55;
+  // Tighter cell size in ceremony mode gives denser packed stands behind the hero / trophy podium!
+  const cellXZ = ceremonyMode
+    ? spec.length >= 80
+      ? 1.75
+      : spec.length >= 50
+        ? 1.45
+        : 1.15
+    : spec.length >= 80
+      ? 2.3
+      : spec.length >= 50
+        ? 1.8
+        : 1.32;
+  const cellY = 0.52;
   const buckets = new Map<string, { x: number; y: number; z: number }>();
   const tmp = new THREE.Vector3();
 
@@ -598,13 +710,17 @@ function sampleSeatsFromCustomArena(
 
     const pos = mesh.geometry.getAttribute('position');
     if (!pos || pos.count === 0) return;
-    const step = Math.max(1, Math.floor(pos.count / 9000));
+    const step = Math.max(1, Math.floor(pos.count / (ceremonyMode ? 14000 : 9500)));
 
     for (let i = 0; i < pos.count; i += step) {
       tmp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      // Exclude anything inside the playing surface footprint or below ground
       if (tmp.y < 0.35) continue;
-      if (Math.abs(tmp.x) < halfL + 0.9 && Math.abs(tmp.z) < halfW + 0.9) continue;
+      // Check against the arena's shifted playing field bounds
+      const relX = tmp.x - offX;
+      const relZ = tmp.z - offZ;
+      if (Math.abs(relX) < halfL + 0.85 && Math.abs(relZ) < halfW + 0.85) continue;
+      // In ceremonies, skip seats behind the camera (+Z south stand) so 100% of fan budget packs visible stands!
+      if (ceremonyMode && tmp.z > 6.5) continue;
 
       const gx = Math.round(tmp.x / cellXZ);
       const gz = Math.round(tmp.z / cellXZ);
@@ -619,25 +735,38 @@ function sampleSeatsFromCustomArena(
 
   if (buckets.size === 0) return null;
 
-  // Cap total fans cleanly for 60 FPS mobile GPU budgets while keeping stands lively & packed
-  const maxFans = spec.length >= 80 ? 1350 : spec.length >= 50 ? 1050 : 850;
+  const maxFans = ceremonyMode
+    ? spec.length >= 80
+      ? 1750
+      : spec.length >= 50
+        ? 1350
+        : 1050
+    : spec.length >= 80
+      ? 1350
+      : spec.length >= 50
+        ? 1050
+        : 850;
   const allPoints = Array.from(buckets.values());
   const stride = Math.max(1, Math.ceil(allPoints.length / maxFans));
 
   const worldSeats: WorldSeatSlot[] = [];
   for (let i = 0; i < allPoints.length; i += stride) {
     const pt = allPoints[i];
-    const nx = Math.abs(pt.x) / Math.max(1, halfL);
-    const nz = Math.abs(pt.z) / Math.max(1, halfW);
+    const relX = pt.x - offX;
+    const relZ = pt.z - offZ;
+    const nx = Math.abs(relX) / Math.max(1, halfL);
+    const nz = Math.abs(relZ) / Math.max(1, halfW);
 
     let sideKey: WorldSeatSlot['sideKey'];
     if (nz >= nx) {
-      sideKey = pt.z < 0 ? 'north' : 'south';
+      sideKey = relZ < 0 ? 'north' : 'south';
     } else {
-      sideKey = pt.x < 0 ? 'west' : 'east';
+      sideKey = relX < 0 ? 'west' : 'east';
     }
-    // Face cleanly inward toward center pitch/court (0, 0)
-    const yaw = Math.atan2(-pt.x, -pt.z);
+    // Face cleanly inward toward the center stage (ceremony) or center pitch (match)
+    const lookX = ceremonyMode ? 0 : offX;
+    const lookZ = ceremonyMode ? 0 : offZ;
+    const yaw = Math.atan2(lookX - pt.x, lookZ - pt.z);
     worldSeats.push({
       sideKey,
       x: pt.x,
@@ -697,19 +826,8 @@ export function disposeArena(arenaRoot: THREE.Object3D): void {
 
 /**
  * Loads and configures one of the 7 custom 3D venue GLBs from
- * `public/models/all_stadiums_and_arenas/`, applying:
- *  - Exact 1:1 coordinate/scale alignment (`yOffset = +0.18` for Water Polo)
- *  - Dynamic club tinting while preserving all baked normal maps & vertex-color AO
- *  - Sport-authentic court palettes (Basketball, Volleyball FIVB, Handball EHF, Tennis Hard/Clay/Grass)
- *  - Center-court / glazed-under-ice club crest decal
- *  - Live 512×256 `M_Scoreboard_Screen` CanvasTexture
- *  - Animated scrolling `M_LED_Ribbon` & `M_Pool_Water`
- *  - Outdoor Day/Dusk/Night sky dome & `Floodlight_Glow_Halos` toggle
- *  - Indoor `Arena_Roof_Center_Cap` & `Arena_Jumbotron` frustum/height auto-hide
- *  - Hockey red goal lamp pulse & Basketball buzzer backboard rim flash
- *  - Sampled `M_Seats_Lower` / `M_Seats_Upper` coordinates for 3D animated spectators
- *
- * Returns `null` cleanly if the GLB is absent so callers can seamlessly retain procedural fallback venues.
+ * `public/models/all_stadiums_and_arenas/`, supporting both Live Matches and 3D Cinematics.
+ * Uses the zero-VRAM binary preloader so pre-fetched arenas parse & mount nearly instantaneously.
  */
 export async function loadCustomArena(
   params: LoadCustomArenaParams
@@ -725,17 +843,20 @@ export async function loadCustomArena(
     timeOfDay,
     tennisSurface,
     enableFloorShadows = false,
+    ceremonyMode = false,
+    ceremonyHeadline,
     isDisposed,
   } = params;
 
   const spec = CUSTOM_ARENA_SPECS[sportId];
-  const url = getArenaUrl(sportId);
+  const binary = await fetchArenaBinary(sportId);
+  if (!binary || isDisposed?.()) return null;
 
   let gltf: GLTF;
   try {
     const loader = new GLTFLoader();
     gltf = await new Promise<GLTF>((resolve, reject) => {
-      loader.load(url, resolve, undefined, reject);
+      loader.parse(binary.slice(0), '', resolve, reject);
     });
   } catch {
     return null;
@@ -752,7 +873,12 @@ export async function loadCustomArena(
   const model = gltf.scene;
   model.scale.setScalar(spec.uniformScale);
   model.rotation.y = spec.rotationY;
-  model.position.set(0, spec.yOffset, 0);
+  if (ceremonyMode) {
+    const [cx, cy, cz] = spec.ceremonyOffset;
+    model.position.set(cx, cy, cz);
+  } else {
+    model.position.set(0, spec.yOffset, 0);
+  }
   root.add(model);
 
   const primaryCol = new THREE.Color(primaryColor || '#2563EB');
@@ -761,15 +887,23 @@ export async function loadCustomArena(
   const roofTint = new THREE.Color('#CBD5E1').lerp(primaryCol, 0.12);
 
   const scoreboardCtrl = createLiveScoreboardController();
-  scoreboardCtrl.update({
-    homeName: homeTeamName ?? 'HOME',
-    awayName: awayTeamName ?? 'AWAY',
-    homeColor: primaryColor || '#2563EB',
-    awayColor: awayColor || '#DC2626',
-    homeScore: 0,
-    awayScore: 0,
-    clock: '00:00',
-  });
+  if (ceremonyMode) {
+    scoreboardCtrl.renderCeremonyBanner(
+      homeTeamName ?? 'FRANCHISE CLUB',
+      ceremonyHeadline ?? 'OFFICIAL CEREMONY',
+      primaryColor || '#2563EB'
+    );
+  } else {
+    scoreboardCtrl.update({
+      homeName: homeTeamName ?? 'HOME',
+      awayName: awayTeamName ?? 'AWAY',
+      homeColor: primaryColor || '#2563EB',
+      awayColor: awayColor || '#DC2626',
+      homeScore: 0,
+      awayScore: 0,
+      clock: '00:00',
+    });
+  }
 
   const ledMaterials: THREE.MeshStandardMaterial[] = [];
   const waterMaterials: THREE.MeshStandardMaterial[] = [];
@@ -784,7 +918,6 @@ export async function loadCustomArena(
   const processedMaterials = new Set<THREE.Material>();
 
   model.traverse((obj) => {
-    // Capture named toggleable nodes
     if (obj.name === 'Floodlight_Glow_Halos' || /Floodlight_Glow_Halos/i.test(obj.name)) {
       floodlightHalos.push(obj);
     }
@@ -798,7 +931,6 @@ export async function loadCustomArena(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
 
-    // Shadows: zero arena meshes cast shadows; ONLY designated playing surfaces receive shadows
     mesh.castShadow = false;
     mesh.receiveShadow = enableFloorShadows && FLOOR_RECEIVE_SHADOW_NAMES.has(mesh.name);
 
@@ -810,7 +942,6 @@ export async function loadCustomArena(
       const mat = rawMat as THREE.MeshStandardMaterial;
       const matName = mat.name ?? '';
 
-      // Preserve normalMap, map, roughnessMap, and vertexColors (COLOR_0 baked AO)!
       if (mesh.geometry?.getAttribute('color')) {
         mat.vertexColors = true;
       }
@@ -895,7 +1026,6 @@ export async function loadCustomArena(
     }
   });
 
-  // Measure roof & jumbotron heights in world space for accurate camera auto-hide
   root.updateMatrixWorld(true);
   let roofHideY = 14;
   if (roofCenterCap) {
@@ -908,7 +1038,6 @@ export async function loadCustomArena(
     if (!box.isEmpty()) box.getCenter(jumbotronPos);
   }
 
-  // Outdoor lightweight gradient sky dome + Floodlight_Glow_Halos visibility
   let skyDome: { mesh: THREE.Mesh; updatePreset: (next: OutdoorTimeOfDay) => void } | null = null;
   if (spec.isOutdoor) {
     skyDome = createOutdoorSkyDome(activeTimeOfDay);
@@ -923,24 +1052,26 @@ export async function loadCustomArena(
   };
   applyTimeOfDay(activeTimeOfDay);
 
-  // Center-court / center-ice club crest decal hovering 0.015m above (0, 0)
-  const centerDecal = createCenterCourtCrestDecal(
-    sportId,
-    primaryColor || '#2563EB',
-    `#${secondaryCol.getHexString()}`,
-    homeTeamName
-  );
-  if (centerDecal) {
-    root.add(centerDecal);
+  // Center-court / center-ice club crest decal (attached to model so it stays aligned with court center)
+  if (!ceremonyMode) {
+    const centerDecal = createCenterCourtCrestDecal(
+      sportId,
+      primaryColor || '#2563EB',
+      `#${secondaryCol.getHexString()}`,
+      homeTeamName
+    );
+    if (centerDecal) {
+      model.add(centerDecal);
+    }
   }
 
-  // Sport Event Feedback: Hockey Red Goal Lamps & Basketball Buzzer Rim Flash
+  // Match Event FX: Hockey Red Goal Lamps & Basketball Buzzer Rim Flash
   let hockeyLampLeft: THREE.MeshStandardMaterial | null = null;
   let hockeyLampRight: THREE.MeshStandardMaterial | null = null;
   let hockeyLampLeftTimer = 0;
   let hockeyLampRightTimer = 0;
 
-  if (sportId === 'ice_hockey') {
+  if (!ceremonyMode && sportId === 'ice_hockey') {
     const halfL = spec.length * 0.5;
     const lampGeo = new THREE.SphereGeometry(0.24, 12, 10);
     hockeyLampLeft = new THREE.MeshStandardMaterial({
@@ -960,7 +1091,7 @@ export async function loadCustomArena(
 
   let buzzerMat: THREE.MeshStandardMaterial | null = null;
   let buzzerTimer = 0;
-  if (sportId === 'basketball') {
+  if (!ceremonyMode && sportId === 'basketball') {
     const halfL = spec.length * 0.5;
     buzzerMat = new THREE.MeshStandardMaterial({
       color: '#7F1D1D',
@@ -992,8 +1123,7 @@ export async function loadCustomArena(
     }
   }
 
-  // Sample exact seat positions from `M_Seats_Lower` / `M_Seats_Upper` for our 3D animated crowd
-  const seatLayout = sampleSeatsFromCustomArena(model, spec);
+  const seatLayout = sampleSeatsFromCustomArena(model, spec, ceremonyMode);
 
   const tmpCamToCourt = new THREE.Vector3();
   const tmpCamToJumbo = new THREE.Vector3();
@@ -1013,10 +1143,9 @@ export async function loadCustomArena(
       buzzerTimer = 1.65;
     },
     setOutdoorTimeOfDay: applyTimeOfDay,
-    updateFrame: (dt, camera, cameraMode) => {
+    updateFrame: (dt, camera, cameraMode = 'broadcast') => {
       animClock += dt;
 
-      // 1. Smooth scrolling LED sponsor/club ribbons
       if (ledMaterials.length > 0) {
         const scrollStep = dt * 0.14;
         for (const mat of ledMaterials) {
@@ -1027,7 +1156,6 @@ export async function loadCustomArena(
         }
       }
 
-      // 2. Drifting Water Polo pool caustics & surface ripples
       if (waterMaterials.length > 0) {
         for (const mat of waterMaterials) {
           if (mat.map) {
@@ -1041,8 +1169,7 @@ export async function loadCustomArena(
         }
       }
 
-      // 3. Indoor camera roof cap & jumbotron auto-hide so high broadcast/tactical cameras never clip
-      if (spec.isIndoor) {
+      if (spec.isIndoor && camera) {
         if (roofCenterCap) {
           roofCenterCap.visible = camera.position.y < roofHideY;
         }
@@ -1050,7 +1177,6 @@ export async function loadCustomArena(
           if (cameraMode === 'tactical' || camera.position.y >= jumbotronPos.y - 1.5) {
             arenaJumbotron.visible = false;
           } else {
-            // Check if jumbotron enters the camera-to-court sightline cone
             tmpCamToCourt.set(0, 1.0, 0).sub(camera.position);
             tmpCamToJumbo.copy(jumbotronPos).sub(camera.position);
             const courtDist = tmpCamToCourt.length();
@@ -1069,19 +1195,17 @@ export async function loadCustomArena(
         }
       }
 
-      // 4. Hockey red goal lamp pulse
       if (hockeyLampLeft && hockeyLampLeftTimer > 0) {
         hockeyLampLeftTimer = Math.max(0, hockeyLampLeftTimer - dt);
-        const pulse = hockeyLampLeftTimer > 0 ? 1.8 + Math.sin(animClock * 24) * 1.4 : 0.08;
-        hockeyLampLeft.emissiveIntensity = pulse;
+        hockeyLampLeft.emissiveIntensity =
+          hockeyLampLeftTimer > 0 ? 1.8 + Math.sin(animClock * 24) * 1.4 : 0.08;
       }
       if (hockeyLampRight && hockeyLampRightTimer > 0) {
         hockeyLampRightTimer = Math.max(0, hockeyLampRightTimer - dt);
-        const pulse = hockeyLampRightTimer > 0 ? 1.8 + Math.sin(animClock * 24) * 1.4 : 0.08;
-        hockeyLampRight.emissiveIntensity = pulse;
+        hockeyLampRight.emissiveIntensity =
+          hockeyLampRightTimer > 0 ? 1.8 + Math.sin(animClock * 24) * 1.4 : 0.08;
       }
 
-      // 5. Basketball backboard buzzer red rim flash
       if (buzzerMat && buzzerTimer > 0) {
         buzzerTimer = Math.max(0, buzzerTimer - dt);
         const active = buzzerTimer > 0;

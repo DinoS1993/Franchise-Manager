@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   compileSceneSafe,
@@ -93,6 +93,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
   onAssetStatus,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [venueReady, setVenueReady] = useState(false);
   const clockRef = useRef({ elapsedMs, paused });
   clockRef.current.elapsedMs = elapsedMs;
   clockRef.current.paused = paused;
@@ -114,6 +115,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     const container = containerRef.current;
     if (!container) return;
 
+    setVenueReady(false);
     const activeClub = clubRef.current;
     let disposed = false;
     let rafId = 0;
@@ -124,16 +126,21 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#040814');
-    scene.fog = new THREE.FogExp2('#040814', 0.011);
+    const isOutdoorVenue =
+      payload.sportId === 'football' ||
+      payload.sportId === 'womens_football' ||
+      payload.sportId === 'tennis' ||
+      payload.sportId === 'pvp';
+    scene.fog = isOutdoorVenue ? null : new THREE.FogExp2('#040814', 0.0024);
 
-    // 30° broadcast telephoto lens frames the sculpted stage, squad, overhead arch & close 3D stands cleanly
-    const camera = new THREE.PerspectiveCamera(30, width / height, 0.2, 180);
+    // 30° broadcast telephoto lens frames the sculpted stage, squad, overhead arch & custom 3D stadium cleanly
+    const camera = new THREE.PerspectiveCamera(30, width / height, 0.2, 460);
     camera.position.set(0, 1.95, 9.5);
 
     const renderer = createMobileRenderer(container, { exposure: 0.96, enableShadows: true });
-    const envRT = createStudioEnvironment(renderer, scene, 0.92);
+    const envRT = createStudioEnvironment(renderer, scene, 0.85);
 
-    // Unified Full-3D Sport Venue (real 3D pitch/court/rink/pool + Cycles-baked or 3D stands + live 3D crowd)
+    // Unified Full-3D Sport Venue (loads custom GLB stadium directly + packed seat-sampled 3D crowd)
     let usedBakedVenue = false;
     const venueHandle = createFull3DVenueEnvironment({
       sportId: payload.sportId,
@@ -145,6 +152,9 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       },
     });
     scene.add(venueHandle.root);
+    void venueHandle.ready.then(() => {
+      if (!disposed) setVenueReady(true);
+    });
 
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -566,10 +576,20 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
   ]);
 
   return (
-    <div
-      ref={containerRef}
-      className="absolute inset-0 h-full w-full overflow-hidden"
-      aria-label="3D Championship Trophy Ceremony Stage"
-    />
+    <div className="absolute inset-0 h-full w-full overflow-hidden bg-[#040814]">
+      <div
+        ref={containerRef}
+        className="absolute inset-0 h-full w-full overflow-hidden"
+        aria-label="3D Championship Trophy Ceremony Stage"
+      />
+      {!venueReady && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#040814]">
+          <div className="flex items-center gap-2 rounded-lg border border-amber-400/35 bg-slate-950/95 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-200 shadow-lg">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
+            <span>Preparing Ceremony Arena…</span>
+          </div>
+        </div>
+      )}
+    </div>
   );
 });

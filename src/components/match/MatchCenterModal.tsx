@@ -41,6 +41,7 @@ import {
 } from '../../services/soundEngine';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
+import { preloadCustomArena } from '../../three/customArenaLoader';
 import { Match3DScene, type CameraMode } from './Match3DScene';
 import { MatchBroadcastView } from './MatchBroadcastView';
 import { MatchPenaltyOverlay } from './MatchPenaltyOverlay';
@@ -71,6 +72,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const division = franchise?.sports[session.sportId] ?? session.previewDivision;
   const subRules = SPORT_SUB_RULES[session.sportId];
   const formations = SPORT_FORMATIONS[session.sportId];
+
+  useEffect(() => {
+    preloadCustomArena(session.sportId);
+  }, [session.sportId]);
 
   const isReplay = session.mode === 'replay';
 

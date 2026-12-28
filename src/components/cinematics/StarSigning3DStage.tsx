@@ -23,6 +23,7 @@ import {
   loadCachedGLB,
   loadSharedAnimationClips,
 } from '../../three/playerAssetManager';
+import { preloadCustomArena } from '../../three/customArenaLoader';
 import {
   createFull3DVenueEnvironment,
   type Full3DVenueHandle,
@@ -390,11 +391,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#050A15');
+    const isOutdoorVenue =
+      payload.athlete.sportId === 'football' ||
+      payload.athlete.sportId === 'womens_football' ||
+      payload.athlete.sportId === 'tennis';
     const studioFog = new THREE.FogExp2('#050A15', 0.026);
-    const arenaFog = new THREE.FogExp2('#040814', 0.0085);
+    const arenaFog = isOutdoorVenue ? null : new THREE.FogExp2('#040814', 0.0022);
     scene.fog = studioFog;
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.15, 160);
+    // Warm the custom arena GLB binary during Act 1 so Act 3 cuts straight into the new stadium with zero delay
+    preloadCustomArena(payload.athlete.sportId);
+
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.15, 460);
     camera.position.set(0.35, 1.48, 3.65);
 
     const renderer = createMobileRenderer(container, { exposure: 0.98, enableShadows: true });
@@ -577,7 +585,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       if (!disposed) {
         ensureArenaBuilt();
       }
-    }, 520);
+    }, 240);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];

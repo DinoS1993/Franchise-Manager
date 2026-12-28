@@ -1060,6 +1060,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [modelUrl, setModelUrl] = useState<string>('/models/athlete.glb');
   const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
+  const [arenaReady, setArenaReady] = useState<boolean>(false);
   const [loadedAnims, setLoadedAnims] = useState<string[]>([]);
   const [totalClipCount, setTotalClipCount] = useState<number>(0);
   const stateRef = useRef({
@@ -1186,11 +1187,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     fillLight.position.set(-24, 22, -20);
     scene.add(fillLight);
 
-    // All legacy procedural venue elements live inside `legacyVenueGroup` so they hide cleanly
-    // the moment the sport's custom 3D venue GLB (`public/models/all_stadiums_and_arenas/*.glb`) loads!
+    // All legacy procedural venue elements live inside `legacyVenueGroup` and are ONLY built lazily
+    // if the sport's custom 3D venue GLB (`public/models/all_stadiums_and_arenas/*.glb`) is missing!
+    setArenaReady(false);
     const legacyVenueGroup = new THREE.Group();
     legacyVenueGroup.name = 'LegacyProceduralVenue';
+    legacyVenueGroup.visible = false;
     scene.add(legacyVenueGroup);
+
+    const isTennis = sportId === 'tennis';
+    const isVolleyball = sportId === 'volleyball';
 
     let customArena: CustomArenaHandle | null = null;
     const customArenaPromise = loadCustomArena({
@@ -1207,27 +1213,42 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       isDisposed: () => disposed,
     });
 
-    // Stadium Concrete Surround & Playing Surface (or Recessed 3D GLSL Olympic Pool for Water Polo!)
-    const isTennis = sportId === 'tennis';
-    const isVolleyball = sportId === 'volleyball';
-    const apron = new THREE.Mesh(
-      new THREE.BoxGeometry(dims.length + 22, 0.8, dims.width + 20),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 })
-    );
-    apron.position.y = dims.isPool ? -2.08 : -0.42;
-    legacyVenueGroup.add(apron);
-
+    // Nullable legacy fallback handles — zero CPU/GPU/network spent on them when the new GLB arena loads!
     let waterPool: WaterPool3DHandle | null = null;
-    if (dims.isPool) {
-      waterPool = createWaterPoloPool3D({
-        length: dims.length,
-        width: dims.width,
-        depth: 1.65,
-        deckBorder: 2.35,
-        showZones: true,
-      });
-      legacyVenueGroup.add(waterPool.group);
-    } else {
+    let realStands: ReturnType<typeof mountReal3DGrandstands> | null = null;
+    let fallbackSouthGroup: THREE.Group | null = null;
+    let fallbackWestGroup: THREE.Group | null = null;
+    let ledBoardSouth: THREE.Mesh | null = null;
+    let ledTex: THREE.CanvasTexture | null = null;
+    let jumbotronFixture: StadiumFixtureHandle | null = null;
+    const fixtureHandles: StadiumFixtureHandle[] = [];
+    const standDisposables: (THREE.Material | THREE.BufferGeometry | THREE.Texture)[] = [];
+
+    let legacyFallbackMounted = false;
+    const mountLegacyFallbackVenue = (): Promise<GrandstandLayoutData | null> => {
+      if (legacyFallbackMounted || disposed) {
+        return realStands ? realStands.layout : Promise.resolve(null);
+      }
+      legacyFallbackMounted = true;
+      legacyVenueGroup.visible = true;
+
+      const apron = new THREE.Mesh(
+        new THREE.BoxGeometry(dims.length + 22, 0.8, dims.width + 20),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 })
+      );
+      apron.position.y = dims.isPool ? -2.08 : -0.42;
+      legacyVenueGroup.add(apron);
+
+      if (dims.isPool) {
+        waterPool = createWaterPoloPool3D({
+          length: dims.length,
+          width: dims.width,
+          depth: 1.65,
+          deckBorder: 2.35,
+          showZones: true,
+        });
+        legacyVenueGroup.add(waterPool.group);
+      } else {
       const courtTex = createHighResSurfaceTexture(
         sportId,
         homeColor,
@@ -1247,7 +1268,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
 
     // Real 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`) — ZERO 2D billboards!
-    const standDisposables: (THREE.Material | THREE.BufferGeometry)[] = [];
     const fallbackStandsGroup = new THREE.Group();
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.86, metalness: 0.1 });
     const seatRowMat = new THREE.MeshStandardMaterial({ color: 0x0d1629, roughness: 0.78, metalness: 0.08 });
@@ -1263,8 +1283,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     standDisposables.push(concreteMat, seatRowMat, stairMat, vomitoryMat, railMat, midRibbonMat);
 
     // Clean 3D tiered concrete architectural fallback ONLY shown if no grandstand `.glb` exists on disk
-    const fallbackSouthGroup = new THREE.Group();
-    const fallbackWestGroup = new THREE.Group();
+    fallbackSouthGroup = new THREE.Group();
+    fallbackWestGroup = new THREE.Group();
     fallbackStandsGroup.add(fallbackSouthGroup, fallbackWestGroup);
 
     for (let tier = 0; tier < 5; tier++) {
@@ -1324,8 +1344,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     legacyVenueGroup.add(fallbackStandsGroup);
 
     // Mount REAL 3D Artist-Modeled Grandstands on ALL 4 SIDES (`north`, `south`, `west`, `east`)
-    // Automatically hidden when our dedicated custom arena GLB loads!
-    const realStands = mountReal3DGrandstands({
+    realStands = mountReal3DGrandstands({
       sportId,
       halfL: halfLen,
       halfW: halfWid,
@@ -1341,52 +1360,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         fallbackStandsGroup.visible = false;
       }
     });
-
-    // Prefer custom arena seat geometry for 3D animated crowd; fall back cleanly to stitched grandstands
-    const crowdLayoutPromise: Promise<GrandstandLayoutData | null> = customArenaPromise.then((loaded) => {
-      if (disposed) {
-        loaded?.dispose();
-        return null;
-      }
-      if (loaded) {
-        customArena = loaded;
-        scene.add(loaded.root);
-        legacyVenueGroup.visible = false;
-        if (loaded.spec.isOutdoor) {
-          // Clear exponential fog so the outdoor gradient sky dome shines cleanly behind stadium roofs
-          scene.fog = null;
-        }
-        const cur = stateRef.current;
-        loaded.updateScoreboard({
-          homeName: cur.homeTeamName,
-          awayName: cur.awayTeamName,
-          homeColor: cur.homeColor,
-          awayColor: cur.awayColor,
-          homeScore: cur.homeScore,
-          awayScore: cur.awayScore,
-          clock: cur.clockLabel,
-        });
-        if (loaded.seatLayout && loaded.seatLayout.worldSeats && loaded.seatLayout.worldSeats.length > 0) {
-          return loaded.seatLayout;
-        }
-      }
-      return realStands.layout;
-    });
-
-    // Mount REAL 3D Human Crowd snapped cleanly onto sampled custom arena seats (or fallback grandstand seats)
-    const realCrowd3D = createReal3DInstancedCrowd({
-      halfL: halfLen,
-      halfW: halfWid,
-      homeColor,
-      awayColor,
-      rows: 6,
-      includeSides: true,
-      includeSouth: true,
-      standGap: 3.5,
-      fanHeight: 1.52,
-      layoutPromise: crowdLayoutPromise,
-    });
-    scene.add(realCrowd3D.group);
 
     // Sculpted 3D Team Benches, Courtside Scorer's Table & Technical Dugouts along Far Touchline
     {
@@ -1590,10 +1563,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       legacyVenueGroup.add(cone);
     }
 
-    const fixtureHandles: StadiumFixtureHandle[] = [];
     // Real artist-modeled Jumbotron (`/models/stadiums/jumbotron.glb`) shown cleanly ONLY in Endzone camera
     // so it NEVER obstructs Broadcast or Tactical camera sightlines!
-    let jumbotronFixture: StadiumFixtureHandle | null = null;
     if (dims.isIndoor) {
       jumbotronFixture = mountArenaJumbotron3D({ isDisposed: () => disposed });
       legacyVenueGroup.add(jumbotronFixture.group);
@@ -1601,7 +1572,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
 
     // Crisp Broadcast Perimeter LED Sponsor Boards (Blue, Yellow, Green & White panels in sleek matte-black cabinets!)
-    const ledTex = createLedBoardTexture(renderer.capabilities.getMaxAnisotropy());
+    ledTex = createLedBoardTexture(renderer.capabilities.getMaxAnisotropy());
     const ledBoardGeo = new THREE.BoxGeometry(dims.length + 2, 0.88, 0.26);
     const ledEndGeo = new THREE.BoxGeometry(dims.width + 1.4, 0.88, 0.26);
     const ledCabinetMat = new THREE.MeshStandardMaterial({ color: 0x070d19, roughness: 0.55, metalness: 0.5 });
@@ -1621,7 +1592,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     ledBoard.position.set(0, ledBoardY, -ledBoardZ);
     legacyVenueGroup.add(ledBoard);
 
-    const ledBoardSouth = new THREE.Mesh(ledBoardGeo, ledBoardMaterials);
+    ledBoardSouth = new THREE.Mesh(ledBoardGeo, ledBoardMaterials);
     ledBoardSouth.position.set(0, ledBoardY, ledBoardZ);
     ledBoardSouth.rotation.y = Math.PI;
     ledBoardSouth.visible = false;
@@ -1867,6 +1838,55 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         legacyVenueGroup.add(tape, centerStrap, postN, postS);
       }
     }
+
+      return realStands ? realStands.layout : Promise.resolve(null);
+    };
+
+    // Mount the custom GLB arena immediately when ready; ONLY build the legacy procedural venue if the GLB is absent!
+    const crowdLayoutPromise: Promise<GrandstandLayoutData | null> = customArenaPromise.then((loaded) => {
+      if (disposed) {
+        loaded?.dispose();
+        return null;
+      }
+      if (loaded) {
+        customArena = loaded;
+        scene.add(loaded.root);
+        if (loaded.spec.isOutdoor) {
+          // Clear exponential fog so the outdoor gradient sky dome shines cleanly behind stadium roofs
+          scene.fog = null;
+        }
+        const cur = stateRef.current;
+        loaded.updateScoreboard({
+          homeName: cur.homeTeamName,
+          awayName: cur.awayTeamName,
+          homeColor: cur.homeColor,
+          awayColor: cur.awayColor,
+          homeScore: cur.homeScore,
+          awayScore: cur.awayScore,
+          clock: cur.clockLabel,
+        });
+        setArenaReady(true);
+        return loaded.seatLayout ?? null;
+      }
+      const fallbackLayout = mountLegacyFallbackVenue();
+      setArenaReady(true);
+      return fallbackLayout;
+    });
+
+    // Mount REAL 3D Human Crowd snapped cleanly onto sampled custom arena seats (or lazy fallback grandstand seats)
+    const realCrowd3D = createReal3DInstancedCrowd({
+      halfL: halfLen,
+      halfW: halfWid,
+      homeColor,
+      awayColor,
+      rows: 6,
+      includeSides: true,
+      includeSouth: true,
+      standGap: 3.5,
+      fanHeight: 1.52,
+      layoutPromise: crowdLayoutPromise,
+    });
+    scene.add(realCrowd3D.group);
 
     // Build Articulated 3D Athletes positioned from real Sport Formation Preset!
     const preset = getFormationPreset(sportId, userFormation);
@@ -3184,19 +3204,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const cur = stateRef.current;
 
       // Toggle camera-side stands & crowd so ALL 3 visible sides (Left, Far, Right) ALWAYS have
-      // full stitched 3D grandstands & 3D crowd while NEVER blocking the camera behind the viewer!
+      // full 3D crowd while NEVER blocking the camera behind the viewer!
       const isEndzoneCam = cur.cameraMode === 'endzone';
-      realStands.sides.north.visible = true;
-      realStands.sides.east.visible = true;
-      realStands.sides.south.visible = isEndzoneCam;
-      realStands.sides.west.visible = !isEndzoneCam;
+      if (realStands) {
+        realStands.sides.north.visible = true;
+        realStands.sides.east.visible = true;
+        realStands.sides.south.visible = isEndzoneCam;
+        realStands.sides.west.visible = !isEndzoneCam;
+      }
       realCrowd3D.sides.north.visible = true;
       realCrowd3D.sides.east.visible = true;
       realCrowd3D.sides.south.visible = isEndzoneCam;
       realCrowd3D.sides.west.visible = !isEndzoneCam;
-      fallbackSouthGroup.visible = isEndzoneCam;
-      fallbackWestGroup.visible = !isEndzoneCam;
-      ledBoardSouth.visible = isEndzoneCam;
+      if (fallbackSouthGroup) fallbackSouthGroup.visible = isEndzoneCam;
+      if (fallbackWestGroup) fallbackWestGroup.visible = !isEndzoneCam;
+      if (ledBoardSouth) ledBoardSouth.visible = isEndzoneCam;
       if (jumbotronFixture) {
         jumbotronFixture.group.visible = isEndzoneCam;
       }
@@ -3219,8 +3241,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         ? Boolean(cur.isPlaying && simTimeMs < tennisScorePulseUntilMs)
         : Boolean(cur.isPlaying && play?.kind === 'score' && elapsedSec >= 2.25 && elapsedSec < 4.0);
 
-      // Scroll vibrant Blue/Yellow/Green/White perimeter LED sponsor ads smoothly pre-kickoff & live
-      ledTex.offset.x = (timeMs * 0.000045) % 1;
+      // Scroll legacy perimeter LED sponsor ads ONLY when legacy fallback venue is active
+      if (ledTex) {
+        ledTex.offset.x = (timeMs * 0.000045) % 1;
+      }
 
       // Strictly freeze player movement & ball physics when paused
       if (cur.isPlaying) {
@@ -4181,7 +4205,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       trailGeo.dispose();
       trailMat.dispose();
       impactRingMat.dispose();
-      realStands.dispose();
+      realStands?.dispose();
       realCrowd3D.dispose();
       for (const fh of fixtureHandles) fh.dispose();
       for (const d of standDisposables) d.dispose();
@@ -4204,8 +4228,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-lg">
+    <div className="relative h-full w-full overflow-hidden rounded-lg bg-[#060C1A]">
       <div ref={containerRef} className="h-full w-full" />
+      {!arenaReady && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#060C1A]">
+          <div className="flex items-center gap-2 rounded-lg border border-sky-400/35 bg-slate-950/95 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200 shadow-lg">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
+            <span>Loading 3D Arena…</span>
+          </div>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"

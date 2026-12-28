@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 import type { ClubIdentity, SportId } from '../types/game';
 import { getVenueStandsTexture } from '../utils/venueArt';
-import { createReal3DInstancedCrowd, mountReal3DGrandstands } from './crowd3D';
+import {
+  createReal3DInstancedCrowd,
+  mountReal3DGrandstands,
+  type GrandstandLayoutData,
+} from './crowd3D';
+import { loadCustomArena, type CustomArenaHandle } from './customArenaLoader';
 import { createVolumetricLightCone, markSharedAsset, resolveAssetUrl } from './renderCore';
 import { createWaterPoloPool3D, type WaterPool3DHandle } from './waterPool3D';
 
 export interface Full3DVenueHandle {
   root: THREE.Group;
+  ready: Promise<boolean>;
   update: (sec: number, dt: number) => void;
   triggerCrowdReaction: (intensity?: number) => void;
   dispose: () => void;
@@ -575,30 +581,37 @@ export function createFull3DVenueEnvironment(params: {
 }): Full3DVenueHandle {
   const { sportId, club, headline, compactForCeremony = true, onBakedLoaded } = params;
   const root = new THREE.Group();
+  const resolvedSport: SportId = sportId === 'pvp' ? 'football' : sportId;
   const isPool = sportId === 'water_polo';
   const isIndoor =
     sportId === 'basketball' ||
     sportId === 'handball' ||
     sportId === 'volleyball' ||
     sportId === 'ice_hockey';
+  const isFootballCeremony = resolvedSport === 'football' || resolvedSport === 'womens_football';
 
   const scaleFactor = compactForCeremony ? (isPool || isIndoor ? 0.88 : 0.72) : 1.0;
   const halfL = (isPool ? 15 : isIndoor ? 17 : 28) * scaleFactor;
   const halfW = (isPool ? 10 : isIndoor ? 10 : 18) * scaleFactor;
+  const bowlRadius = Math.max(halfW + 1.5, isPool ? 12.6 : 11.4);
 
   const disposables: (THREE.Texture | THREE.Material | THREE.BufferGeometry)[] = [];
-
-  // 1. High-Frequency Tiled PBR Playing Surface + Razor-Sharp 3D Vector Markings
-  //    (or recessed 3D Olympic GLSL Water Pool for Water Polo!)
+  let cancelled = false;
+  let customArena: CustomArenaHandle | null = null;
   let waterPool: WaterPool3DHandle | null = null;
   let surf: ReturnType<typeof createTiledSurfaceMaps> | null = null;
+  let legacyLedTex: THREE.CanvasTexture | null = null;
+  let legacyGrandstands: ReturnType<typeof mountReal3DGrandstands> | null = null;
+  let legacyBowlMesh: THREE.Mesh | null = null;
+  let legacyStandsMat: THREE.MeshBasicMaterial | null = null;
+  const baseStandsColor = new THREE.Color('#C8D2E0');
 
-  if (isPool) {
-    // Redesign Water Polo ceremony venues so players & trophy podium stand on a SOLID dry
-    // Olympic Aquatic Center poolside promenade deck (z = -3.65..+14.35, y = 0.0), while the
-    // gleaming recessed 3D swimming pool stretches cleanly BEHIND the stage (z = -4.07..-11.07)!
+  /**
+   * Mounts the solid dry Olympic poolside ceremony deck (`y = 0.0`, `z = -4.35..+14.35`)
+   * so Water Polo heroes & trophy podium ALWAYS stand cleanly on dry tiles in front of the pool!
+   */
+  const mountDryWaterPoloCeremonyDeck = (includeRearAprons: boolean) => {
     const deckTex = getPoolCeremonyDeckTexture();
-
     const poolDeckMat = new THREE.MeshStandardMaterial({
       map: deckTex,
       roughness: 0.38,
@@ -621,8 +634,6 @@ export function createFull3DVenueEnvironment(params: {
       roughness: 0.3,
     });
     const frontDeckGeo = new THREE.BoxGeometry(44, 0.8, 18.7);
-    const rearDeckGeo = new THREE.BoxGeometry(44, 0.8, 6.2);
-    const sideDeckGeo = new THREE.BoxGeometry(10, 0.8, 6.6);
     const copingGeo = new THREE.BoxGeometry(44, 0.08, 0.42);
     const grateGeo = new THREE.BoxGeometry(44, 0.016, 0.18);
     const trimGeo = new THREE.BoxGeometry(44, 0.012, 0.07);
@@ -632,20 +643,16 @@ export function createFull3DVenueEnvironment(params: {
       grateMat,
       clubTrimMat,
       frontDeckGeo,
-      rearDeckGeo,
-      sideDeckGeo,
       copingGeo,
       grateGeo,
       trimGeo
     );
 
-    // Solid dry poolside ceremony deck (top strictly at y = 0.0 from z = -4.35 to +14.35 — clears entire r=4.1m stage!)
     const frontDeck = new THREE.Mesh(frontDeckGeo, poolDeckMat);
     frontDeck.position.set(0, -0.4, 5.0);
     frontDeck.receiveShadow = true;
     root.add(frontDeck);
 
-    // Crisp white ceramic pool lip + brushed stainless drainage grate + subtle club edge stripe
     const frontCoping = new THREE.Mesh(copingGeo, copingMat);
     frontCoping.position.set(0, -0.025, -4.56);
     frontCoping.receiveShadow = true;
@@ -655,147 +662,220 @@ export function createFull3DVenueEnvironment(params: {
     frontTrim.position.set(0, 0.004, -4.11);
     root.add(frontCoping, frontGrate, frontTrim);
 
-    // Recessed gleaming 3D Olympic swimming pool positioned cleanly BEHIND the poolside deck (z = -4.77..-11.37)
-    const poolLength = Math.max(halfL * 2, 26.4);
-    const poolWidth = 6.6;
-    const poolCenterZ = -8.07;
-    waterPool = createWaterPoloPool3D({
-      length: poolLength,
-      width: poolWidth,
-      depth: 1.55,
-      deckBorder: 0,
-      showZones: true,
-    });
-    waterPool.group.position.set(0, -0.14, poolCenterZ);
-    root.add(waterPool.group);
+    if (includeRearAprons) {
+      const rearDeckGeo = new THREE.BoxGeometry(44, 0.8, 6.2);
+      const sideDeckGeo = new THREE.BoxGeometry(10, 0.8, 6.6);
+      disposables.push(rearDeckGeo, sideDeckGeo);
+      const poolLength = Math.max(halfL * 2, 26.4);
+      const poolWidth = 6.6;
+      const poolCenterZ = -8.07;
+      waterPool = createWaterPoloPool3D({
+        length: poolLength,
+        width: poolWidth,
+        depth: 1.55,
+        deckBorder: 0,
+        showZones: true,
+      });
+      waterPool.group.position.set(0, -0.14, poolCenterZ);
+      root.add(waterPool.group);
 
-    // Matching far-side Olympic deck & side aprons framing the recessed pool cleanly up to the stands (zero overlap!)
-    const rearCoping = new THREE.Mesh(copingGeo, copingMat);
-    rearCoping.position.set(0, -0.025, -11.58);
-    const rearDeck = new THREE.Mesh(rearDeckGeo, poolDeckMat);
-    rearDeck.position.set(0, -0.4, -14.89);
-    const leftDeck = new THREE.Mesh(sideDeckGeo, poolDeckMat);
-    leftDeck.position.set(-(poolLength * 0.5 + 5), -0.4, poolCenterZ);
-    const rightDeck = new THREE.Mesh(sideDeckGeo, poolDeckMat);
-    rightDeck.position.set(poolLength * 0.5 + 5, -0.4, poolCenterZ);
-    root.add(rearCoping, rearDeck, leftDeck, rightDeck);
-  } else {
-    surf = createTiledSurfaceMaps(sportId);
-    const surfaceGeo = new THREE.PlaneGeometry(halfL * 2 + 2.4, halfW * 2 + 2.4);
-    const surfaceMat = new THREE.MeshStandardMaterial({
-      map: surf.map,
-      bumpMap: surf.bumpMap,
-      bumpScale: surf.bumpScale,
-      roughness: surf.roughness,
-      metalness: surf.metalness,
-    });
-    disposables.push(surfaceGeo, surfaceMat);
-    const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
-    surfaceMesh.rotation.x = -Math.PI / 2;
-    surfaceMesh.position.y = 0;
-    root.add(surfaceMesh);
-
-    const markingsGroup = buildCrispSportMarkings(sportId, halfL, halfW, club, disposables);
-    root.add(markingsGroup);
-  }
-
-  // Dark stadium apron surround so there is never an empty void beyond the pitch
-  const apronGeo = new THREE.PlaneGeometry(140, 140);
-  const apronMat = new THREE.MeshStandardMaterial({
-    color: isPool ? '#1E293B' : isIndoor ? '#070C17' : '#08180E',
-    roughness: isPool ? 0.34 : 0.84,
-    metalness: isPool ? 0.12 : 0.05,
-  });
-  disposables.push(apronGeo, apronMat);
-  const apron = new THREE.Mesh(apronGeo, apronMat);
-  apron.rotation.x = -Math.PI / 2;
-  apron.position.y = isPool ? -1.78 : -0.025;
-  root.add(apron);
-
-  // 2. Dynamic Club LED Perimeter Boards (UV-flipped for BackSide cylinder so text ALWAYS reads forward!)
-  const ledTex = createPerimeterLedTexture(club, headline);
-  ledTex.repeat.set(-3, 1);
-  ledTex.offset.x = 1;
-  disposables.push(ledTex);
-
-  // Curved glowing LED fascia hugging the foot of the stadium stands
-  const bowlRadius = Math.max(halfW + 1.5, isPool ? 12.6 : 11.4);
-  const bowlHeight = 13.6;
-  const rAvg = bowlRadius + 3.2;
-  const arcLen = bowlHeight * 2.5;
-  const thetaLength = Math.min(Math.PI * 1.18, arcLen / rAvg);
-  const thetaStart = Math.PI - thetaLength / 2;
-
-  const curvedLedGeo = new THREE.CylinderGeometry(
-    bowlRadius - 0.18,
-    bowlRadius - 0.18,
-    0.96,
-    64,
-    1,
-    true,
-    thetaStart - 0.12,
-    thetaLength + 0.24
-  );
-  const curvedLedMat = new THREE.MeshStandardMaterial({
-    map: ledTex,
-    emissive: new THREE.Color('#FFFFFF'),
-    emissiveMap: ledTex,
-    emissiveIntensity: 0.78,
-    roughness: 0.26,
-    side: THREE.BackSide,
-  });
-  disposables.push(curvedLedGeo, curvedLedMat);
-  const curvedLedMesh = new THREE.Mesh(curvedLedGeo, curvedLedMat);
-  curvedLedMesh.position.y = 0.48;
-  root.add(curvedLedMesh);
-
-  // Thin dark metallic front-edge safety railing capping the LED fascia
-  const railGeo = new THREE.TorusGeometry(bowlRadius - 0.22, 0.035, 8, 64, thetaLength + 0.2);
-  const railMat = new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.3, metalness: 0.85 });
-  disposables.push(railGeo, railMat);
-  const frontRail = new THREE.Mesh(railGeo, railMat);
-  frontRail.rotation.x = Math.PI / 2;
-  frontRail.rotation.z = -(Math.PI / 2 + thetaLength / 2 + 0.1);
-  frontRail.position.y = 1.02;
-  root.add(frontRail);
-
-  if (isPool) {
-    // 6 Olympic starting blocks mounted cleanly along the far pool coping (zero overlapping coping slab!)
-    const blkMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.36, metalness: 0.55 });
-    const blkTopMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.35, metalness: 0.15 });
-    const blkGeo = new THREE.BoxGeometry(0.54, 0.48, 0.62);
-    const blkTopGeo = new THREE.BoxGeometry(0.56, 0.06, 0.66);
-    disposables.push(blkMat, blkTopMat, blkGeo, blkTopGeo);
-    for (let i = 0; i < 6; i++) {
-      const bx = -7.5 + i * 3.0;
-      const blk = new THREE.Mesh(blkGeo, blkMat);
-      blk.position.set(bx, 0.24, -11.68);
-      const top = new THREE.Mesh(blkTopGeo, blkTopMat);
-      top.position.set(bx, 0.5, -11.68);
-      top.rotation.x = 0.14;
-      root.add(blk, top);
+      const rearCoping = new THREE.Mesh(copingGeo, copingMat);
+      rearCoping.position.set(0, -0.025, -11.58);
+      const rearDeck = new THREE.Mesh(rearDeckGeo, poolDeckMat);
+      rearDeck.position.set(0, -0.4, -14.89);
+      const leftDeck = new THREE.Mesh(sideDeckGeo, poolDeckMat);
+      leftDeck.position.set(-(poolLength * 0.5 + 5), -0.4, poolCenterZ);
+      const rightDeck = new THREE.Mesh(sideDeckGeo, poolDeckMat);
+      rightDeck.position.set(poolLength * 0.5 + 5, -0.4, poolCenterZ);
+      root.add(rearCoping, rearDeck, leftDeck, rightDeck);
     }
-  }
+  };
 
-  // 3A. Priority 1: Stitched Human-Scale 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`)
-  const isFootballCeremony = sportId === 'football' || sportId === 'womens_football';
+  /**
+   * Lazy legacy ceremony fallback — ONLY constructed if the sport's custom arena GLB is missing!
+   */
+  const mountLegacyCeremonyVenue = (): Promise<GrandstandLayoutData | null> => {
+    if (isPool) {
+      mountDryWaterPoloCeremonyDeck(true);
+    } else {
+      surf = createTiledSurfaceMaps(sportId);
+      const surfaceGeo = new THREE.PlaneGeometry(halfL * 2 + 2.4, halfW * 2 + 2.4);
+      const surfaceMat = new THREE.MeshStandardMaterial({
+        map: surf.map,
+        bumpMap: surf.bumpMap,
+        bumpScale: surf.bumpScale,
+        roughness: surf.roughness,
+        metalness: surf.metalness,
+      });
+      disposables.push(surfaceGeo, surfaceMat);
+      const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
+      surfaceMesh.rotation.x = -Math.PI / 2;
+      surfaceMesh.position.y = 0;
+      root.add(surfaceMesh);
+
+      const markingsGroup = buildCrispSportMarkings(sportId, halfL, halfW, club, disposables);
+      root.add(markingsGroup);
+    }
+
+    const apronGeo = new THREE.PlaneGeometry(140, 140);
+    const apronMat = new THREE.MeshStandardMaterial({
+      color: isPool ? '#1E293B' : isIndoor ? '#070C17' : '#08180E',
+      roughness: isPool ? 0.34 : 0.84,
+      metalness: isPool ? 0.12 : 0.05,
+    });
+    disposables.push(apronGeo, apronMat);
+    const apron = new THREE.Mesh(apronGeo, apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.y = isPool ? -1.78 : -0.025;
+    root.add(apron);
+
+    legacyLedTex = createPerimeterLedTexture(club, headline);
+    legacyLedTex.repeat.set(-3, 1);
+    legacyLedTex.offset.x = 1;
+    disposables.push(legacyLedTex);
+
+    const bowlHeight = 13.6;
+    const rAvg = bowlRadius + 3.2;
+    const arcLen = bowlHeight * 2.5;
+    const thetaLength = Math.min(Math.PI * 1.18, arcLen / rAvg);
+    const thetaStart = Math.PI - thetaLength / 2;
+
+    const curvedLedGeo = new THREE.CylinderGeometry(
+      bowlRadius - 0.18,
+      bowlRadius - 0.18,
+      0.96,
+      64,
+      1,
+      true,
+      thetaStart - 0.12,
+      thetaLength + 0.24
+    );
+    const curvedLedMat = new THREE.MeshStandardMaterial({
+      map: legacyLedTex,
+      emissive: new THREE.Color('#FFFFFF'),
+      emissiveMap: legacyLedTex,
+      emissiveIntensity: 0.78,
+      roughness: 0.26,
+      side: THREE.BackSide,
+    });
+    disposables.push(curvedLedGeo, curvedLedMat);
+    const curvedLedMesh = new THREE.Mesh(curvedLedGeo, curvedLedMat);
+    curvedLedMesh.position.y = 0.48;
+    root.add(curvedLedMesh);
+
+    const railGeo = new THREE.TorusGeometry(bowlRadius - 0.22, 0.035, 8, 64, thetaLength + 0.2);
+    const railMat = new THREE.MeshStandardMaterial({ color: '#64748B', roughness: 0.3, metalness: 0.85 });
+    disposables.push(railGeo, railMat);
+    const frontRail = new THREE.Mesh(railGeo, railMat);
+    frontRail.rotation.x = Math.PI / 2;
+    frontRail.rotation.z = -(Math.PI / 2 + thetaLength / 2 + 0.1);
+    frontRail.position.y = 1.02;
+    root.add(frontRail);
+
+    const ceremonyCrowdRows = isFootballCeremony ? 9 : 7;
+    const ceremonyStandHalfW = Math.max(halfW, bowlRadius - 1.2);
+    legacyGrandstands = mountReal3DGrandstands({
+      sportId,
+      halfL: Math.max(halfL, 22),
+      halfW: ceremonyStandHalfW,
+      clubPrimary: club.primaryColor,
+      includeSides: true,
+      includeSouth: false,
+      standGap: 4.0,
+      targetCrowdRows: ceremonyCrowdRows,
+      targetSeatsPerRow: isFootballCeremony ? 12 : undefined,
+    });
+    root.add(legacyGrandstands.group);
+
+    const bowlGeo = new THREE.CylinderGeometry(
+      bowlRadius + 6.4,
+      bowlRadius,
+      bowlHeight,
+      64,
+      1,
+      true,
+      thetaStart,
+      thetaLength
+    );
+    legacyStandsMat = new THREE.MeshBasicMaterial({
+      color: baseStandsColor.clone(),
+      side: THREE.BackSide,
+      toneMapped: false,
+      fog: false,
+    });
+    disposables.push(bowlGeo, legacyStandsMat);
+    legacyBowlMesh = new THREE.Mesh(bowlGeo, legacyStandsMat);
+    legacyBowlMesh.position.y = 0.88 + bowlHeight / 2;
+    root.add(legacyBowlMesh);
+
+    void legacyGrandstands.loaded.then((hasReal3DStands) => {
+      if (cancelled) return;
+      if (hasReal3DStands) {
+        if (legacyBowlMesh) legacyBowlMesh.visible = false;
+        onBakedLoaded?.();
+      } else {
+        const loader = new THREE.TextureLoader();
+        loader.load(resolveAssetUrl(getVenueStandsTexture(sportId)), (tex) => {
+          if (cancelled || !legacyStandsMat) {
+            tex.dispose();
+            return;
+          }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.repeat.x = -1;
+          tex.offset.x = 1;
+          tex.anisotropy = 4;
+          disposables.push(tex);
+          legacyStandsMat.map = tex;
+          legacyStandsMat.needsUpdate = true;
+        });
+      }
+    });
+
+    return legacyGrandstands.layout;
+  };
+
+  // Priority 1: Load the sport's dedicated custom 3D arena GLB immediately (ZERO old-stadium flash!)
+  let resolveReady!: (ok: boolean) => void;
+  const ready = new Promise<boolean>((res) => {
+    resolveReady = res;
+  });
+
+  const crowdLayoutPromise: Promise<GrandstandLayoutData | null> = loadCustomArena({
+    sportId: resolvedSport,
+    primaryColor: club.primaryColor,
+    secondaryColor: club.secondaryColor,
+    homeTeamName: club.name,
+    ceremonyMode: true,
+    ceremonyHeadline: headline,
+    timeOfDay: 'night',
+    enableFloorShadows: true,
+    isDisposed: () => cancelled,
+  }).then((loaded) => {
+    if (cancelled) {
+      loaded?.dispose();
+      resolveReady(false);
+      return null;
+    }
+    if (loaded) {
+      customArena = loaded;
+      root.add(loaded.root);
+      if (isPool) {
+        // Dry Olympic poolside tile deck directly under (0,0,0) while the new waterpolo_arena.glb pool & stands frame behind!
+        mountDryWaterPoloCeremonyDeck(false);
+      }
+      onBakedLoaded?.();
+      resolveReady(true);
+      return loaded.seatLayout ?? null;
+    }
+    const fallbackLayout = mountLegacyCeremonyVenue();
+    resolveReady(true);
+    return fallbackLayout;
+  });
+
+  // Real 3D Human Home Crowd snapped 1:1 onto the new custom arena's sampled M_Seats_Lower / M_Seats_Upper tiers!
   const ceremonyCrowdRows = isFootballCeremony ? 9 : 7;
   const ceremonyStandHalfW = Math.max(halfW, bowlRadius - 1.2);
-  const grandstands = mountReal3DGrandstands({
-    sportId,
-    halfL: Math.max(halfL, 22),
-    halfW: ceremonyStandHalfW,
-    clubPrimary: club.primaryColor,
-    includeSides: true,
-    includeSouth: false,
-    standGap: 4.0,
-    targetCrowdRows: ceremonyCrowdRows,
-    targetSeatsPerRow: isFootballCeremony ? 12 : undefined,
-  });
-  root.add(grandstands.group);
-
-  // 3B. Priority 1: Real 3D Human Crowd snapped cleanly onto sampled grandstand seats
-  //     (Home club jersey tops + jeans/trousers mixed with normal casual street clothes!)
   const crowd3D = createReal3DInstancedCrowd({
     halfL: Math.max(halfL, 22),
     halfW: ceremonyStandHalfW,
@@ -805,73 +885,27 @@ export function createFull3DVenueEnvironment(params: {
     includeSides: true,
     includeSouth: false,
     standGap: 4.0,
-    fanHeight: 1.44,
+    fanHeight: 1.48,
     isHomeCeremony: true,
-    layoutPromise: grandstands.layout,
+    layoutPromise: crowdLayoutPromise,
   });
   root.add(crowd3D.group);
 
-  // 3C. Fallback Backdrop Bowl ONLY shown if no real 3D grandstand `.glb` exists on disk
-  const bowlGeo = new THREE.CylinderGeometry(
-    bowlRadius + 6.4,
-    bowlRadius,
-    bowlHeight,
-    64,
-    1,
-    true,
-    thetaStart,
-    thetaLength
-  );
-  const baseStandsColor = new THREE.Color('#C8D2E0');
-  const standsMat = new THREE.MeshBasicMaterial({
-    color: baseStandsColor.clone(),
-    side: THREE.BackSide,
-    toneMapped: false,
-    fog: false,
-  });
-  disposables.push(bowlGeo, standsMat);
-  const bowlMesh = new THREE.Mesh(bowlGeo, standsMat);
-  bowlMesh.position.y = 0.88 + bowlHeight / 2;
-  root.add(bowlMesh);
-
-  let cancelled = false;
-  void grandstands.loaded.then((hasReal3DStands) => {
-    if (cancelled) return;
-    if (hasReal3DStands) {
-      // Hide 2D backdrop bowl cleanly so you are standing 100% inside the real 3D stadium!
-      bowlMesh.visible = false;
-      onBakedLoaded?.();
-    } else {
-      const loader = new THREE.TextureLoader();
-      loader.load(resolveAssetUrl(getVenueStandsTexture(sportId)), (tex) => {
-        if (cancelled) {
-          tex.dispose();
-          return;
-        }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.repeat.x = -1;
-        tex.offset.x = 1;
-        tex.anisotropy = 4;
-        disposables.push(tex);
-        standsMat.map = tex;
-        standsMat.needsUpdate = true;
-      });
-    }
-  });
-
-  // 4. 150 Sparkling Stadium Camera-Flash Bokeh Points across the stands
+  // Sparkling Stadium Camera-Flash Bokeh Points scattered across the stands
   const flashCount = 150;
   const flashPositions = new Float32Array(flashCount * 3);
   const flashMeta: { baseY: number; freq: number; phase: number }[] = [];
   const fRand = seededRand(4099);
+  const flashRadiusBase = isFootballCeremony ? 25 : isIndoor ? 13.5 : 15;
+  const thetaLength = Math.PI * 1.1;
+  const thetaStart = Math.PI - thetaLength / 2;
   for (let i = 0; i < flashCount; i++) {
-    const hFrac = 0.08 + fRand() * 0.58;
+    const hFrac = 0.08 + fRand() * 0.65;
     const ang = thetaStart + 0.08 + fRand() * (thetaLength - 0.16);
-    const r = bowlRadius + hFrac * 5.8 - 0.35;
+    const r = flashRadiusBase + hFrac * 9.5;
     const fx = Math.sin(ang) * r;
     const fz = Math.cos(ang) * r;
-    const fy = 1.2 + hFrac * 10.5;
+    const fy = 1.6 + hFrac * 12.5;
     flashPositions[i * 3] = fx;
     flashPositions[i * 3 + 1] = fy;
     flashPositions[i * 3 + 2] = fz;
@@ -886,7 +920,7 @@ export function createFull3DVenueEnvironment(params: {
   const flashTex = createFlashBokehTexture();
   const flashMat = new THREE.PointsMaterial({
     map: flashTex,
-    size: 0.72,
+    size: 0.78,
     transparent: true,
     opacity: 0.88,
     blending: THREE.AdditiveBlending,
@@ -900,13 +934,18 @@ export function createFull3DVenueEnvironment(params: {
 
   return {
     root,
+    ready,
     triggerCrowdReaction: (intensity = 1.0) => {
       reactionBoost = Math.min(1.5, Math.max(reactionBoost, intensity));
       crowd3D.triggerReaction(intensity);
     },
     update: (sec: number, dt: number) => {
-      // Negative offset scroll matches UV-flipped BackSide cylinder so text scrolls smoothly right-to-left
-      ledTex.offset.x = (ledTex.offset.x - dt * (0.14 + reactionBoost * 0.12) + 1) % 1;
+      if (customArena) {
+        customArena.updateFrame(dt);
+      }
+      if (legacyLedTex) {
+        legacyLedTex.offset.x = (legacyLedTex.offset.x - dt * (0.14 + reactionBoost * 0.12) + 1) % 1;
+      }
       if (surf?.animateDrift) {
         surf.map.offset.x = (surf.map.offset.x + dt * 0.04) % 1;
         surf.map.offset.y = (surf.map.offset.y + dt * 0.025) % 1;
@@ -929,9 +968,9 @@ export function createFull3DVenueEnvironment(params: {
       }
       posAttr.needsUpdate = true;
 
-      if (bowlMesh.visible) {
+      if (legacyBowlMesh?.visible && legacyStandsMat) {
         const glowMult = 1 + reactionBoost * 0.12;
-        standsMat.color.setRGB(
+        legacyStandsMat.color.setRGB(
           Math.min(1, baseStandsColor.r * glowMult),
           Math.min(1, baseStandsColor.g * glowMult),
           Math.min(1, baseStandsColor.b * glowMult)
@@ -940,8 +979,10 @@ export function createFull3DVenueEnvironment(params: {
     },
     dispose: () => {
       cancelled = true;
+      customArena?.dispose();
+      customArena = null;
       waterPool?.dispose();
-      grandstands.dispose();
+      legacyGrandstands?.dispose();
       crowd3D.dispose();
       for (const d of disposables) d.dispose();
     },
