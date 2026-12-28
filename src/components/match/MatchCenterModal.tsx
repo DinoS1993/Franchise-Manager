@@ -901,8 +901,15 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     {match.homeTeamName}
                   </span>
                 </div>
-                <div className="rounded bg-slate-900 px-2 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
-                  {liveHomeScore} – {liveAwayScore}
+                <div className="flex items-center gap-1 rounded bg-slate-900 px-2 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
+                  {(config.matchFormat === 'sets' || config.matchFormat === 'club_tie') && (
+                    <span className="text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      {config.matchFormat === 'sets' ? 'SETS' : 'TIE'}
+                    </span>
+                  )}
+                  <span>
+                    {liveHomeScore} – {liveAwayScore}
+                  </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <span className="max-w-[80px] truncate font-display text-xs font-bold uppercase text-white">

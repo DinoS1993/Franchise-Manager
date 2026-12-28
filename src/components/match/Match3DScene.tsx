@@ -162,19 +162,19 @@ function getVenueDimensions(sportId: SportId): VenueDimensions {
   const spec = CUSTOM_ARENA_SPECS[sportId];
   switch (sportId) {
     case 'basketball':
-      return { length: spec.length, width: spec.width, playersPerSide: 5, ballRadius: 0.24, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 5, ballRadius: 0.145, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'volleyball':
-      return { length: spec.length, width: spec.width, playersPerSide: 6, ballRadius: 0.2, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 6, ballRadius: 0.125, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'handball':
-      return { length: spec.length, width: spec.width, playersPerSide: 7, ballRadius: 0.17, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 7, ballRadius: 0.11, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
     case 'water_polo':
-      return { length: spec.length, width: spec.width, playersPerSide: 7, ballRadius: 0.2, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 7, ballRadius: 0.125, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
     case 'tennis':
-      return { length: spec.length, width: spec.width, playersPerSide: 2, ballRadius: 0.15, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
+      return { length: spec.length, width: spec.width, playersPerSide: 2, ballRadius: 0.075, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
     case 'ice_hockey':
       return { length: spec.length, width: spec.width, playersPerSide: 6, ballRadius: 0.11, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
     default:
-      return { length: spec.length, width: spec.width, playersPerSide: 11, ballRadius: 0.24, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
+      return { length: spec.length, width: spec.width, playersPerSide: 11, ballRadius: 0.18, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
   }
 }
 
@@ -2816,6 +2816,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       shotX: number;
       shotZ: number;
       goalX: number;
+      goalY: number;
       goalZ: number;
       clearX: number;
       clearZ: number;
@@ -3418,14 +3419,74 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     resetTrailAt(0, dims.ballRadius, 0);
 
     const resetToKickoffFormation = (kickoffHome: boolean, nowMs: number) => {
-      // Called silently at the exact opaque peak of Option A's 0.38s TV broadcast wipe
+      // Called silently at the exact opaque peak of Option A's TV broadcast wipe
+      goalFlash.intensity = 0;
+      impactRingMat.opacity = 0;
+
+      if (isTennis) {
+        const isDoublesNow = getTennisDoublesActive(stateRef.current.latestEvent);
+        tennisServeHome = kickoffHome;
+        for (const p of allPlayers) {
+          p.root.position.set(p.baseX, 0, p.baseZ);
+          p.prevX = p.baseX;
+          p.prevZ = p.baseZ;
+          p.vx = 0;
+          p.vz = 0;
+          p.swingImpulse = 0;
+          p.root.rotation.y = p.isHome ? Math.PI / 2 : -Math.PI / 2;
+        }
+        let nextKind: TennisShot3D['kind'] = 'serve';
+        if (pendingTennisOutcome && pendingTennisOutcome.kind === 'ace') {
+          tennisServeHome = pendingTennisOutcome.sideHome;
+          nextKind = 'ace';
+          pendingTennisOutcome = null;
+        }
+        tennisShot = launchTennisShot({
+          fromHome: tennisServeHome,
+          kind: nextKind,
+          isDoubles: isDoublesNow,
+          startMs: nowMs,
+        });
+        ball.position.set(tennisShot.fromX, tennisShot.fromY, tennisShot.fromZ);
+        resetTrailAt(tennisShot.fromX, tennisShot.fromY, tennisShot.fromZ);
+        camFocusX = 0;
+        camFocusZ = 0;
+        return;
+      }
+
+      if (isVolleyball) {
+        volleyServeHome = kickoffHome;
+        for (const p of allPlayers) {
+          p.root.position.set(p.baseX, 0, p.baseZ);
+          p.prevX = p.baseX;
+          p.prevZ = p.baseZ;
+          p.vx = 0;
+          p.vz = 0;
+          p.root.rotation.y = p.isHome ? Math.PI / 2 : -Math.PI / 2;
+        }
+        let nextServeTouch: VolleyballArc3D['touch'] = 'serve';
+        if (pendingVolleyOutcome && pendingVolleyOutcome.kind === 'ace') {
+          volleyServeHome = pendingVolleyOutcome.sideHome;
+          nextServeTouch = 'ace';
+          pendingVolleyOutcome = null;
+        }
+        volleyArc = launchVolleyballArc({
+          fromHome: volleyServeHome,
+          touch: nextServeTouch,
+          startMs: nowMs,
+        });
+        ball.position.set(volleyArc.fromX, volleyArc.fromY, volleyArc.fromZ);
+        resetTrailAt(volleyArc.fromX, volleyArc.fromY, volleyArc.fromZ);
+        camFocusX = 0;
+        camFocusZ = 0;
+        return;
+      }
+
       attackingHome = kickoffHome;
       activePlay = null;
       ballFlight = null;
       ballInFlight = false;
       pendingTurnover = null;
-      goalFlash.intensity = 0;
-      impactRingMat.opacity = 0;
 
       const mirror = kickoffHome ? 1 : -1;
       for (const p of allPlayers) {
@@ -3692,17 +3753,32 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
         const dir = attHome ? 1 : -1;
         const laneSeed = (evHash % 3) - 1; // -1, 0, 1
+        const heightSeed = evHash % 3; // 0, 1, 2
         const shotPoints = nextEv.points ?? 1;
+        // Aim strictly DEEP INSIDE each sport's true goal mouth & beneath the crossbar (never beside the post!)
         const goalX = dims.hasHoops
           ? dir * (halfLen - arenaSpec.goalLineInset)
-          : dir *
-            (halfLen -
-              (dims.isIce
-                ? Math.max(0.5, arenaSpec.goalLineInset - 0.25)
-                : Math.max(0.45, arenaSpec.goalLineInset)));
+          : dims.isIce
+            ? dir * (halfLen - arenaSpec.goalLineInset + 0.72)
+            : isHandball || dims.isPool
+              ? dir * (halfLen + 0.65)
+              : dir * (halfLen + 1.05);
+        const goalY = dims.hasHoops
+          ? 3.06
+          : dims.isIce
+            ? 0.24 + (heightSeed % 2) * 0.24
+            : dims.isPool
+              ? 0.36 + (heightSeed % 2) * 0.22
+              : isHandball
+                ? 0.72 + heightSeed * 0.26
+                : 0.85 + heightSeed * 0.32;
         const goalZ = dims.hasHoops
           ? 0
-          : laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
+          : dims.isIce
+            ? laneSeed * 0.42
+            : isHandball || dims.isPool
+              ? laneSeed * 0.88
+              : laneSeed * 2.15;
         const shotX = dims.hasHoops
           ? shotPoints === 3
             ? dir * (halfLen * 0.44)
@@ -3744,6 +3820,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           shotX,
           shotZ,
           goalX,
+          goalY,
           goalZ,
           clearX,
           clearZ,
@@ -3953,7 +4030,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const play = activePlay;
       const isScorePulse = isTennis
         ? Boolean(cur.isPlaying && simTimeMs < tennisScorePulseUntilMs)
-        : Boolean(cur.isPlaying && play?.kind === 'score' && play.phase === 'celebrate');
+        : isVolleyball
+          ? Boolean(cur.isPlaying && simTimeMs < volleyScorePulseUntilMs)
+          : Boolean(cur.isPlaying && play?.kind === 'score' && play.phase === 'celebrate');
 
       // Scroll legacy perimeter LED sponsor ads ONLY when legacy fallback venue is active
       if (ledTex) {
@@ -3964,7 +4043,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       if (cur.isPlaying) {
         const speedScale =
           isTennis || isVolleyball
-            ? 1.0
+            ? cur.playbackSpeed >= 4
+              ? 1.85
+              : cur.playbackSpeed >= 2
+                ? 1.35
+                : cur.playbackSpeed <= 0.5
+                  ? 0.8
+                  : 1.0
             : cur.playbackSpeed >= 4
               ? 2.15
               : cur.playbackSpeed >= 2
@@ -4045,22 +4130,21 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             );
             carrier = u < 0.35 ? shot.hitter : shot.receiver;
           } else if (isPointEnding && simTimeMs < shot.pointOverUntilMs) {
-            // Brief winner roll-out & crowd celebration before next serve
+            // Brief winner roll-out & crowd celebration before TV wipe to next set highlight
             const settle = 1 - Math.exp(-5 * dt);
             bx += (shot.targetX - bx) * settle;
             bz += (shot.targetZ - bz) * settle;
             by += (dims.ballRadius - by) * settle;
           } else {
-            // Strike immediately back ACROSS THE NET (or open fresh Serve after Winner/Ace)!
+            // Strike immediately back ACROSS THE NET (or crisp TV wipe into next set highlight's serve)!
             if (isPointEnding) {
-              tennisServeHome = !tennisServeHome;
-              tennisShot = launchTennisShot({
-                fromHome: tennisServeHome,
-                kind: 'serve',
-                isDoubles: isDoublesRubber,
-                startMs: simTimeMs,
-              });
-              resetTrailAt(tennisShot.fromX, tennisShot.fromY, tennisShot.fromZ);
+              if (!broadcastWipe.active) {
+                broadcastWipe.active = true;
+                broadcastWipe.startRealMs = timeMs;
+                broadcastWipe.durMs = 320;
+                broadcastWipe.swapped = false;
+                broadcastWipe.kickoffHome = !tennisServeHome;
+              }
             } else {
               const nextFromHome = !shot.fromHome;
               let nextKind: TennisShot3D['kind'] = 'rally';
@@ -4074,10 +4158,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 isDoubles: isDoublesRubber,
                 startMs: simTimeMs,
               });
+              bx = tennisShot.fromX;
+              by = tennisShot.fromY;
+              bz = tennisShot.fromZ;
             }
-            bx = tennisShot.fromX;
-            by = tennisShot.fromY;
-            bz = tennisShot.fromZ;
           }
 
           // Animate court-bounce chalk/gold ring & goal flash decay
@@ -4268,19 +4352,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             // Advance cleanly through authentic 3-touch Volleyball sequence:
             // serve/spike -> opponent dig -> same-side set -> jump-spike/kill/block!
             if (isPointEnding) {
-              volleyServeHome = arc.touch === 'block_win' ? !arc.fromHome : arc.fromHome;
-              let nextServeTouch: VolleyballArc3D['touch'] = 'serve';
-              if (pendingVolleyOutcome && pendingVolleyOutcome.kind === 'ace') {
-                volleyServeHome = pendingVolleyOutcome.sideHome;
-                nextServeTouch = 'ace';
-                pendingVolleyOutcome = null;
+              if (!broadcastWipe.active) {
+                const nextServeHome = arc.touch === 'block_win' ? !arc.fromHome : arc.fromHome;
+                broadcastWipe.active = true;
+                broadcastWipe.startRealMs = timeMs;
+                broadcastWipe.durMs = 320;
+                broadcastWipe.swapped = false;
+                broadcastWipe.kickoffHome = nextServeHome;
               }
-              volleyArc = launchVolleyballArc({
-                fromHome: volleyServeHome,
-                touch: nextServeTouch,
-                startMs: simTimeMs,
-              });
-              resetTrailAt(volleyArc.fromX, volleyArc.fromY, volleyArc.fromZ);
             } else if (arc.touch === 'serve' || arc.touch === 'spike') {
               // Receiver digs the ball up to their Setter!
               volleyArc = launchVolleyballArc({
@@ -5023,16 +5102,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             bz = livePlay.shotOriginZ + (livePlay.goalZ - livePlay.shotOriginZ) * u;
             const peak = dims.hasHoops
               ? livePlay.shotPoints === 3
-                ? 2.75
-                : 1.65
+                ? 2.65
+                : 1.55
               : dims.isIce
-                ? 0.36
+                ? 0.22
                 : isHandball
-                  ? 0.62
+                  ? 0.42
                   : dims.isPool
-                    ? 0.92
-                    : 2.15;
-            const endY = dims.hasHoops ? 3.18 : dims.isIce ? ballRestY + 0.18 : dims.isPool ? 0.95 : 1.22;
+                    ? 0.48
+                    : 1.15;
+            const endY = livePlay.goalY;
             by = livePlay.shotOriginY + (endY - livePlay.shotOriginY) * rawU + Math.sin(rawU * Math.PI) * peak;
             trailMat.color.setHex(livePlay.kind === 'score' ? 0xfacc15 : 0x38bdf8);
             impactRingMat.opacity = 0;

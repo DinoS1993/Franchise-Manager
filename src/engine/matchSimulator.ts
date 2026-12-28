@@ -1378,6 +1378,10 @@ function simulateSetsMatch(
     const target = setNumber === setsToWin * 2 - 1 ? targetDecider : targetRegular;
     let hPts = 0;
     let aPts = 0;
+    let emittedEarly = false;
+    let emittedMid = false;
+    let emittedCrunch = false;
+    let emittedSetPt = false;
 
     while (
       (hPts < target && aPts < target) ||
@@ -1387,30 +1391,54 @@ function simulateSetsMatch(
       if (homePoint) hPts += 1;
       else aPts += 1;
 
-      // Capture exciting midpoint & crunch-time play-by-play beats
       const totalPts = hPts + aPts;
-      if (totalPts === 12 || totalPts === 26 || (Math.max(hPts, aPts) === target - 1 && totalPts % 2 === 0)) {
+      const isDecider = target === targetDecider;
+      const earlyTrigger = !emittedEarly && totalPts === (isDecider ? 5 : 8);
+      const midTrigger = !emittedMid && totalPts === (isDecider ? 11 : 18);
+      const crunchTrigger = !emittedCrunch && totalPts === (isDecider ? 18 : 30);
+      const setPtTrigger =
+        !emittedSetPt &&
+        Math.max(hPts, aPts) === target - 1 &&
+        Math.abs(hPts - aPts) <= 4;
+
+      if (earlyTrigger || midTrigger || crunchTrigger || setPtTrigger) {
+        if (earlyTrigger) emittedEarly = true;
+        if (midTrigger) emittedMid = true;
+        if (crunchTrigger) emittedCrunch = true;
+        if (setPtTrigger) emittedSetPt = true;
+
         const side: 'home' | 'away' = homePoint ? 'home' : 'away';
         const isUserSide = (homePoint && userIsHome) || (!homePoint && !userIsHome);
-        const actor = pickActorName(isUserSide, starters, 'attack', rng);
+        const isBlockMoment = midTrigger && rng.chance(0.5);
+        const actor = pickActorName(isUserSide, starters, isBlockMoment ? 'defense' : 'attack', rng);
         const prev = scorerCounts.get(actor);
-        scorerCounts.set(actor, { team: side, points: (prev?.points ?? 0) + rng.int(3, 6) });
+        scorerCounts.set(actor, { team: side, points: (prev?.points ?? 0) + rng.int(2, 4) });
+
+        const tag = setPtTrigger ? 'SET PT' : crunchTrigger ? 'CRUNCH' : midTrigger ? 'MID' : 'OPEN';
+        const baseText = isBlockMoment
+          ? formatTemplate(rng.pick(config.commentaryTemplates.defense), {
+              actor,
+              team: homePoint ? homeTeam.name : awayTeam.name,
+              opponent: homePoint ? awayTeam.name : homeTeam.name,
+            })
+          : formatTemplate(rng.pick(config.commentaryTemplates.score), {
+              actor,
+              team: homePoint ? homeTeam.name : awayTeam.name,
+              opponent: homePoint ? awayTeam.name : homeTeam.name,
+            });
 
         events.push({
           id: createId('ev', rng),
-          clock: `S${setNumber} (${hPts}-${aPts})`,
+          clock: `S${setNumber} · ${hPts}–${aPts}`,
           period: setNumber,
           team: side,
-          type: 'score',
+          type: isBlockMoment ? 'defense' : 'score',
           actorName: actor,
-          points: 1,
           homeScore: homeSets,
           awayScore: awaySets,
-          text: formatTemplate(rng.pick(config.commentaryTemplates.score), {
-            actor,
-            team: homePoint ? homeTeam.name : awayTeam.name,
-            opponent: homePoint ? awayTeam.name : homeTeam.name,
-          }),
+          text: setPtTrigger
+            ? `SET POINT! ${baseText} (${hPts}–${aPts})`
+            : `[${tag}] ${baseText} (${hPts}–${aPts})`,
         });
       }
       if (hPts > 40 || aPts > 40) break;
@@ -1426,12 +1454,32 @@ function simulateSetsMatch(
       away: aPts,
     });
 
+    const winSide: 'home' | 'away' = homeWonSet ? 'home' : 'away';
+    const isUserSetWin = (homeWonSet && userIsHome) || (!homeWonSet && !userIsHome);
+    const closer = pickActorName(isUserSetWin, starters, 'attack', rng);
+    const prevCloser = scorerCounts.get(closer);
+    scorerCounts.set(closer, { team: winSide, points: (prevCloser?.points ?? 0) + 2 });
     const winnerTeam = homeWonSet ? homeTeam.name : awayTeam.name;
+
+    // Decisive Set-Clinching Highlight Point (points: 1 = +1 Set won!)
     events.push({
       id: createId('ev', rng),
-      clock: `End S${setNumber}`,
+      clock: `S${setNumber} · ${hPts}–${aPts}`,
       period: setNumber,
-      team: homeWonSet ? 'home' : 'away',
+      team: winSide,
+      type: 'score',
+      actorName: closer,
+      points: 1,
+      homeScore: homeSets,
+      awayScore: awaySets,
+      text: `SET ${setNumber} CLINCHED! ${closer} slams down the set winner (${hPts}–${aPts}) for ${winnerTeam}!`,
+    });
+
+    events.push({
+      id: createId('ev', rng),
+      clock: `End S${setNumber} (${hPts}–${aPts})`,
+      period: setNumber,
+      team: winSide,
       type: 'period_end',
       homeScore: homeSets,
       awayScore: awaySets,
@@ -1512,7 +1560,7 @@ function simulateClubTieMatch(
 
   events.push({
     id: createId('ev', rng),
-    clock: 'Court 1',
+    clock: 'R1 · S1 0–0',
     period: 1,
     team: 'neutral',
     type: 'kickoff',
@@ -1541,25 +1589,121 @@ function simulateClubTieMatch(
     const straightSets = rng.chance(0.62);
     const s1Loser = rng.int(2, 5);
     const s2Loser = rng.int(3, 6);
-    const s1 = homeWinsRubber ? `6-${s1Loser}` : `${s1Loser}-6`;
-    const s2 = straightSets
+    const s1H = homeWinsRubber ? 6 : s1Loser;
+    const s1A = homeWinsRubber ? s1Loser : 6;
+    const s2H = straightSets
       ? homeWinsRubber
-        ? `${s2Loser === 6 ? 7 : 6}-${s2Loser === 6 ? 5 : s2Loser}`
-        : `${s2Loser === 6 ? 5 : s2Loser}-${s2Loser === 6 ? 7 : 6}`
+        ? s2Loser === 6
+          ? 7
+          : 6
+        : s2Loser === 6
+          ? 5
+          : s2Loser
       : homeWinsRubber
-        ? `4-6`
-        : `6-4`;
-    const s3 = straightSets ? '' : homeWinsRubber ? `, 6-${rng.int(3, 5)}` : `, ${rng.int(3, 5)}-6`;
+        ? 4
+        : 6;
+    const s2A = straightSets
+      ? homeWinsRubber
+        ? s2Loser === 6
+          ? 5
+          : s2Loser
+        : s2Loser === 6
+          ? 7
+          : 6
+      : homeWinsRubber
+        ? 6
+        : 4;
+    const s3Loser = rng.int(3, 5);
+    const s3H = homeWinsRubber ? 6 : s3Loser;
+    const s3A = homeWinsRubber ? s3Loser : 6;
+
+    const s1 = `${s1H}-${s1A}`;
+    const s2 = `${s2H}-${s2A}`;
+    const s3 = straightSets ? '' : `, ${s3H}-${s3A}`;
     const setScoreStr = `${s1}, ${s2}${s3}`;
+
+    const side: 'home' | 'away' = homeWinsRubber ? 'home' : 'away';
+    const oppSide: 'home' | 'away' = homeWinsRubber ? 'away' : 'home';
+    const isUserWinner = (homeWinsRubber && userIsHome) || (!homeWinsRubber && !userIsHome);
+    const winnerActor =
+      isUserWinner && userAthlete
+        ? userAthlete.name
+        : pickActorName(isUserWinner, starters, 'attack', rng);
+    const oppActor = pickActorName(!isUserWinner, starters, 'defense', rng);
+    const winTeamName = homeWinsRubber ? homeTeam.name : awayTeam.name;
+    const loseTeamName = homeWinsRubber ? awayTeam.name : homeTeam.name;
+
+    // Emit multiple key highlights per set inside this Rubber (Break Points, Set Points, Clutch Saves, Match Point!)
+    const s1BreakH = homeWinsRubber ? Math.min(4, s1H - 1) : Math.max(2, s1H - 1);
+    const s1BreakA = homeWinsRubber ? Math.max(2, s1A - 1) : Math.min(4, s1A - 1);
+    events.push({
+      id: createId('ev', rng),
+      clock: `R${r + 1} · S1 ${s1BreakH}–${s1BreakA}`,
+      period: r + 1,
+      team: side,
+      type: 'score',
+      actorName: winnerActor,
+      homeScore: homeRubbers,
+      awayScore: awayRubbers,
+      text: `${label} · BREAK POINT! ${winnerActor} rips a cross-court winner to break serve (${s1BreakH}–${s1BreakA})!`,
+    });
+
+    events.push({
+      id: createId('ev', rng),
+      clock: `R${r + 1} · S1 ${s1H}–${s1A}`,
+      period: r + 1,
+      team: side,
+      type: 'score',
+      actorName: winnerActor,
+      homeScore: homeRubbers,
+      awayScore: awayRubbers,
+      text: `${label} · SET 1! ${winnerActor} fires an ace down the T to seal Set 1 (${s1H}–${s1A}) for ${winTeamName}!`,
+    });
+
+    if (straightSets) {
+      const s2MidH = Math.max(3, s2H - 1);
+      const s2MidA = Math.max(3, s2A - 1);
+      events.push({
+        id: createId('ev', rng),
+        clock: `R${r + 1} · S2 ${s2MidH}–${s2MidA}`,
+        period: r + 1,
+        team: oppSide,
+        type: 'defense',
+        actorName: oppActor,
+        homeScore: homeRubbers,
+        awayScore: awayRubbers,
+        text: `${label} · CLUTCH SAVE! ${oppActor} fights off break point with a sharp passing shot down the line (${s2MidH}–${s2MidA})!`,
+      });
+    } else {
+      events.push({
+        id: createId('ev', rng),
+        clock: `R${r + 1} · S2 ${s2H}–${s2A}`,
+        period: r + 1,
+        team: oppSide,
+        type: 'score',
+        actorName: oppActor,
+        homeScore: homeRubbers,
+        awayScore: awayRubbers,
+        text: `${label} · SET 2 FIGHTBACK! ${oppActor} steals Set 2 (${s2H}–${s2A}) for ${loseTeamName} — forcing a deciding 3rd set!`,
+      });
+      events.push({
+        id: createId('ev', rng),
+        clock: `R${r + 1} · S3 ${Math.max(3, s3H - 1)}–${Math.max(2, s3A - 1)}`,
+        period: r + 1,
+        team: side,
+        type: 'score',
+        actorName: winnerActor,
+        homeScore: homeRubbers,
+        awayScore: awayRubbers,
+        text: `${label} · DECIDING SET BREAK! ${winnerActor} crushes a return winner to seize control in Set 3!`,
+      });
+    }
 
     if (homeWinsRubber) homeRubbers += 1;
     else awayRubbers += 1;
 
-    const side: 'home' | 'away' = homeWinsRubber ? 'home' : 'away';
-    const isUserWinner = (homeWinsRubber && userIsHome) || (!homeWinsRubber && !userIsHome);
-    const actor = isUserWinner && userAthlete ? userAthlete.name : pickActorName(isUserWinner, starters, 'attack', rng);
-    const prev = scorerCounts.get(actor);
-    scorerCounts.set(actor, { team: side, points: (prev?.points ?? 0) + 1 });
+    const prev = scorerCounts.get(winnerActor);
+    scorerCounts.set(winnerActor, { team: side, points: (prev?.points ?? 0) + 1 });
 
     periodScores.push({
       label: `R${r + 1}`,
@@ -1570,19 +1714,19 @@ function simulateClubTieMatch(
 
     events.push({
       id: createId('ev', rng),
-      clock: label,
+      clock: `R${r + 1} · MATCH PT`,
       period: r + 1,
       team: side,
       type: 'score',
-      actorName: actor,
+      actorName: winnerActor,
       points: 1,
       homeScore: homeRubbers,
       awayScore: awayRubbers,
-      text: `${formatTemplate(rng.pick(config.commentaryTemplates.score), {
-        actor,
-        team: homeWinsRubber ? homeTeam.name : awayTeam.name,
-        opponent: homeWinsRubber ? awayTeam.name : homeTeam.name,
-      })} (${setScoreStr})`,
+      text: `${label} (${setScoreStr}) — MATCH POINT! ${formatTemplate(rng.pick(config.commentaryTemplates.score), {
+        actor: winnerActor,
+        team: winTeamName,
+        opponent: loseTeamName,
+      })}`,
     });
   }
 
