@@ -11,10 +11,19 @@ import {
   pickSquadModelEntries,
   preloadPlayerModels,
 } from '../../three/playerAssetManager';
-import { createReal3DInstancedCrowd, mountReal3DGrandstands } from '../../three/crowd3D';
+import { createReal3DInstancedCrowd, mountReal3DGrandstands, type GrandstandLayoutData } from '../../three/crowd3D';
+import {
+  CUSTOM_ARENA_SPECS,
+  loadCustomArena,
+  resolveOutdoorTimeOfDay,
+  type CustomArenaHandle,
+  type OutdoorTimeOfDay,
+  type TennisSurfacePreset,
+} from '../../three/customArenaLoader';
 import {
   compileSceneSafe,
   createStudioEnvironment,
+  getGraphicsQuality,
   makeContactShadow,
   markSharedAsset,
   yieldToMainFrame,
@@ -113,13 +122,22 @@ function getPersistedCustomGlbUrl(): Promise<string | null> {
 interface Match3DSceneProps {
   sportId: SportId;
   homeColor: string;
+  homeSecondaryColor?: string;
   awayColor: string;
+  homeTeamName?: string;
+  awayTeamName?: string;
+  homeScore?: number;
+  awayScore?: number;
+  clockLabel?: string;
+  isFinished?: boolean;
   userIsHome: boolean;
   userTactic: TacticStyle;
   userFormation?: string;
   cameraMode: CameraMode;
   cameraZoom?: number;
   theme: StadiumThemeId;
+  timeOfDay?: OutdoorTimeOfDay;
+  tennisSurface?: TennisSurfacePreset;
   latestEvent: MatchEvent | null;
   isPlaying: boolean;
 }
@@ -139,21 +157,22 @@ interface VenueDimensions {
 }
 
 function getVenueDimensions(sportId: SportId): VenueDimensions {
+  const spec = CUSTOM_ARENA_SPECS[sportId];
   switch (sportId) {
     case 'basketball':
-      return { length: 30, width: 17, playersPerSide: 5, ballRadius: 0.24, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 5, ballRadius: 0.24, ballColor: 0xea580c, hasNetCenter: false, hasHoops: true, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'volleyball':
-      return { length: 24, width: 14, playersPerSide: 6, ballRadius: 0.2, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 6, ballRadius: 0.2, ballColor: 0xfef08a, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: true };
     case 'handball':
-      return { length: 34, width: 18, playersPerSide: 7, ballRadius: 0.17, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 7, ballRadius: 0.17, ballColor: 0xf59e0b, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: true };
     case 'water_polo':
-      return { length: 32, width: 18, playersPerSide: 7, ballRadius: 0.2, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 7, ballRadius: 0.2, ballColor: 0xfacc15, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: true, isIce: false, isIndoor: true };
     case 'tennis':
-      return { length: 26, width: 13, playersPerSide: 2, ballRadius: 0.15, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
+      return { length: spec.length, width: spec.width, playersPerSide: 2, ballRadius: 0.15, ballColor: 0xbef264, hasNetCenter: true, hasHoops: false, hasGoals: false, isPool: false, isIce: false, isIndoor: false };
     case 'ice_hockey':
-      return { length: 38, width: 19, playersPerSide: 6, ballRadius: 0.11, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
+      return { length: spec.length, width: spec.width, playersPerSide: 6, ballRadius: 0.11, ballColor: 0x0f172a, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: true, isIndoor: true };
     default:
-      return { length: 48, width: 30, playersPerSide: 11, ballRadius: 0.24, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
+      return { length: spec.length, width: spec.width, playersPerSide: 11, ballRadius: 0.24, ballColor: 0xffffff, hasNetCenter: false, hasHoops: false, hasGoals: true, isPool: false, isIce: false, isIndoor: false };
   }
 }
 
@@ -1018,13 +1037,22 @@ function buildArticulatedAthlete(
 export const Match3DScene: React.FC<Match3DSceneProps> = ({
   sportId,
   homeColor,
+  homeSecondaryColor,
   awayColor,
+  homeTeamName,
+  awayTeamName,
+  homeScore = 0,
+  awayScore = 0,
+  clockLabel = '00:00',
+  isFinished = false,
   userIsHome,
   userTactic,
   userFormation,
   cameraMode,
   cameraZoom = 1,
   theme,
+  timeOfDay,
+  tennisSurface,
   latestEvent,
   isPlaying,
 }) => {
@@ -1041,6 +1069,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     gestureZoom: 1,
     latestEvent,
     isPlaying,
+    isFinished,
+    homeTeamName: homeTeamName ?? 'HOME',
+    awayTeamName: awayTeamName ?? 'AWAY',
+    homeColor,
+    awayColor,
+    homeScore,
+    awayScore,
+    clockLabel,
     eventPulseAt: 0,
     lastEventId: '',
   });
@@ -1052,6 +1088,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     stateRef.current.gestureZoom = 1;
   }
   stateRef.current.isPlaying = isPlaying;
+  stateRef.current.isFinished = isFinished;
+  stateRef.current.homeTeamName = homeTeamName ?? 'HOME';
+  stateRef.current.awayTeamName = awayTeamName ?? 'AWAY';
+  stateRef.current.homeColor = homeColor;
+  stateRef.current.awayColor = awayColor;
+  stateRef.current.homeScore = homeScore;
+  stateRef.current.awayScore = awayScore;
+  stateRef.current.clockLabel = clockLabel;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
     stateRef.current.lastEventId = latestEvent.id;
     stateRef.current.latestEvent = latestEvent;
@@ -1063,6 +1107,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     if (!container) return;
 
     let disposed = false;
+    const arenaSpec = CUSTOM_ARENA_SPECS[sportId];
     const dims = getVenueDimensions(sportId);
     const halfLen = dims.length / 2;
     const halfWid = dims.width / 2;
@@ -1071,45 +1116,96 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const bgHex =
       theme === 'champions_gold' ? 0x111224 : theme === 'cyber_arena' ? 0x05131f : 0x080f1d;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.0052);
+    scene.fog = new THREE.FogExp2(bgHex, 0.0042);
 
     const width = Math.max(320, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
     // 37° broadcast telephoto lens eliminates wide-angle mobile fisheye and brings players/pitch closer
-    const camera = new THREE.PerspectiveCamera(37, width / height, 0.5, 280);
-    camera.position.set(0, dims.length * 0.36, dims.width * 0.78);
+    const camera = new THREE.PerspectiveCamera(37, width / height, 0.5, 460);
+    camera.position.set(0, arenaSpec.camera.broadcastY, arenaSpec.camera.broadcastZ);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Keep mobile pixelRatio strictly <= 1.5 for locked 60 FPS on high-DPI phones (e.g. S24 Ultra)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
-    // Athletes & ball use lightweight radial contact shadows — skip full-stadium real-time shadow map pass
-    renderer.shadowMap.enabled = false;
+    // Enable lightweight player-only shadow map ONLY in High quality mode; Performance mode stays 100% contact-shadow
+    const enableFloorShadows = getGraphicsQuality() === 'high';
+    renderer.shadowMap.enabled = enableFloorShadows;
+    if (enableFloorShadows) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.94;
+    renderer.toneMappingExposure = 0.96;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Subtle HDR Studio / Stadium Reflections (kept low so night turf stays rich deep emerald!)
-    const envRT = createStudioEnvironment(renderer, scene, 0.25);
+    // Single shared PMREM RoomEnvironment for crisp ice/hardwood/water/plexiglass/steel reflections
+    const envRT = createStudioEnvironment(renderer, scene, arenaSpec.envIntensity);
 
-    // Rich Night Stadium Lighting
+    // Broadcast Contrast Lighting (bright focused key on court/pitch, moderate ambient so upper stands recede)
+    const outdoorPreset = resolveOutdoorTimeOfDay(theme, timeOfDay);
     const hemi = new THREE.HemisphereLight(
-      theme === 'champions_gold' ? 0xfef3c7 : theme === 'cyber_arena' ? 0xbae6fd : 0xcbd5e1,
+      arenaSpec.isOutdoor && outdoorPreset === 'day'
+        ? 0xe0f2fe
+        : theme === 'champions_gold'
+          ? 0xfef3c7
+          : theme === 'cyber_arena'
+            ? 0xbae6fd
+            : 0xcbd5e1,
       0x020617,
-      0.42
+      arenaSpec.isIndoor ? 0.36 : outdoorPreset === 'day' ? 0.58 : 0.42
     );
     scene.add(hemi);
 
     const sunLight = new THREE.DirectionalLight(
-      theme === 'champions_gold' ? 0xfde68a : theme === 'cyber_arena' ? 0x7dd3fc : 0xffffff,
-      1.05
+      arenaSpec.isOutdoor && outdoorPreset === 'dusk'
+        ? 0xfde68a
+        : theme === 'champions_gold'
+          ? 0xfde68a
+          : theme === 'cyber_arena'
+            ? 0x7dd3fc
+            : 0xffffff,
+      arenaSpec.isIndoor ? 1.42 : outdoorPreset === 'day' ? 1.38 : 1.15
     );
-    sunLight.position.set(18, 42, 24);
+    sunLight.position.set(arenaSpec.isIndoor ? 8 : 22, arenaSpec.isIndoor ? 34 : 46, arenaSpec.isIndoor ? 12 : 26);
+    if (enableFloorShadows) {
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(1024, 1024);
+      const shadowSpan = Math.min(58, Math.max(halfLen, halfWid) + 6);
+      sunLight.shadow.camera.left = -shadowSpan;
+      sunLight.shadow.camera.right = shadowSpan;
+      sunLight.shadow.camera.top = shadowSpan;
+      sunLight.shadow.camera.bottom = -shadowSpan;
+      sunLight.shadow.camera.near = 4;
+      sunLight.shadow.camera.far = 140;
+      sunLight.shadow.bias = -0.0006;
+    }
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.28);
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, arenaSpec.isIndoor ? 0.22 : 0.28);
     fillLight.position.set(-24, 22, -20);
     scene.add(fillLight);
+
+    // All legacy procedural venue elements live inside `legacyVenueGroup` so they hide cleanly
+    // the moment the sport's custom 3D venue GLB (`public/models/all_stadiums_and_arenas/*.glb`) loads!
+    const legacyVenueGroup = new THREE.Group();
+    legacyVenueGroup.name = 'LegacyProceduralVenue';
+    scene.add(legacyVenueGroup);
+
+    let customArena: CustomArenaHandle | null = null;
+    const customArenaPromise = loadCustomArena({
+      sportId,
+      primaryColor: homeColor,
+      secondaryColor: homeSecondaryColor,
+      homeTeamName,
+      awayTeamName,
+      awayColor,
+      theme,
+      timeOfDay,
+      tennisSurface,
+      enableFloorShadows,
+      isDisposed: () => disposed,
+    });
 
     // Stadium Concrete Surround & Playing Surface (or Recessed 3D GLSL Olympic Pool for Water Polo!)
     const isTennis = sportId === 'tennis';
@@ -1119,7 +1215,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 })
     );
     apron.position.y = dims.isPool ? -2.08 : -0.42;
-    scene.add(apron);
+    legacyVenueGroup.add(apron);
 
     let waterPool: WaterPool3DHandle | null = null;
     if (dims.isPool) {
@@ -1130,7 +1226,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         deckBorder: 2.35,
         showZones: true,
       });
-      scene.add(waterPool.group);
+      legacyVenueGroup.add(waterPool.group);
     } else {
       const courtTex = createHighResSurfaceTexture(
         sportId,
@@ -1147,7 +1243,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         })
       );
       surface.rotation.x = -Math.PI / 2;
-      scene.add(surface);
+      legacyVenueGroup.add(surface);
     }
 
     // Real 3D Grandstands (`venue-*.glb` or `stadium-grandstand.glb` / `indoor-grandstand.glb`) — ZERO 2D billboards!
@@ -1225,10 +1321,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const midRibbon = new THREE.Mesh(midRibbonGeo, midRibbonMat);
     midRibbon.position.set(0, 6.2, -(halfWid + 9.2));
     fallbackStandsGroup.add(frontRail, midRibbon);
-    scene.add(fallbackStandsGroup);
+    legacyVenueGroup.add(fallbackStandsGroup);
 
     // Mount REAL 3D Artist-Modeled Grandstands on ALL 4 SIDES (`north`, `south`, `west`, `east`)
-    // Visibility of `south` vs `west` switches automatically with camera mode (Broadcast vs Endzone)!
+    // Automatically hidden when our dedicated custom arena GLB loads!
     const realStands = mountReal3DGrandstands({
       sportId,
       halfL: halfLen,
@@ -1239,14 +1335,45 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       standGap: 3.5,
       targetCrowdRows: 6,
     });
-    scene.add(realStands.group);
+    legacyVenueGroup.add(realStands.group);
     void realStands.loaded.then((hasReal) => {
       if (!disposed && hasReal) {
         fallbackStandsGroup.visible = false;
       }
     });
 
-    // Mount REAL 3D Human Crowd snapped cleanly onto sampled grandstand seats (zero roof clipping!)
+    // Prefer custom arena seat geometry for 3D animated crowd; fall back cleanly to stitched grandstands
+    const crowdLayoutPromise: Promise<GrandstandLayoutData | null> = customArenaPromise.then((loaded) => {
+      if (disposed) {
+        loaded?.dispose();
+        return null;
+      }
+      if (loaded) {
+        customArena = loaded;
+        scene.add(loaded.root);
+        legacyVenueGroup.visible = false;
+        if (loaded.spec.isOutdoor) {
+          // Clear exponential fog so the outdoor gradient sky dome shines cleanly behind stadium roofs
+          scene.fog = null;
+        }
+        const cur = stateRef.current;
+        loaded.updateScoreboard({
+          homeName: cur.homeTeamName,
+          awayName: cur.awayTeamName,
+          homeColor: cur.homeColor,
+          awayColor: cur.awayColor,
+          homeScore: cur.homeScore,
+          awayScore: cur.awayScore,
+          clock: cur.clockLabel,
+        });
+        if (loaded.seatLayout && loaded.seatLayout.worldSeats && loaded.seatLayout.worldSeats.length > 0) {
+          return loaded.seatLayout;
+        }
+      }
+      return realStands.layout;
+    });
+
+    // Mount REAL 3D Human Crowd snapped cleanly onto sampled custom arena seats (or fallback grandstand seats)
     const realCrowd3D = createReal3DInstancedCrowd({
       halfL: halfLen,
       halfW: halfWid,
@@ -1257,7 +1384,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       includeSouth: true,
       standGap: 3.5,
       fanHeight: 1.52,
-      layoutPromise: realStands.layout,
+      layoutPromise: crowdLayoutPromise,
     });
     scene.add(realCrowd3D.group);
 
@@ -1429,7 +1556,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         benchGroup.add(table);
       }
 
-      scene.add(benchGroup);
+      legacyVenueGroup.add(benchGroup);
     }
 
     // Floodlight Towers + Volumetric Glow Cones
@@ -1452,15 +1579,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     for (const [cx, cz] of corners) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.35, 15, 8), pylonMat);
       pole.position.set(cx, 7.5, cz);
-      scene.add(pole);
+      legacyVenueGroup.add(pole);
       const bank = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 0.8), lampMat);
       bank.position.set(cx, 15.1, cz);
       bank.lookAt(0, 0, 0);
-      scene.add(bank);
+      legacyVenueGroup.add(bank);
       const cone = new THREE.Mesh(new THREE.ConeGeometry(5.5, 16, 12, 1, true), coneMat);
       cone.position.set(cx * 0.72, 8.2, cz * 0.72);
       cone.lookAt(0, -4, 0);
-      scene.add(cone);
+      legacyVenueGroup.add(cone);
     }
 
     const fixtureHandles: StadiumFixtureHandle[] = [];
@@ -1469,7 +1596,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     let jumbotronFixture: StadiumFixtureHandle | null = null;
     if (dims.isIndoor) {
       jumbotronFixture = mountArenaJumbotron3D({ isDisposed: () => disposed });
-      scene.add(jumbotronFixture.group);
+      legacyVenueGroup.add(jumbotronFixture.group);
       fixtureHandles.push(jumbotronFixture);
     }
 
@@ -1492,19 +1619,19 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const ledBoardZ = halfWid + (dims.isPool ? 1.85 : 1.18);
     const ledBoard = new THREE.Mesh(ledBoardGeo, ledBoardMaterials);
     ledBoard.position.set(0, ledBoardY, -ledBoardZ);
-    scene.add(ledBoard);
+    legacyVenueGroup.add(ledBoard);
 
     const ledBoardSouth = new THREE.Mesh(ledBoardGeo, ledBoardMaterials);
     ledBoardSouth.position.set(0, ledBoardY, ledBoardZ);
     ledBoardSouth.rotation.y = Math.PI;
     ledBoardSouth.visible = false;
-    scene.add(ledBoardSouth);
+    legacyVenueGroup.add(ledBoardSouth);
 
     // East endline LED sponsor board right behind the far goal/hoop (clearly visible in Endzone camera!)
     const ledBoardEast = new THREE.Mesh(ledEndGeo, ledBoardMaterials);
     ledBoardEast.position.set(halfLen + (dims.isPool ? 1.95 : 1.35), ledBoardY, 0);
     ledBoardEast.rotation.y = -Math.PI / 2;
-    scene.add(ledBoardEast);
+    legacyVenueGroup.add(ledBoardEast);
 
     // Sport-Specific 3D Goals, Hoops, or Nets (auto-loads real GLB stadium models with crisp square-mesh fallbacks!)
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
@@ -1591,7 +1718,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           frame.add(postL, postR, bar, backBase, skirtBack, topDepthL, topDepthR, backPanel, topPanel, sideNetL, sideNetR);
           // Positioned squarely on the painted red goal line & blue crease with behind-the-net skating space!
           frame.position.x = side * (halfLen - 2.5);
-          scene.add(frame);
+          legacyVenueGroup.add(frame);
         }
       } else {
         const goalSport: 'football' | 'womens_football' | 'handball' | 'water_polo' =
@@ -1607,7 +1734,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           halfLen,
           isDisposed: () => disposed,
         });
-        scene.add(goalsHandle.group);
+        legacyVenueGroup.add(goalsHandle.group);
         fixtureHandles.push(goalsHandle);
       }
     }
@@ -1618,7 +1745,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         homeColor,
         isDisposed: () => disposed,
       });
-      scene.add(hoopsHandle.group);
+      legacyVenueGroup.add(hoopsHandle.group);
       fixtureHandles.push(hoopsHandle);
     }
 
@@ -1674,14 +1801,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         netMesh.rotation.y = Math.PI / 2;
         netMesh.position.set(0, netBottomY + netH / 2, 0);
         netMesh.renderOrder = 4;
-        scene.add(netMesh);
+        legacyVenueGroup.add(netMesh);
 
         // Crisp white top canvas headband & bottom tape
         const topTape = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.095, netSpan + 0.04), whiteMat);
         topTape.position.set(0, netTopY, 0);
         const botTape = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, netSpan + 0.04), whiteMat);
         botTape.position.set(0, netBottomY, 0);
-        scene.add(topTape, botTape);
+        legacyVenueGroup.add(topTape, botTape);
 
         // Sideline vertical white tapes + red-and-white fiberglass antennas rising 0.80m above top tape
         const redAntMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
@@ -1692,7 +1819,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         for (const side of [-1, 1]) {
           const sideBand = new THREE.Mesh(new THREE.BoxGeometry(0.065, netH + 0.06, 0.065), whiteMat);
           sideBand.position.set(0, netBottomY + netH / 2, side * sidelineZ);
-          scene.add(sideBand);
+          legacyVenueGroup.add(sideBand);
 
           // Red-and-white striped antenna (8 alternating segments above net tape)
           const antBaseY = netBottomY;
@@ -1705,7 +1832,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               s % 2 === 0 ? redAntMat : whiteMat
             );
             seg.position.set(0, antBaseY + (s + 0.5) * segH, side * sidelineZ);
-            scene.add(seg);
+            legacyVenueGroup.add(seg);
           }
 
           // Padded steel net post anchored cleanly in the teal apron outside the sidelines
@@ -1714,7 +1841,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           steelPost.position.set(0, 1.3, postZ);
           const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 2.05, 10), postPadMat);
           pad.position.set(0, 1.05, postZ);
-          scene.add(steelPost, pad);
+          legacyVenueGroup.add(steelPost, pad);
         }
       } else {
         // Crisp Centre Court Tennis Net with square-mesh netting, white headband, center strap & dark metal posts
@@ -1724,7 +1851,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         centerNet.rotation.y = Math.PI / 2;
         centerNet.position.set(0, netH / 2, 0);
         centerNet.renderOrder = 4;
-        scene.add(centerNet);
+        legacyVenueGroup.add(centerNet);
 
         const tape = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, netSpan), whiteMat);
         tape.position.set(0, netH, 0);
@@ -1737,7 +1864,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         postN.position.set(0, (netH + 0.12) / 2, -netSpan / 2);
         const postS = new THREE.Mesh(postGeo, postMat);
         postS.position.set(0, (netH + 0.12) / 2, netSpan / 2);
-        scene.add(tape, centerStrap, postN, postS);
+        legacyVenueGroup.add(tape, centerStrap, postN, postS);
       }
     }
 
@@ -1786,7 +1913,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         } else if (dims.isIce && isGk) {
           // Stand squarely inside the painted blue goal crease right in front of the red hockey goal!
           const sideSign = isHome ? -1 : 1;
-          bx = sideSign * (halfLen - 3.35);
+          bx = sideSign * (halfLen - (arenaSpec.goalLineInset + 0.75));
           bz = 0;
         }
         const rig = buildArticulatedAthlete(
@@ -2424,6 +2551,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           })
     );
     ball.position.set(0, ballRestY, 0);
+    ball.castShadow = !dims.isPool;
     scene.add(ball);
 
     const ballShadowRadius = Math.max(0.26, dims.ballRadius * 1.9);
@@ -2773,7 +2901,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         fromX = sideSign * (halfLen * 0.82);
         fromY = 2.35;
         fromZ = ((seq % 3) - 1) * (courtZMax * 0.62);
-        toX = oppSign * (opts.touch === 'ace' ? halfLen * 0.72 : 6.1);
+        toX = oppSign * (opts.touch === 'ace' ? halfLen * 0.72 : Math.min(6.1, halfLen * 0.68));
         toY = opts.touch === 'ace' ? dims.ballRadius : 1.35;
         toZ = ((seq % 2 === 0 ? 1 : -1) * courtZMax * (opts.touch === 'ace' ? 0.82 : 0.44));
         peakY = opts.touch === 'ace' ? 3.55 : 4.25;
@@ -2985,8 +3113,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const laneSeed = (ev.id.charCodeAt(ev.id.length - 1) % 3) - 1; // -1, 0, 1
       const shotPoints = ev.points ?? 1;
       const goalX = dims.hasHoops
-        ? dir * (halfLen - 1.75)
-        : dir * (halfLen - (dims.isIce ? 2.05 : 0.85));
+        ? dir * (halfLen - arenaSpec.goalLineInset)
+        : dir * (halfLen - (dims.isIce ? Math.max(0.5, arenaSpec.goalLineInset - 0.25) : Math.max(0.45, arenaSpec.goalLineInset)));
       const goalZ = dims.hasHoops
         ? 0
         : laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
@@ -3008,6 +3136,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         : laneSeed * (halfWid * 0.36);
       const clearX = dir * (halfLen * 0.22);
       const clearZ = -laneSeed * (halfWid * 0.42);
+
+      if (isScore && dims.isIce) {
+        customArena?.triggerGoalLamp(dir);
+      }
 
       if (isScore || isDefense) {
         activePlay = {
@@ -3886,8 +4018,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       // Keep 3D human stadium crowd visibly alive, swaying, and cheering even before Kick Off (00:00)!
       realCrowd3D.update(cur.isPlaying ? simTimeMs * 0.001 : timeMs * 0.001, dt);
 
-      // Keep Olympic pool GLSL water surface glistening & rippling around swimmers even before Kick Off!
-      if (waterPool) {
+      // Update legacy GLSL pool ONLY when fallback procedural pool is active (zero duplicate work when waterpolo_arena.glb is loaded!)
+      if (waterPool && legacyVenueGroup.visible) {
         if (!cur.isPlaying) {
           waterRipplesBuffer.length = 0;
           for (const p of allPlayers) {
@@ -3916,39 +4048,71 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         (ballContactShadow.material as THREE.MeshBasicMaterial).opacity = 0.54 * (1 - hNorm * 0.55);
       }
 
-      // Smooth dt-independent camera tracking (tighter TV-broadcast framing + live ball follow + user zoom)
+      // Smooth dt-independent camera tracking tuned per real-world sport arena so players stay crisp & legible on mobile
       const camAlpha = 1 - Math.exp(-3.8 * dt);
       const lookAlpha = 1 - Math.exp(-5.0 * dt);
       const zoomDiv = Math.max(0.8, Math.min(1.85, cur.cameraZoom * cur.gestureZoom));
+      const camCfg = arenaSpec.camera;
       if (cur.cameraMode === 'tactical') {
         camTarget.set(
-          ball.position.x * 0.22,
-          (dims.length * 0.78) / zoomDiv,
-          (dims.width * 0.50) / zoomDiv
+          ball.position.x * 0.2,
+          camCfg.tacticalY / zoomDiv,
+          camCfg.tacticalZ / zoomDiv
         );
-        desiredLook.set(ball.position.x * 0.24, 0.85, ball.position.z * 0.14);
+        desiredLook.set(ball.position.x * 0.22, 0.85, ball.position.z * 0.14);
       } else if (cur.cameraMode === 'endzone') {
         camTarget.set(
-          -(halfLen + 9.5 / zoomDiv),
-          (dims.length * 0.28) / zoomDiv,
+          -(halfLen + camCfg.endzoneOffsetX / zoomDiv),
+          camCfg.endzoneY / zoomDiv,
           ball.position.z * 0.42
         );
-        desiredLook.set(ball.position.x * 0.32, 1.05, ball.position.z * 0.35);
+        desiredLook.set(ball.position.x * 0.34, 1.05, ball.position.z * 0.35);
       } else {
         const scoreZoom = isScorePulse ? 0.84 : 1.0;
         camTarget.set(
-          ball.position.x * 0.62,
-          (dims.length * 0.36 * scoreZoom) / zoomDiv,
-          (dims.width * 0.78 * scoreZoom) / zoomDiv
+          ball.position.x * camCfg.broadcastFollowX,
+          (camCfg.broadcastY * scoreZoom) / zoomDiv,
+          (camCfg.broadcastZ * scoreZoom) / zoomDiv + ball.position.z * camCfg.broadcastFollowZ * 0.35
         );
-        desiredLook.set(ball.position.x * 0.68, 1.0, ball.position.z * 0.36);
+        desiredLook.set(
+          ball.position.x * Math.min(0.82, camCfg.broadcastFollowX + 0.08),
+          1.0,
+          ball.position.z * camCfg.broadcastFollowZ
+        );
       }
       camera.position.lerp(camTarget, camAlpha);
       lookTarget.lerp(desiredLook, lookAlpha);
       camera.lookAt(lookTarget);
 
+      // Update live custom arena scoreboard, scrolling LED ribbons, drifting pool water, roof/jumbotron auto-hide & event FX
+      if (customArena) {
+        customArena.updateScoreboard({
+          homeName: cur.homeTeamName,
+          awayName: cur.awayTeamName,
+          homeColor: cur.homeColor,
+          awayColor: cur.awayColor,
+          homeScore: cur.homeScore,
+          awayScore: cur.awayScore,
+          clock: cur.clockLabel,
+        });
+        if (dims.hasHoops) {
+          const evPeriod = cur.latestEvent?.period ?? 1;
+          if (evPeriod !== lastBuzzerPeriod || (cur.isFinished && !finishedBuzzerFired)) {
+            if (evPeriod > lastBuzzerPeriod || cur.isFinished) {
+              customArena.triggerBuzzerFlash();
+            }
+            lastBuzzerPeriod = evPeriod;
+            if (cur.isFinished) finishedBuzzerFired = true;
+          }
+        }
+        customArena.updateFrame(dt, camera, cur.cameraMode);
+      }
+
       renderer.render(scene, camera);
     };
+
+    let lastBuzzerPeriod = stateRef.current.latestEvent?.period ?? 1;
+    let finishedBuzzerFired = false;
 
     void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
@@ -4006,6 +4170,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       container.removeEventListener('touchmove', onTouchMove);
       container.removeEventListener('touchend', onTouchEnd);
       resizeObserver.disconnect();
+      customArena?.dispose();
+      customArena = null;
       waterPool?.dispose();
       ballTex.dispose();
       if (ballContactShadow) {
@@ -4021,7 +4187,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       for (const d of standDisposables) d.dispose();
       renderer.dispose();
     };
-  }, [sportId, homeColor, awayColor, userIsHome, userFormation, theme, modelUrl]);
+  }, [sportId, homeColor, homeSecondaryColor, awayColor, userIsHome, userFormation, theme, timeOfDay, tennisSurface, modelUrl]);
 
   const handlePickGlb = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

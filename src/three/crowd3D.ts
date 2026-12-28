@@ -25,11 +25,21 @@ export interface PlacedBayTransform {
   rotY: number;
 }
 
+export interface WorldSeatSlot {
+  sideKey: 'north' | 'south' | 'west' | 'east';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 export interface GrandstandLayoutData {
   bays: PlacedBayTransform[];
   seatSlots: BaySeatSlot[];
   bayWidth: number;
   bayDepth: number;
+  /** Optional pre-sampled world-space seats from a full custom arena GLB */
+  worldSeats?: WorldSeatSlot[];
 }
 
 export interface Crowd3DHandle {
@@ -1618,7 +1628,16 @@ export function createReal3DInstancedCrowd(params: {
         idx++;
       };
 
-      if (layout && layout.bays.length > 0 && layout.seatSlots.length > 0) {
+      if (layout?.worldSeats && layout.worldSeats.length > 0) {
+        // EXACT 1:1 SEAT SNAPPING onto custom full-arena GLB seat tiers (`M_Seats_Lower` / `M_Seats_Upper`)!
+        for (let si = 0; si < layout.worldSeats.length; si++) {
+          const seatHash = (si * 23 + 7) % 100;
+          const skipEmpty = isHomeCeremony ? seatHash < 4 : isHighPolyRuntime ? seatHash < 12 : seatHash < 9;
+          if (skipEmpty) continue;
+          const ws = layout.worldSeats[si];
+          pushSeat(ws.sideKey, ws.x, ws.y, ws.z, ws.yaw);
+        }
+      } else if (layout && layout.bays.length > 0 && layout.seatSlots.length > 0) {
         // EXACT 1:1 SEAT SNAPPING — transform every geometry-sampled bay seat slot into world space!
         for (let bi = 0; bi < layout.bays.length; bi++) {
           const bay = layout.bays[bi];

@@ -805,7 +805,16 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                 <Match3DScene
                   sportId={match.sportId}
                   homeColor={effectiveHomeColor}
+                  homeSecondaryColor={
+                    match.userIsHome ? userActiveKit?.secondary ?? franchise?.club.secondaryColor : undefined
+                  }
                   awayColor={effectiveAwayColor}
+                  homeTeamName={match.homeTeamName}
+                  awayTeamName={match.awayTeamName}
+                  homeScore={liveHomeScore}
+                  awayScore={liveAwayScore}
+                  clockLabel={isFinished ? 'FT' : latestEvent?.clock ?? '00:00'}
+                  isFinished={isFinished}
                   userIsHome={match.userIsHome}
                   userTactic={liveTactic}
                   userFormation={liveFormation}
