@@ -194,6 +194,47 @@ export const SEED_ONLINE_CLUBS: PublicClubSnapshot[] = [
   },
 ];
 
+export interface ClubPowerTierInfo {
+  tier: string;
+  minOvr: number;
+  maxOvr: number;
+}
+
+export function getClubPowerTier(ovr: number): ClubPowerTierInfo {
+  if (ovr >= 82) return { tier: 'Elite Tier (82+ OVR)', minOvr: 82, maxOvr: 99 };
+  if (ovr >= 72) return { tier: 'Pro Tier (72–81 OVR)', minOvr: 72, maxOvr: 81 };
+  if (ovr >= 63) return { tier: 'Contender Tier (63–71 OVR)', minOvr: 63, maxOvr: 71 };
+  return { tier: 'Rookie Tier (≤62 OVR)', minOvr: 40, maxOvr: 62 };
+}
+
+/**
+ * Fair F2P PvP Matchmaking: filters opponents strictly by Club Power Rating proximity
+ * (±12 OVR band around user's active division rating), falling back gently only if fewer than 3 exist.
+ */
+export function filterFairPvpOpponents(
+  clubs: PublicClubSnapshot[],
+  sportId: SportId,
+  userOvr: number
+): PublicClubSnapshot[] {
+  const eligible = clubs.filter((c) => Boolean(c.sportRatings[sportId]));
+  const strict = eligible.filter((c) => {
+    const oppOvr = c.sportRatings[sportId]?.rating ?? 60;
+    return Math.abs(oppOvr - userOvr) <= 12;
+  });
+  if (strict.length >= 3) {
+    return strict.sort(
+      (a, b) =>
+        Math.abs((a.sportRatings[sportId]?.rating ?? 60) - userOvr) -
+        Math.abs((b.sportRatings[sportId]?.rating ?? 60) - userOvr)
+    );
+  }
+  return [...eligible].sort(
+    (a, b) =>
+      Math.abs((a.sportRatings[sportId]?.rating ?? 60) - userOvr) -
+      Math.abs((b.sportRatings[sportId]?.rating ?? 60) - userOvr)
+  );
+}
+
 export function snapshotToLeagueTeam(
   snapshot: PublicClubSnapshot,
   sportId: SportId

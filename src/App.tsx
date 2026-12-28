@@ -7,6 +7,12 @@ import { FacilityRevealOverlay } from './components/cinematics/FacilityRevealOve
 import { StarSigningCinematic } from './components/cinematics/StarSigningCinematic';
 import { TrophyCelebrationCinematic } from './components/cinematics/TrophyCelebrationCinematic';
 import { RewardedAdModal } from './components/monetization/MonetizationUi';
+import {
+  FtueGuideBanner,
+  loadFtueStep,
+  saveFtueStep,
+  type FtueStepId,
+} from './components/onboarding/FtueGuideOverlay';
 import { OnboardingScreen } from './components/onboarding/OnboardingScreen';
 import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
@@ -18,6 +24,7 @@ import {
   registerBackHandler,
   subscribeAppVisibility,
 } from './services/nativeLifecycle';
+import { ensureUmpConsent, logFtueAnalyticsEvent } from './services/nativeServices';
 import { soundEngine, type SoundEffectId } from './services/soundEngine';
 import { prewarmShared3DAssets } from './three/playerAssetManager';
 import { CampusView } from './views/CampusView';
@@ -51,6 +58,7 @@ export const App: React.FC = () => {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
   const [exitPromptVisible, setExitPromptVisible] = useState(false);
+  const [ftueStep, setFtueStep] = useState<FtueStepId>('complete');
   const lastBackPressMsRef = useRef<number>(0);
 
   // Gently pre-parse core shared 3D GLBs (animations, crowd fans, grandstands, trophy, press studio)
@@ -59,8 +67,46 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (hasFranchise) {
       prewarmShared3DAssets();
+      void ensureUmpConsent();
     }
   }, [hasFranchise]);
+
+  // Initialize guided 3-minute FTUE strictly for brand-new clubs (never interrupts existing saves)
+  const clubCreatedAt = franchise?.createdAt ?? 0;
+  const totalMatchesPlayed = useMemo(() => {
+    if (!franchise) return 0;
+    return franchise.unlockedSports.reduce(
+      (sum, sid) => sum + (franchise.sports[sid]?.recentResults.length ?? 0),
+      0
+    );
+  }, [franchise]);
+
+  useEffect(() => {
+    if (!clubCreatedAt) return;
+    setFtueStep(loadFtueStep(clubCreatedAt, totalMatchesPlayed > 0));
+  }, [clubCreatedAt]);
+
+  const advanceFtue = (next: FtueStepId, skipped = false) => {
+    setFtueStep(next);
+    if (clubCreatedAt) {
+      saveFtueStep(clubCreatedAt, next, skipped);
+    }
+  };
+
+  // Auto-advance FTUE funnel milestones when real actions complete
+  useEffect(() => {
+    if (ftueStep === 'match' && totalMatchesPlayed > 0) {
+      logFtueAnalyticsEvent('first_match_complete');
+      advanceFtue('signing');
+    }
+  }, [ftueStep, totalMatchesPlayed]);
+
+  useEffect(() => {
+    if (ftueStep === 'signing' && activeCinematic?.kind === 'signing') {
+      logFtueAnalyticsEvent('first_signing');
+      advanceFtue('campus');
+    }
+  }, [ftueStep, activeCinematic]);
 
   // Capacitor Android & Web background/foreground lifecycle: suspend/resume audio cleanly
   useEffect(() => {
@@ -133,6 +179,13 @@ export const App: React.FC = () => {
       .length;
   }, [franchise, now]);
 
+  useEffect(() => {
+    if (ftueStep === 'campus' && upgradingCount > 0) {
+      logFtueAnalyticsEvent('ftue_complete');
+      advanceFtue('complete');
+    }
+  }, [ftueStep, upgradingCount]);
+
   const hasSeasonReady = useMemo(() => {
     if (!franchise) return false;
     return franchise.unlockedSports.some((id) => Boolean(franchise.sports[id]?.pendingSeasonSummary));
@@ -178,6 +231,15 @@ export const App: React.FC = () => {
     <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#070B14] text-slate-100">
       <LandscapeGuard />
       <TopHeader onOpenStore={() => setActiveTab('store')} />
+      {ftueStep !== 'complete' && (
+        <FtueGuideBanner
+          step={ftueStep}
+          activeTab={activeTab}
+          onNavigate={setActiveTab}
+          onAdvance={(next) => advanceFtue(next, false)}
+          onSkip={() => advanceFtue('complete', true)}
+        />
+      )}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       {exitPromptVisible && (
         <div className="pointer-events-none fixed bottom-16 left-1/2 z-[70] -translate-x-1/2 rounded-xl border border-sky-400/50 bg-slate-950/95 px-4 py-2 text-xs font-bold text-white shadow-2xl">

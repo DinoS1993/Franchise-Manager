@@ -246,9 +246,30 @@ export class FirestoreStorageAdapter implements StorageAdapter {
     const bundle = getFirebaseBundle();
     if (!bundle) return [...SEED_ONLINE_CLUBS];
 
-    // 5-minute client cache prevents repeated 25-read bursts when switching tabs
-    if (this.cachedOnlineClubs && Date.now() - this.cachedOnlineClubs.fetchedAt < 300_000) {
+    const CACHE_KEY = 'fm_online_clubs_cache_v1';
+    const CACHE_TTL_MS = 600_000; // 10-minute client cache keeps Spark reads near zero
+
+    // 1) In-memory cache hit (0 Firestore reads)
+    if (this.cachedOnlineClubs && Date.now() - this.cachedOnlineClubs.fetchedAt < CACHE_TTL_MS) {
       return this.cachedOnlineClubs.clubs;
+    }
+
+    // 2) Cross-reload localStorage cache hit (0 Firestore reads on browser/app reopen)
+    try {
+      const raw = window.localStorage.getItem(CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { fetchedAt: number; clubs: PublicClubSnapshot[] };
+        if (
+          parsed &&
+          Array.isArray(parsed.clubs) &&
+          Date.now() - parsed.fetchedAt < CACHE_TTL_MS
+        ) {
+          this.cachedOnlineClubs = parsed;
+          return parsed.clubs;
+        }
+      }
+    } catch {
+      // Ignore storage errors
     }
 
     try {
@@ -272,7 +293,13 @@ export class FirestoreStorageAdapter implements StorageAdapter {
         if (merged.length >= 12) break;
         merged.push(seed);
       }
-      this.cachedOnlineClubs = { fetchedAt: Date.now(), clubs: merged };
+      const entry = { fetchedAt: Date.now(), clubs: merged };
+      this.cachedOnlineClubs = entry;
+      try {
+        window.localStorage.setItem(CACHE_KEY, JSON.stringify(entry));
+      } catch {
+        // Ignore quota errors
+      }
       return merged;
     } catch {
       return [...SEED_ONLINE_CLUBS];

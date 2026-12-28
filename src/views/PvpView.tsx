@@ -20,6 +20,7 @@ import { useGame } from '../context/GameContext';
 import { predictMatchProbability } from '../engine/matchSimulator';
 import {
   buildPublicClubSnapshot,
+  filterFairPvpOpponents,
   getPvpRankProgress,
   PVP_RANK_TIERS,
   snapshotToLeagueTeam,
@@ -76,9 +77,11 @@ export const PvpView: React.FC = () => {
     return [myCard, ...onlineClubs].sort((a, b) => b.pvpElo - a.pvpElo);
   }, [franchise, user?.uid, onlineClubs]);
 
+  const userOvr = franchise?.sports[sportId]?.teams.find((t) => t.isUser)?.rating ?? 60;
+
   const opponentsForSport = useMemo(
-    () => onlineClubs.filter((c) => Boolean(c.sportRatings[sportId])),
-    [onlineClubs, sportId]
+    () => filterFairPvpOpponents(onlineClubs, sportId, userOvr),
+    [onlineClubs, sportId, userOvr]
   );
 
   if (!franchise) return null;

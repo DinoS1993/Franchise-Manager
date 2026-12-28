@@ -766,6 +766,7 @@ export interface DailyState {
   streak: number;
   loginClaimed: boolean;
   adsWatchedToday: number;
+  energyAdsWatchedToday?: number;
   maxAdsPerDay: number;
   drawFrenzyPlayedDayKey?: string;
   quests: DailyQuest[];

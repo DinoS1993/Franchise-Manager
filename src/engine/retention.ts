@@ -20,6 +20,7 @@ export const ENERGY_MAX = 5;
 export const ENERGY_REGEN_MS = 15 * 60_000;
 export const VIP_ENERGY_REGEN_MS = 12 * 60_000;
 export const MAX_REWARDED_ADS_PER_DAY = 8;
+export const MAX_ENERGY_AD_REFILLS_PER_DAY = 3;
 export const AD_SPEEDUP_MS = 30 * 60_000;
 
 export interface StoreProduct {
@@ -368,11 +369,19 @@ export function applyRewardedAdGrant(
 
   switch (rewardType) {
     case 'energy_refill': {
+      const energyAdsToday = working.daily.energyAdsWatchedToday ?? 0;
+      if (energyAdsToday >= MAX_ENERGY_AD_REFILLS_PER_DAY) {
+        return {
+          ok: false,
+          reason: `Daily energy refill ad cap reached (${MAX_ENERGY_AD_REFILLS_PER_DAY}/${MAX_ENERGY_AD_REFILLS_PER_DAY}) to keep competition fair.`,
+          state: synced,
+        };
+      }
       working = {
         ...working,
         energy: { ...working.energy, current: Math.min(working.energy.max + 2, working.energy.current + 2) },
       };
-      summary = '+2 Match Energy restored!';
+      summary = `+2 Match Energy restored! (${energyAdsToday + 1}/${MAX_ENERGY_AD_REFILLS_PER_DAY} daily energy refills)`;
       break;
     }
     case 'rest_pack_bundle': {
@@ -423,7 +432,12 @@ export function applyRewardedAdGrant(
     summary,
     state: {
       ...working,
-      daily: { ...working.daily, adsWatchedToday: working.daily.adsWatchedToday + 1 },
+      daily: {
+        ...working.daily,
+        adsWatchedToday: working.daily.adsWatchedToday + 1,
+        energyAdsWatchedToday:
+          (working.daily.energyAdsWatchedToday ?? 0) + (rewardType === 'energy_refill' ? 1 : 0),
+      },
       updatedAt: now,
     },
   };
