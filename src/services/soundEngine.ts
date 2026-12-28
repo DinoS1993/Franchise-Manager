@@ -155,6 +155,21 @@ class SportsSoundEngine {
     return this.ctx;
   }
 
+  /**
+   * Suspends Web Audio cleanly when app is minimized/backgrounded on Android or mobile web,
+   * and resumes automatically on return without dropping the crowd bed.
+   */
+  public setAppActive(isActive: boolean): void {
+    if (!this.ctx) return;
+    if (!isActive) {
+      if (this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => undefined);
+      }
+    } else if (!this.settings.muted && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => undefined);
+    }
+  }
+
   private getNoiseBuffer(ctx: AudioContext, pink: boolean): AudioBuffer {
     if (pink && this.pinkNoiseBuffer && this.pinkNoiseBuffer.sampleRate === ctx.sampleRate) {
       return this.pinkNoiseBuffer;

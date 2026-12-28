@@ -8,6 +8,35 @@
   --border-strong: rgba(251, 191, 36, 0.48);
   --club-primary: #0ea5e9;
   --club-secondary: #f59e0b;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+.safe-pad-x {
+  padding-left: max(0.5rem, var(--safe-left));
+  padding-right: max(0.5rem, var(--safe-right));
+}
+
+.safe-pad-top {
+  padding-top: var(--safe-top);
+}
+
+.safe-pad-bottom {
+  padding-bottom: max(0.25rem, var(--safe-bottom));
+}
+
+.safe-pad-all {
+  padding-top: max(0.25rem, var(--safe-top));
+  padding-right: max(0.25rem, var(--safe-right));
+  padding-bottom: max(0.25rem, var(--safe-bottom));
+  padding-left: max(0.25rem, var(--safe-left));
+}
+
+.touch-target {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 @layer base {
@@ -41,15 +70,15 @@
   }
 }
 
-/* Readable landscape phone scaling (360-520px tall) — crisp & legible without shrinking text to unreadability */
-@media (max-height: 520px) {
+/* Thumb-first readable landscape phone scaling (~25% larger base typography on 6.1"-6.8" screens) */
+@media (max-height: 540px) {
   html {
-    font-size: 13.5px;
+    font-size: 15px;
   }
 }
 @media (max-height: 410px) {
   html {
-    font-size: 12.5px;
+    font-size: 14px;
   }
 }
 

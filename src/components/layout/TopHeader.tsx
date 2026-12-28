@@ -102,14 +102,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
 
   return (
     <>
-      <header className="relative z-30 shrink-0 border-b border-sky-500/20 bg-gradient-to-b from-[#070C18]/95 via-[#0A1224]/90 to-[#080E1C]/85 backdrop-blur-xl">
+      <header className="safe-pad-top relative z-30 shrink-0 border-b border-sky-500/20 bg-gradient-to-b from-[#070C18]/95 via-[#0A1224]/90 to-[#080E1C]/85 backdrop-blur-xl">
         <div
           className="h-[2px] w-full opacity-90"
           style={{
             background: `linear-gradient(90deg, ${franchise.club.primaryColor} 0%, #FBBF24 50%, ${franchise.club.secondaryColor} 100%)`,
           }}
         />
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1 sm:px-4">
+        <div className="safe-pad-x flex items-center justify-between gap-2 py-1 sm:px-4">
           {/* LEFT: MLBB-Style Profile Emblem Plate */}
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="relative">
@@ -479,7 +479,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                         <Play className="h-3.5 w-3.5 fill-current" />
                         <span>3D Showcase Tester</span>
                       </p>
-                      <span className="text-[10px] text-slate-300">All 8 Sports</span>
+                      <span className="text-[10px] text-slate-300">All 8 Divisions</span>
                     </div>
 
                     <div className="flex flex-wrap gap-1">

@@ -88,16 +88,16 @@ export interface ClubPreset {
 export const CLUB_PRESETS: ClubPreset[] = [
   {
     id: 'cataluna',
-    name: 'FC Cataluna',
-    city: 'Barcelona',
+    name: 'AC Valen',
+    city: 'Valen',
     primaryColor: '#0284C7',
     secondaryColor: '#DC2626',
-    tagline: 'Mediterranean multi-sport powerhouse',
+    tagline: 'Coastal multi-sport powerhouse',
     crest: { shape: 'classic', pattern: 'stripes', icon: 'crown', frame: 'gold', accentColor: '#FDE047' },
   },
   {
     id: 'beograd',
-    name: 'SK Beograd Crest',
+    name: 'SK Dunav Crest',
     city: 'Belgrade',
     primaryColor: '#DC2626',
     secondaryColor: '#F8FAFC',
@@ -115,11 +115,11 @@ export const CLUB_PRESETS: ClubPreset[] = [
   },
   {
     id: 'imperial',
-    name: 'AC Milano Nova',
-    city: 'Milan',
+    name: 'AC Lombarda Nova',
+    city: 'Verona',
     primaryColor: '#1E293B',
     secondaryColor: '#E11D48',
-    tagline: 'Tactical elegance & European silverware',
+    tagline: 'Tactical elegance & continental silverware',
     crest: { shape: 'circle', pattern: 'half', icon: 'laurel', frame: 'gold', accentColor: '#F59E0B' },
   },
 ];

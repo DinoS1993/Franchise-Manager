@@ -417,7 +417,7 @@ describe('Standings enrichment, Win Probability, Deep Tactics, Box Stats & Divis
 
     // Club Code lookup works by uid, prefix, shortCode, and club name
     expect(findClubByCodeOrName(SEED_ONLINE_CLUBS, 'bot_belgrade_pro')?.shortCode).toBe('CRV');
-    expect(findClubByCodeOrName(SEED_ONLINE_CLUBS, 'CAT')?.clubName).toBe('Catalonia MultiSport');
+    expect(findClubByCodeOrName(SEED_ONLINE_CLUBS, 'VAL')?.clubName).toBe('Valen MultiSport');
     expect(findClubByCodeOrName(SEED_ONLINE_CLUBS, 'Piraeus')?.shortCode).toBe('PIR');
   });
 });

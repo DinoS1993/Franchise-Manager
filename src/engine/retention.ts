@@ -72,7 +72,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     title: 'Pro Conditioning & Morale Trunk',
     subtitle: '15 Green Rest Packs + 12 Blue Morale Packs + 6 Full-Squad Red Medical Kits',
     priceLabel: '€3.99',
-    badge: 'Top Eleven Style',
+    badge: 'Pro Manager Kit',
     category: 'boosters',
   },
   {

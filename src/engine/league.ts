@@ -223,7 +223,7 @@ export function getDivisionTierMeta(tier: number): DivisionTierMeta {
   if (safeTier === 4) {
     return {
       tier: 4,
-      name: 'Premier League',
+      name: 'Premier Division',
       shortName: 'Premier',
       badgeClass: 'border-violet-400/50 bg-violet-500/20 text-violet-200',
     };

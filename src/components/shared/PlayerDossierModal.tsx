@@ -602,7 +602,7 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
                 <div className="space-y-2.5">
                   <div>
                     <label className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                      FM Tactical Player Role
+                      Tactical Player Role
                     </label>
                     <div className="flex flex-wrap gap-1">
                       {roles.map((r) => (

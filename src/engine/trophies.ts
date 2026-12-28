@@ -89,7 +89,7 @@ const LEAGUE_TROPHY_META: Record<
     lore: 'Hand-blown translucent aqua crystal wave crest wrapping a mirror-silver water polo sphere topped by a sculpted sovereign crown.',
   },
   tennis: {
-    officialName: 'Grand Slam Gilt Urn',
+    officialName: 'Major Open Gilt Urn',
     imageUrl: '/assets/trophies/trophy_tennis.jpg',
     materials: 'Chased 24k Sterling-Gilt & Chartreuse Enamel',
     dimensions: '51 cm tall · 32 cm span',

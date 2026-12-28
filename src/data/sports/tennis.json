@@ -19,28 +19,48 @@
       "label": "No. 1 Singles",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.34, "defense": 0.22, "physical": 0.22, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.34,
+        "defense": 0.22,
+        "physical": 0.22,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "S2",
       "label": "No. 2 Singles",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.3, "defense": 0.24, "physical": 0.24, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.3,
+        "defense": 0.24,
+        "physical": 0.24,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "S3",
       "label": "No. 3 Singles",
       "starterSlots": 1,
       "benchSlots": 0,
-      "weights": { "attack": 0.28, "defense": 0.26, "physical": 0.24, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.28,
+        "defense": 0.26,
+        "physical": 0.24,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "DBL",
       "label": "Doubles Specialist",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.26, "defense": 0.26, "physical": 0.18, "tacticalIQ": 0.3 }
+      "weights": {
+        "attack": 0.26,
+        "defense": 0.26,
+        "physical": 0.18,
+        "tacticalIQ": 0.3
+      }
     }
   ],
   "starterCount": 4,
@@ -51,7 +71,11 @@
   "periodDurationMinutes": 45,
   "periodLabel": "Rubber",
   "allowDraws": false,
-  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "pointsSystem": {
+    "win": 3,
+    "draw": 0,
+    "loss": 0
+  },
   "scoringModel": {
     "rubbersCount": 5,
     "setsToWinRubber": 2,
@@ -87,11 +111,11 @@
   },
   "aiTeamNames": [
     "TC Monte Vista",
-    "Real Club Tenis Sol",
-    "Paris Clay Club",
+    "Solara Tennis Club",
+    "Seine Clay Club",
     "Belgrade Baseline TC",
     "All-Court Zurich",
-    "Roma Foro TC",
+    "Tiber Court TC",
     "Nordic Ace Club"
   ]
 }

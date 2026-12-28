@@ -331,7 +331,7 @@ export const OnboardingScreen: React.FC = () => {
                         maxLength={36}
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="e.g. FC Cataluna"
+                        placeholder="e.g. AC Valen"
                         data-i18n-ignore="true"
                         className="w-full rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400"
                       />

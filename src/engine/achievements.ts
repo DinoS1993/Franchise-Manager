@@ -190,8 +190,8 @@ export const CAREER_ACHIEVEMENTS: CareerAchievementSpec[] = [
   {
     id: 'grand_slam_8',
     category: 'trophies',
-    title: '8-Sport Grand Slam',
-    description: 'Win silverware in all 8 unlocked sports on your Campus.',
+    title: 'All-Division Crown',
+    description: 'Win silverware in all 8 unlocked divisions on your Campus.',
     target: 8,
     rewardCash: 1_200_000,
     rewardTokens: 100,

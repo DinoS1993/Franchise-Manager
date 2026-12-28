@@ -17,35 +17,60 @@
       "label": "Point Guard",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.34, "defense": 0.18, "physical": 0.16, "tacticalIQ": 0.32 }
+      "weights": {
+        "attack": 0.34,
+        "defense": 0.18,
+        "physical": 0.16,
+        "tacticalIQ": 0.32
+      }
     },
     {
       "code": "SG",
       "label": "Shooting Guard",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.4, "defense": 0.2, "physical": 0.2, "tacticalIQ": 0.2 }
+      "weights": {
+        "attack": 0.4,
+        "defense": 0.2,
+        "physical": 0.2,
+        "tacticalIQ": 0.2
+      }
     },
     {
       "code": "SF",
       "label": "Small Forward",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.32, "defense": 0.26, "physical": 0.24, "tacticalIQ": 0.18 }
+      "weights": {
+        "attack": 0.32,
+        "defense": 0.26,
+        "physical": 0.24,
+        "tacticalIQ": 0.18
+      }
     },
     {
       "code": "PF",
       "label": "Power Forward",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.26, "defense": 0.3, "physical": 0.28, "tacticalIQ": 0.16 }
+      "weights": {
+        "attack": 0.26,
+        "defense": 0.3,
+        "physical": 0.28,
+        "tacticalIQ": 0.16
+      }
     },
     {
       "code": "C",
       "label": "Center",
       "starterSlots": 1,
       "benchSlots": 0,
-      "weights": { "attack": 0.22, "defense": 0.36, "physical": 0.3, "tacticalIQ": 0.12 }
+      "weights": {
+        "attack": 0.22,
+        "defense": 0.36,
+        "physical": 0.3,
+        "tacticalIQ": 0.12
+      }
     }
   ],
   "starterCount": 5,
@@ -56,14 +81,30 @@
   "periodDurationMinutes": 10,
   "periodLabel": "Q",
   "allowDraws": false,
-  "pointsSystem": { "win": 2, "draw": 0, "loss": 1 },
+  "pointsSystem": {
+    "win": 2,
+    "draw": 0,
+    "loss": 1
+  },
   "scoringModel": {
     "eventsPerPeriod": 20,
     "baseScoreChance": 0.78,
     "scoreOptions": [
-      { "label": "2PT", "points": 2, "weight": 0.56 },
-      { "label": "3PT", "points": 3, "weight": 0.3 },
-      { "label": "Free Throw", "points": 1, "weight": 0.14 }
+      {
+        "label": "2PT",
+        "points": 2,
+        "weight": 0.56
+      },
+      {
+        "label": "3PT",
+        "points": 3,
+        "weight": 0.3
+      },
+      {
+        "label": "Free Throw",
+        "points": 1,
+        "weight": 0.14
+      }
     ]
   },
   "commentaryTemplates": {
@@ -92,12 +133,12 @@
     ]
   },
   "aiTeamNames": [
-    "BC Partenope",
+    "BC Vesuvio",
     "KK Jadranski",
-    "Alba Vitoria",
-    "Virtus Rhine",
-    "BC Olympos",
-    "Maccabi Crest",
-    "CSKA Meridian"
+    "Vitoria Hoops",
+    "Rhine Falcons",
+    "Aegean Crown BC",
+    "Levant Crest BC",
+    "Meridian Bears"
   ]
 }

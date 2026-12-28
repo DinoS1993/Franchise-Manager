@@ -3,7 +3,7 @@
   "name": "Men's Water Polo",
   "shortName": "Water Polo",
   "gender": "men",
-  "tagline": "Relentless 7v7 Olympic aquatic combat",
+  "tagline": "Relentless 7v7 championship aquatic combat",
   "accentColor": "#38BDF8",
   "venueFacilityId": "aquatic_center",
   "unlockedByDefault": false,
@@ -19,28 +19,48 @@
       "label": "Goalkeeper",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.05, "defense": 0.48, "physical": 0.25, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.05,
+        "defense": 0.48,
+        "physical": 0.25,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "CF",
       "label": "Center Forward",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.36, "defense": 0.14, "physical": 0.38, "tacticalIQ": 0.12 }
+      "weights": {
+        "attack": 0.36,
+        "defense": 0.14,
+        "physical": 0.38,
+        "tacticalIQ": 0.12
+      }
     },
     {
       "code": "CD",
       "label": "Center Defender",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.14, "defense": 0.42, "physical": 0.32, "tacticalIQ": 0.12 }
+      "weights": {
+        "attack": 0.14,
+        "defense": 0.42,
+        "physical": 0.32,
+        "tacticalIQ": 0.12
+      }
     },
     {
       "code": "DR",
       "label": "Driver / Wing",
       "starterSlots": 4,
       "benchSlots": 1,
-      "weights": { "attack": 0.34, "defense": 0.22, "physical": 0.24, "tacticalIQ": 0.2 }
+      "weights": {
+        "attack": 0.34,
+        "defense": 0.22,
+        "physical": 0.24,
+        "tacticalIQ": 0.2
+      }
     }
   ],
   "starterCount": 7,
@@ -51,11 +71,21 @@
   "periodDurationMinutes": 8,
   "periodLabel": "Q",
   "allowDraws": false,
-  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "pointsSystem": {
+    "win": 3,
+    "draw": 0,
+    "loss": 0
+  },
   "scoringModel": {
     "eventsPerPeriod": 10,
     "baseScoreChance": 0.52,
-    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+    "scoreOptions": [
+      {
+        "label": "Goal",
+        "points": 1,
+        "weight": 1
+      }
+    ]
   },
   "commentaryTemplates": {
     "kickoff": [
@@ -81,12 +111,12 @@
     ]
   },
   "aiTeamNames": [
-    "Pro Recco Mare",
-    "VK Novi Jadran",
-    "FTC Aquatica",
-    "CN Barceloneta Pro",
-    "VK Jug Riviera",
-    "Olympiacos Wave",
-    "Brescia Triton"
+    "Ligurian Mare WP",
+    "Dalmatia Tide WP",
+    "Danube Aquatics",
+    "Costa Maris WP",
+    "Riviera Crest WP",
+    "Aegean Wave WP",
+    "Lombard Triton WP"
   ]
 }

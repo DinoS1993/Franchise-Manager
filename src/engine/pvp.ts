@@ -69,9 +69,9 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
 export const SEED_ONLINE_CLUBS: PublicClubSnapshot[] = [
   {
     uid: 'bot_blaugrana_99',
-    clubName: 'Catalonia MultiSport',
-    shortCode: 'CAT',
-    city: 'Barcelona',
+    clubName: 'Valen MultiSport',
+    shortCode: 'VAL',
+    city: 'Valen',
     primaryColor: '#2563EB',
     secondaryColor: '#DC2626',
     prestige: 420,

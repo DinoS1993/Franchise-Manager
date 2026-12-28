@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BottomNav, type NavTab } from './components/layout/BottomNav';
 import { LandscapeGuard } from './components/layout/LandscapeGuard';
 import { TopHeader } from './components/layout/TopHeader';
@@ -12,6 +12,12 @@ import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
 import { FACILITY_ORDER, getFacilityRemainingMs } from './engine/facilities';
 import { useI18n } from './i18n';
+import {
+  exitNativeApp,
+  isNativeAndroidPlatform,
+  registerBackHandler,
+  subscribeAppVisibility,
+} from './services/nativeLifecycle';
 import { soundEngine, type SoundEffectId } from './services/soundEngine';
 import { prewarmShared3DAssets } from './three/playerAssetManager';
 import { CampusView } from './views/CampusView';
@@ -44,6 +50,8 @@ export const App: React.FC = () => {
   } = useGame();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
+  const [exitPromptVisible, setExitPromptVisible] = useState(false);
+  const lastBackPressMsRef = useRef<number>(0);
 
   // Gently pre-parse core shared 3D GLBs (animations, crowd fans, grandstands, trophy, press studio)
   // during browser idle time after franchise boot so opening 3D Match & Cinematics hits warm caches.
@@ -53,6 +61,43 @@ export const App: React.FC = () => {
       prewarmShared3DAssets();
     }
   }, [hasFranchise]);
+
+  // Capacitor Android & Web background/foreground lifecycle: suspend/resume audio cleanly
+  useEffect(() => {
+    return subscribeAppVisibility((isActive) => {
+      soundEngine.setAppActive(isActive);
+    });
+  }, []);
+
+  // Android hardware back-button handler: close overlays first -> return to HQ -> confirm exit
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (activeCinematic) {
+        dismissCinematic();
+        return true;
+      }
+      if (activeMatchSession) {
+        closeActiveMatch();
+        return true;
+      }
+      if (activeTab !== 'hq') {
+        setActiveTab('hq');
+        return true;
+      }
+      if (isNativeAndroidPlatform()) {
+        const nowMs = Date.now();
+        if (nowMs - lastBackPressMsRef.current < 2400) {
+          exitNativeApp();
+          return true;
+        }
+        lastBackPressMsRef.current = nowMs;
+        setExitPromptVisible(true);
+        window.setTimeout(() => setExitPromptVisible(false), 2400);
+        return true;
+      }
+      return false;
+    });
+  }, [activeCinematic, activeMatchSession, activeTab, closeActiveMatch, dismissCinematic]);
 
   // Global tactile menu click & tab switch SFX (unlocks Web Audio on first user gesture)
   useEffect(() => {
@@ -121,7 +166,7 @@ export const App: React.FC = () => {
 
   if (!franchise) {
     return (
-      <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#070B14]">
+      <div className="safe-pad-all relative h-[100dvh] w-screen overflow-hidden bg-[#070B14]">
         <LandscapeGuard />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
         <OnboardingScreen />
@@ -134,9 +179,14 @@ export const App: React.FC = () => {
       <LandscapeGuard />
       <TopHeader onOpenStore={() => setActiveTab('store')} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      {exitPromptVisible && (
+        <div className="pointer-events-none fixed bottom-16 left-1/2 z-[70] -translate-x-1/2 rounded-xl border border-sky-400/50 bg-slate-950/95 px-4 py-2 text-xs font-bold text-white shadow-2xl">
+          Press Back again to exit Franchise Manager
+        </div>
+      )}
 
       {/* Locked Zero-Scroll Landscape Viewport Canvas */}
-      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-2.5 py-1.5 sm:px-4 sm:py-2">
+      <main className="safe-pad-x relative flex min-h-0 flex-1 flex-col overflow-hidden py-1.5 sm:px-4 sm:py-2">
         <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden">
           {activeTab === 'hq' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'campus' && <CampusView />}

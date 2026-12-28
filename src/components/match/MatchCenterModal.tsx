@@ -39,6 +39,7 @@ import {
   soundEngine,
   type SoundEffectId,
 } from '../../services/soundEngine';
+import { registerBackHandler, subscribeAppVisibility } from '../../services/nativeLifecycle';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 import { preloadCustomArena } from '../../three/customArenaLoader';
@@ -103,7 +104,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   };
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
   const [cameraZoom, setCameraZoom] = useState<number>(1);
-  const [expandedPitch, setExpandedPitch] = useState<boolean>(false);
+  const [expandedPitch, setExpandedPitch] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 1024 && window.innerHeight <= 540
+  );
   const [liveTactic, setLiveTactic] = useState<TacticStyle>(division?.tactic ?? 'balanced');
   const [liveFormation, setLiveFormation] = useState<string>(
     division?.detailedTactics?.formation ?? formations[0]?.id ?? 'default'
@@ -127,6 +130,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   const feedRef = useRef<HTMLDivElement | null>(null);
   const finalizedRef = useRef(session.committed);
   const wasPlayingBeforeSubsRef = useRef(false);
+  const wasPlayingBeforeBgRef = useRef(false);
   const handledPeriodBreakIdRef = useRef<string>('');
   const lastPlayedEventIdRef = useRef<string>('');
   const playedVictoryRef = useRef<boolean>(false);
@@ -141,6 +145,32 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       setAudioMuted(settings.muted);
     });
   }, []);
+
+  // Auto-pause live match cleanly when Android app is backgrounded; resume on return
+  useEffect(() => {
+    return subscribeAppVisibility((isActive) => {
+      if (!isActive) {
+        setPlaying((prev) => {
+          wasPlayingBeforeBgRef.current = prev;
+          return false;
+        });
+      } else if (wasPlayingBeforeBgRef.current) {
+        wasPlayingBeforeBgRef.current = false;
+        setPlaying(true);
+      }
+    });
+  }, []);
+
+  // Hardware Back closes Subs drawer first, then commentary drawer if open
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (subsOpen) {
+        setSubsOpen(false);
+        return true;
+      }
+      return false;
+    });
+  }, [subsOpen]);
 
   const isFinished = visibleCount >= match.events.length;
   const visibleEvents = useMemo(
@@ -620,11 +650,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       ? userActiveKit.primary
       : (match.awayColor ?? '#EF4444');
 
-  const isPitchExpanded = expandedPitch && !isFinished;
+  const isPitchExpanded = expandedPitch && !isFinished && teamTalkDone;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-1 sm:p-2 [@media(max-height:540px)]:p-1"
+      className="safe-pad-all fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 sm:p-2"
       role="dialog"
       aria-modal="true"
       aria-label="3D Live Broadcast Match Center"
@@ -1090,7 +1120,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             {!teamTalkDone && !isFinished && !isReplay && (
               <div className="border-b border-amber-500/30 bg-amber-950/20 p-3">
                 <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  FM Locker Room Team Talk (1-Time Match Boost)
+                  Locker Room Team Talk (1-Time Match Boost)
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {TEAM_TALK_OPTIONS.map((opt: TeamTalkOption) => (

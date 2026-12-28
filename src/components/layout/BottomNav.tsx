@@ -50,7 +50,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   return (
     <nav
-      className="relative z-30 shrink-0 border-t-2 border-sky-400/35 bg-gradient-to-t from-[#060E1F] via-[#0D1A35] to-[#122244] px-2 py-1 shadow-[0_-6px_20px_rgba(2,6,23,0.6)]"
+      className="safe-pad-bottom safe-pad-x relative z-30 shrink-0 border-t-2 border-sky-400/35 bg-gradient-to-t from-[#060E1F] via-[#0D1A35] to-[#122244] pt-1 shadow-[0_-6px_20px_rgba(2,6,23,0.6)]"
       aria-label={t('nav.ariaLabel')}
       data-i18n-bound="true"
     >
@@ -67,7 +67,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               type="button"
               data-sfx="tab"
               onClick={() => onChange(item.id)}
-              className={`mlbb-tile group relative flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-black uppercase tracking-wider transition-all ${
+              className={`mlbb-tile group relative flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-2 py-1.5 text-xs font-black uppercase tracking-wider transition-all [@media(max-height:430px)]:min-h-[38px] [@media(max-height:430px)]:py-1 ${
                 isActive
                   ? isShop
                     ? 'border-amber-300 bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.4)]'

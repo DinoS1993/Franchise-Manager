@@ -95,7 +95,7 @@ export function getSportVenueBackdrop(sportId: SportId): VenueBackdropSpec {
         filterCss: 'contrast(1.06) saturate(1.08)',
         venueLabel:
           sportId === 'volleyball'
-            ? 'Indoor Arena · Taraflex Championship Court'
+            ? 'Indoor Arena · Pro Championship Court'
             : 'Indoor Arena · Pro Handball Court',
       };
     case 'water_polo':
@@ -104,7 +104,7 @@ export function getSportVenueBackdrop(sportId: SportId): VenueBackdropSpec {
         overlayGradient:
           'linear-gradient(180deg, rgba(3,105,161,0.34) 0%, rgba(2,132,199,0.22) 50%, rgba(2,6,23,0.84) 100%)',
         filterCss: 'contrast(1.06) saturate(1.1)',
-        venueLabel: 'Olympic Aquatic Center · Competition Pool',
+        venueLabel: 'Championship Aquatic Center · Competition Pool',
       };
     case 'ice_hockey':
       return {
@@ -118,7 +118,7 @@ export function getSportVenueBackdrop(sportId: SportId): VenueBackdropSpec {
         imageUrl: '/assets/venues/ceremony_tennis.jpg',
         overlayGradient: 'linear-gradient(180deg, rgba(30,58,138,0.34) 0%, rgba(2,6,23,0.82) 100%)',
         filterCss: 'contrast(1.06) saturate(1.08)',
-        venueLabel: 'Grand Slam Tennis Center · Show Court',
+        venueLabel: 'Major Open Tennis Center · Show Court',
       };
   }
 }
@@ -126,12 +126,12 @@ export function getSportVenueBackdrop(sportId: SportId): VenueBackdropSpec {
 const FACILITY_VENUE_LABELS: Record<FacilityId, string> = {
   stadium: 'Main Championship Stadium · Floodlit Bowl',
   arena: 'Multi-Purpose Indoor Arena · Hardwood & Ice',
-  aquatic_center: 'Olympic Aquatic Center · Competition Pool',
-  tennis_center: 'Grand Slam Tennis Center · Show Court',
-  youth_academy: 'La Masia-Style Multi-Sport Youth Complex',
+  aquatic_center: 'Championship Aquatic Center · Competition Pool',
+  tennis_center: 'Major Open Tennis Center · Show Court',
+  youth_academy: 'Elite Multi-Sport Youth Academy Complex',
   medical_lab: 'Sports Science & Cryotherapy Lab',
   commercial_plaza: 'Club Megastore, Broadcast Studio & Museum',
-  analytics_hub: 'FM Video Scouting & Data Science Center',
+  analytics_hub: 'Pro Video Scouting & Data Science Center',
 };
 
 /**

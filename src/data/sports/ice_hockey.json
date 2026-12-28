@@ -19,28 +19,48 @@
       "label": "Goaltender",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.04, "defense": 0.5, "physical": 0.24, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.04,
+        "defense": 0.5,
+        "physical": 0.24,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "D",
       "label": "Defenseman",
       "starterSlots": 2,
       "benchSlots": 1,
-      "weights": { "attack": 0.16, "defense": 0.38, "physical": 0.28, "tacticalIQ": 0.18 }
+      "weights": {
+        "attack": 0.16,
+        "defense": 0.38,
+        "physical": 0.28,
+        "tacticalIQ": 0.18
+      }
     },
     {
       "code": "C",
       "label": "Center",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.34, "defense": 0.2, "physical": 0.18, "tacticalIQ": 0.28 }
+      "weights": {
+        "attack": 0.34,
+        "defense": 0.2,
+        "physical": 0.18,
+        "tacticalIQ": 0.28
+      }
     },
     {
       "code": "W",
       "label": "Winger",
       "starterSlots": 2,
       "benchSlots": 1,
-      "weights": { "attack": 0.42, "defense": 0.14, "physical": 0.26, "tacticalIQ": 0.18 }
+      "weights": {
+        "attack": 0.42,
+        "defense": 0.14,
+        "physical": 0.26,
+        "tacticalIQ": 0.18
+      }
     }
   ],
   "starterCount": 6,
@@ -51,11 +71,21 @@
   "periodDurationMinutes": 20,
   "periodLabel": "P",
   "allowDraws": false,
-  "pointsSystem": { "win": 3, "draw": 0, "loss": 0 },
+  "pointsSystem": {
+    "win": 3,
+    "draw": 0,
+    "loss": 0
+  },
   "scoringModel": {
     "eventsPerPeriod": 7,
     "baseScoreChance": 0.28,
-    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+    "scoreOptions": [
+      {
+        "label": "Goal",
+        "points": 1,
+        "weight": 1
+      }
+    ]
   },
   "commentaryTemplates": {
     "kickoff": [
@@ -81,12 +111,12 @@
     ]
   },
   "aiTeamNames": [
-    "HC Frolunda Ice",
-    "ZSC Alpine",
-    "Tappara Frost",
-    "Eisbaren Metro",
-    "HC Sparta Steel",
-    "Red Bull Glacier",
-    "Skelleftea North"
+    "Gothenburg Frost",
+    "Alpine Lynx HC",
+    "Nordic Timber HC",
+    "Spree Bears HC",
+    "Bohemia Steel HC",
+    "Glacier Storm HC",
+    "Boreal North HC"
   ]
 }

@@ -57,7 +57,7 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     starterDurationSec: 360,
     mapPosition: { xPct: 50, yPct: 21 },
     subUpgrades: [
-      { id: 'pro_hardwood', name: 'Pro Maple Hardwood & Clocks', description: 'EuroLeague-spec floor with high-traction polish.', effectShort: '+1.5% Indoor Attack IQ / lv', maxLevel: 8, baseCost: 115_000, requiredParentLevel: 1 },
+      { id: 'pro_hardwood', name: 'Pro Maple Hardwood & Clocks', description: 'Pro-spec maple floor with high-traction polish.', effectShort: '+1.5% Indoor Attack IQ / lv', maxLevel: 8, baseCost: 115_000, requiredParentLevel: 1 },
       { id: 'arena_suites', name: 'Courtside Hospitality Lounge', description: 'Premium courtside seats for sponsors & VIPs.', effectShort: '+10% Indoor ticket revenue / lv', maxLevel: 8, baseCost: 130_000, requiredParentLevel: 1 },
       { id: 'cryo_ice_deck', name: 'Convertible Cryo Ice Deck', description: 'Rapid-freeze surface for Hockey & cold recovery.', effectShort: '+2% Hockey & Arena defense / lv', maxLevel: 8, baseCost: 160_000, requiredParentLevel: 2 },
     ],
@@ -102,7 +102,7 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     id: 'aquatic_center',
     name: 'Aquatic Center',
     shortName: 'Aquatics',
-    description: 'Olympic pool complex. Build to Lv.1 to unlock Men’s Water Polo & aquatic ticket revenue.',
+    description: 'Championship aquatic complex. Build to Lv.1 to unlock Men’s Water Polo & aquatic ticket revenue.',
     servedSports: ['water_polo'],
     initialLevel: 0,
     maxLevel: 15,
@@ -112,7 +112,7 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     mapPosition: { xPct: 78, yPct: 33 },
     subUpgrades: [
       { id: 'hydro_flume', name: 'Hydro Resistance Flume', description: 'High-current swim treadmill for endurance.', effectShort: '+2% Water Polo Physical & Stamina / lv', maxLevel: 8, baseCost: 110_000, requiredParentLevel: 1 },
-      { id: 'natatorium_seats', name: 'Olympic Natatorium Deck', description: 'Expanded poolside seating for big derbies.', effectShort: '+12% Water Polo gate income / lv', maxLevel: 8, baseCost: 120_000, requiredParentLevel: 1 },
+      { id: 'natatorium_seats', name: 'Championship Natatorium Deck', description: 'Expanded poolside seating for big derbies.', effectShort: '+12% Water Polo gate income / lv', maxLevel: 8, baseCost: 120_000, requiredParentLevel: 1 },
     ],
   },
   tennis_center: {
@@ -128,7 +128,7 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     starterDurationSec: 420,
     mapPosition: { xPct: 77, yPct: 73 },
     subUpgrades: [
-      { id: 'serve_radar', name: 'Hawk-Eye & Serve Telemetry', description: 'Ball-tracking analytics sharpen first serves.', effectShort: '+2% Tennis Attack & IQ / lv', maxLevel: 8, baseCost: 115_000, requiredParentLevel: 1 },
+      { id: 'serve_radar', name: 'Optical Line & Serve Telemetry', description: 'Ball-tracking analytics sharpen first serves.', effectShort: '+2% Tennis Attack & IQ / lv', maxLevel: 8, baseCost: 115_000, requiredParentLevel: 1 },
       { id: 'clay_courts', name: 'Championship Clay & Show Court', description: 'Premium hospitality court for international ties.', effectShort: '+12% Tennis revenue & Prestige / lv', maxLevel: 8, baseCost: 125_000, requiredParentLevel: 1 },
     ],
   },
@@ -154,7 +154,7 @@ export const FACILITY_SPECS: Record<FacilityId, FacilitySpec> = {
     id: 'analytics_hub',
     name: 'Tactical Analytics Hub',
     shortName: 'Analytics Hub',
-    description: 'FM-style video scouting & opposition data center. Deepens pre-match scout reports & tactical mastery.',
+    description: 'Pro video scouting & opposition data center. Deepens pre-match scout reports & tactical mastery.',
     servedSports: 'all',
     initialLevel: 1,
     maxLevel: 15,

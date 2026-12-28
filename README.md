@@ -1,6 +1,6 @@
 # Franchise Manager
 
-A mobile-first, multi-sport club franchise Progressive Web App (PWA) inspired by global multi-sport athletic clubs. Manage a shared club campus, treasury, prestige, sponsorships, rosters, transfer market, and multi-season leagues across up to **8 sports**—built on a pure TypeScript simulation engine and a strict **$0 Firebase Spark** architecture.
+A mobile-first, multi-sport club franchise Progressive Web App (PWA) inspired by global multi-sport athletic clubs. Manage a shared club campus, treasury, prestige, sponsorships, rosters, transfer market, and multi-season leagues across **7 sports · 8 divisions**—built on a pure TypeScript simulation engine and a strict **$0 Firebase Spark** architecture.
 
 ## Sports Progression (100% Data-Driven)
 - **Unlocked at start**: Men's Football, Men's Basketball (PvP-fair Tier 1 rosters: ~59 OVR equalizer with 1 Wonderkid + 1 Veteran Captain)

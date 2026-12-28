@@ -383,7 +383,7 @@ export function playAssociationTournamentMatch(
   const divIdx = Math.max(0, ASSOCIATION_DIVISIONS.indexOf(synced.division));
   const userTeam = division.teams.find((t) => t.isUser)!;
   const oppNames = [
-    'Atletico Syndicate',
+    'Solara Syndicate',
     'BC Northern Crown',
     'Olympia Guild United',
     'SC Valletta Elite',

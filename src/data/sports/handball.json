@@ -19,28 +19,48 @@
       "label": "Goalkeeper",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.05, "defense": 0.48, "physical": 0.25, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.05,
+        "defense": 0.48,
+        "physical": 0.25,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "WING",
       "label": "Winger",
       "starterSlots": 2,
       "benchSlots": 1,
-      "weights": { "attack": 0.38, "defense": 0.18, "physical": 0.24, "tacticalIQ": 0.2 }
+      "weights": {
+        "attack": 0.38,
+        "defense": 0.18,
+        "physical": 0.24,
+        "tacticalIQ": 0.2
+      }
     },
     {
       "code": "BACK",
       "label": "Backcourt",
       "starterSlots": 3,
       "benchSlots": 1,
-      "weights": { "attack": 0.36, "defense": 0.22, "physical": 0.22, "tacticalIQ": 0.2 }
+      "weights": {
+        "attack": 0.36,
+        "defense": 0.22,
+        "physical": 0.22,
+        "tacticalIQ": 0.2
+      }
     },
     {
       "code": "PIV",
       "label": "Line Player (Pivot)",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.3, "defense": 0.26, "physical": 0.32, "tacticalIQ": 0.12 }
+      "weights": {
+        "attack": 0.3,
+        "defense": 0.26,
+        "physical": 0.32,
+        "tacticalIQ": 0.12
+      }
     }
   ],
   "starterCount": 7,
@@ -51,11 +71,21 @@
   "periodDurationMinutes": 30,
   "periodLabel": "Half",
   "allowDraws": true,
-  "pointsSystem": { "win": 2, "draw": 1, "loss": 0 },
+  "pointsSystem": {
+    "win": 2,
+    "draw": 1,
+    "loss": 0
+  },
   "scoringModel": {
     "eventsPerPeriod": 32,
     "baseScoreChance": 0.78,
-    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+    "scoreOptions": [
+      {
+        "label": "Goal",
+        "points": 1,
+        "weight": 1
+      }
+    ]
   },
   "commentaryTemplates": {
     "kickoff": [
@@ -81,12 +111,12 @@
     ]
   },
   "aiTeamNames": [
-    "THW Nordhaven",
-    "HC Veszpremia",
-    "SG Flensberg",
+    "Nordhaven HC",
+    "Danube Sparks HC",
+    "Fjord Lions HC",
     "RK Balkan Pro",
-    "Aalborg Crest",
-    "Kielce Arena",
-    "PSG Metro HB"
+    "Jutland Crest HC",
+    "Vistula Arena HC",
+    "Seine Metro HC"
   ]
 }

@@ -17,28 +17,48 @@
       "label": "Goalkeeper",
       "starterSlots": 1,
       "benchSlots": 1,
-      "weights": { "attack": 0.05, "defense": 0.45, "physical": 0.25, "tacticalIQ": 0.25 }
+      "weights": {
+        "attack": 0.05,
+        "defense": 0.45,
+        "physical": 0.25,
+        "tacticalIQ": 0.25
+      }
     },
     {
       "code": "DEF",
       "label": "Defender",
       "starterSlots": 4,
       "benchSlots": 1,
-      "weights": { "attack": 0.14, "defense": 0.4, "physical": 0.24, "tacticalIQ": 0.22 }
+      "weights": {
+        "attack": 0.14,
+        "defense": 0.4,
+        "physical": 0.24,
+        "tacticalIQ": 0.22
+      }
     },
     {
       "code": "MID",
       "label": "Midfielder",
       "starterSlots": 3,
       "benchSlots": 1,
-      "weights": { "attack": 0.28, "defense": 0.22, "physical": 0.18, "tacticalIQ": 0.32 }
+      "weights": {
+        "attack": 0.28,
+        "defense": 0.22,
+        "physical": 0.18,
+        "tacticalIQ": 0.32
+      }
     },
     {
       "code": "FWD",
       "label": "Forward",
       "starterSlots": 3,
       "benchSlots": 1,
-      "weights": { "attack": 0.46, "defense": 0.08, "physical": 0.22, "tacticalIQ": 0.24 }
+      "weights": {
+        "attack": 0.46,
+        "defense": 0.08,
+        "physical": 0.22,
+        "tacticalIQ": 0.24
+      }
     }
   ],
   "starterCount": 11,
@@ -49,11 +69,21 @@
   "periodDurationMinutes": 45,
   "periodLabel": "Half",
   "allowDraws": true,
-  "pointsSystem": { "win": 3, "draw": 1, "loss": 0 },
+  "pointsSystem": {
+    "win": 3,
+    "draw": 1,
+    "loss": 0
+  },
   "scoringModel": {
     "eventsPerPeriod": 5,
     "baseScoreChance": 0.3,
-    "scoreOptions": [{ "label": "Goal", "points": 1, "weight": 1 }]
+    "scoreOptions": [
+      {
+        "label": "Goal",
+        "points": 1,
+        "weight": 1
+      }
+    ]
   },
   "commentaryTemplates": {
     "kickoff": [
@@ -82,11 +112,11 @@
   },
   "aiTeamNames": [
     "Femeni Estrella",
-    "OL Lumiere",
+    "Lumiere SC",
     "Valkyrie FC",
-    "Atletica Nova",
-    "Bayern Aurora",
-    "Roma Vittoria",
+    "Nova Athletic",
+    "Bavaria Aurora",
+    "Tiber Vittoria",
     "Solis United W"
   ]
 }

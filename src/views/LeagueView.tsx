@@ -325,13 +325,13 @@ export const LeagueView: React.FC = () => {
                   <th className="py-2 pl-3 pr-1.5">#</th>
                   <th className="py-2 font-sans">Club</th>
                   <th className="px-1.5 py-2 text-center">OVR</th>
-                  <th className="px-1.5 py-2 font-sans">Style</th>
-                  <th className="px-1.5 py-2 text-center font-sans">Form</th>
+                  <th className="hidden px-1.5 py-2 font-sans lg:table-cell">Style</th>
+                  <th className="hidden px-1.5 py-2 text-center font-sans lg:table-cell">Form</th>
                   <th className="px-1 py-2 text-center">P</th>
-                  <th className="px-1 py-2 text-center">W</th>
-                  <th className="px-1 py-2 text-center">D</th>
-                  <th className="px-1 py-2 text-center">L</th>
-                  <th className="px-1 py-2 text-center">Diff</th>
+                  <th className="hidden px-1 py-2 text-center lg:table-cell">W</th>
+                  <th className="hidden px-1 py-2 text-center lg:table-cell">D</th>
+                  <th className="hidden px-1 py-2 text-center lg:table-cell">L</th>
+                  <th className="hidden px-1 py-2 text-center lg:table-cell">Diff</th>
                   <th className="py-2 pl-1.5 pr-3 text-right text-white">Pts</th>
                 </tr>
               </thead>
@@ -361,7 +361,7 @@ export const LeagueView: React.FC = () => {
                           : 'cursor-pointer text-slate-200 hover:bg-slate-900/60'
                       } ${isRelegation ? 'border-l-2 border-l-rose-500/70' : isPromo ? 'border-l-2 border-l-emerald-400/70' : ''}`}
                     >
-                      <td className="py-1.5 pl-3 pr-1.5 font-mono-num">
+                      <td className="py-2 pl-3 pr-1.5 font-mono-num">
                         <span
                           className={`inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold ${
                             rank === 1
@@ -376,7 +376,7 @@ export const LeagueView: React.FC = () => {
                           {rank}
                         </span>
                       </td>
-                      <td className="max-w-[160px] py-1.5 pr-1.5">
+                      <td className="max-w-[160px] py-2 pr-1.5">
                         <div className="flex items-center gap-1.5">
                           <span
                             className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/25"
@@ -395,18 +395,18 @@ export const LeagueView: React.FC = () => {
                           )}
                         </div>
                       </td>
-                      <td className="px-1.5 py-1.5 text-center font-mono-num">
+                      <td className="px-1.5 py-2 text-center font-mono-num">
                         <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-extrabold ring-1 ${ovrColor}`}>
                           {row.rating}
                         </span>
                       </td>
-                      <td className="px-1.5 py-1.5">
+                      <td className="hidden px-1.5 py-2 lg:table-cell">
                         <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-bold ring-1 ${tacticMeta.bg} ${tacticMeta.text}`}>
                           <TacticIcon className="h-2.5 w-2.5 shrink-0" />
                           <span>{row.styleLabel}</span>
                         </span>
                       </td>
-                      <td className="px-1.5 py-1.5 text-center">
+                      <td className="hidden px-1.5 py-2 text-center lg:table-cell">
                         {row.form.length === 0 ? (
                           <span className="text-[10px] text-slate-600">—</span>
                         ) : (
@@ -428,12 +428,12 @@ export const LeagueView: React.FC = () => {
                           </div>
                         )}
                       </td>
-                      <td className="px-1 py-1.5 text-center font-mono-num">{row.played}</td>
-                      <td className="px-1 py-1.5 text-center font-mono-num text-emerald-300">{row.won}</td>
-                      <td className="px-1 py-1.5 text-center font-mono-num text-slate-400">{row.drawn}</td>
-                      <td className="px-1 py-1.5 text-center font-mono-num text-rose-300">{row.lost}</td>
-                      <td className="px-1 py-1.5 text-center font-mono-num">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
-                      <td className="py-1.5 pl-1.5 pr-3 text-right font-mono-num text-xs font-bold text-white">{row.points}</td>
+                      <td className="px-1 py-2 text-center font-mono-num">{row.played}</td>
+                      <td className="hidden px-1 py-2 text-center font-mono-num text-emerald-300 lg:table-cell">{row.won}</td>
+                      <td className="hidden px-1 py-2 text-center font-mono-num text-slate-400 lg:table-cell">{row.drawn}</td>
+                      <td className="hidden px-1 py-2 text-center font-mono-num text-rose-300 lg:table-cell">{row.lost}</td>
+                      <td className="hidden px-1 py-2 text-center font-mono-num lg:table-cell">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
+                      <td className="py-2 pl-1.5 pr-3 text-right font-mono-num text-xs font-bold text-white">{row.points}</td>
                     </tr>
                   );
                 })}
