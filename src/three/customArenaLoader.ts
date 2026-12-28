@@ -450,7 +450,15 @@ function createCenterCourtCrestDecal(
   secondaryHex: string,
   homeTeamName?: string
 ): THREE.Mesh | null {
-  if (sportId === 'water_polo') return null;
+  // Real-life Football pitches, Tennis courts, and Water Polo pools never paint a club logo in the center
+  if (
+    sportId === 'football' ||
+    sportId === 'womens_football' ||
+    sportId === 'tennis' ||
+    sportId === 'water_polo'
+  ) {
+    return null;
+  }
 
   const size = 512;
   const canvas = document.createElement('canvas');
