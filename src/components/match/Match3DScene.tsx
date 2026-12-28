@@ -1116,12 +1116,19 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const camera = new THREE.PerspectiveCamera(37, width / height, 0.5, 460);
     camera.position.set(0, arenaSpec.camera.broadcastY, arenaSpec.camera.broadcastZ);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    // Keep mobile pixelRatio strictly <= 1.5 for locked 60 FPS on high-DPI phones (e.g. S24 Ultra)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const isMobileGpu =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        Math.min(window.innerWidth, window.innerHeight) <= 560);
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isMobileGpu,
+      powerPreference: 'high-performance',
+    });
+    // Keep mobile pixelRatio lean (<= 1.1 on phones, <= 1.5 on desktop) for smooth 60 FPS on mobile WebGL
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.1 : 1.5));
     renderer.setSize(width, height);
-    // Enable lightweight player-only shadow map ONLY in High quality mode; Performance mode stays 100% contact-shadow
-    const enableFloorShadows = getGraphicsQuality() === 'high';
+    // Desktop High mode can use realtime player shadow map; mobile stays 100% zero-cost radial contact shadows
+    const enableFloorShadows = !isMobileGpu && getGraphicsQuality() === 'high';
     renderer.shadowMap.enabled = enableFloorShadows;
     if (enableFloorShadows) {
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1197,6 +1204,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     const isTennis = sportId === 'tennis';
     const isVolleyball = sportId === 'volleyball';
+    const isHandball = sportId === 'handball';
 
     let customArena: CustomArenaHandle | null = null;
     const customArenaPromise = loadCustomArena({
@@ -2337,14 +2345,15 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       stickYawExtra = 0
     ) => {
       if (!dims.isIce) return;
-      p.root.updateMatrixWorld(true);
       if (p.helmetHolder && p.headBone) {
+        p.headBone.updateWorldMatrix(true, false);
         p.headBone.getWorldPosition(tmpBoneWorld);
         p.root.worldToLocal(tmpBoneWorld);
         // Mixamo Head bone origin sits at skull base / top of neck; +0.072m seats helmet snugly on the skull!
         p.helmetHolder.position.set(tmpBoneWorld.x, tmpBoneWorld.y + 0.072, tmpBoneWorld.z + 0.008);
       }
       if (p.racketHolder && p.rightHandBone) {
+        p.rightHandBone.updateWorldMatrix(true, false);
         p.rightHandBone.getWorldPosition(tmpBoneWorld);
         p.root.worldToLocal(tmpBoneWorld);
         // Glue palm grip directly to the live animated RightHand bone
@@ -2359,15 +2368,20 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     const syncTennisRacketToBone = (p: ArticulatedPlayer, swingImpulse = 0) => {
       if (!isTennis || !p.racketHolder) return;
-      p.root.updateMatrixWorld(true);
       if (p.rightHandBone) {
+        p.rightHandBone.updateWorldMatrix(true, false);
         p.rightHandBone.getWorldPosition(tmpBoneWorld);
         p.root.worldToLocal(tmpBoneWorld);
         // Lock grip directly to the animated RightHand palm bone — zero mid-air floating!
         p.racketHolder.position.set(tmpBoneWorld.x, tmpBoneWorld.y, tmpBoneWorld.z);
       }
-      const swingArc = Math.sin(swingImpulse * Math.PI) * 1.15;
-      p.racketHolder.rotation.set(0.55 - swingArc, 0.18 + swingArc * 0.72, -0.22);
+      // Natural tennis forehand/ready angle: extended forward (~73° pitch) & slightly out, sweeping across on stroke!
+      const swingArc = Math.sin(swingImpulse * Math.PI);
+      p.racketHolder.rotation.set(
+        1.28 - swingArc * 0.25,
+        -0.28 + swingArc * 1.35,
+        -0.36 + swingArc * 0.42
+      );
     };
 
     void (async () => {
@@ -4277,7 +4291,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           }
 
           // 2. Choreograph 3D Ball Flight (Pass -> Drive -> Parabolic Shot -> Goal / Save!)
-          const isHandball = sportId === 'handball';
           const carryBaseY = isHandball ? 1.18 : dims.isPool ? 0.62 : ballRestY;
           let bx = ball.position.x;
           let by = ball.position.y;

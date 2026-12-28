@@ -705,17 +705,30 @@ async function sampleSeatsFromCustomArenaAsync(
   const dedupCell = cellSpacing * 0.72;
   const cellY = 0.42;
 
-  const maxFans = isFootball
-    ? ceremonyMode
-      ? 4800
-      : 3800
-    : ceremonyMode
-      ? spec.length >= 40
-        ? 3200
-        : 2800
-      : spec.length >= 40
-        ? 3200
-        : 2800;
+  const isMobileGpu =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches ||
+      Math.min(window.innerWidth, window.innerHeight) <= 560);
+
+  const maxFans = isMobileGpu
+    ? isFootball
+      ? ceremonyMode
+        ? 1600
+        : 1250
+      : ceremonyMode
+        ? 1100
+        : 950
+    : isFootball
+      ? ceremonyMode
+        ? 4800
+        : 3800
+      : ceremonyMode
+        ? spec.length >= 40
+          ? 3200
+          : 2800
+        : spec.length >= 40
+          ? 3200
+          : 2800;
 
   const seatMeshes: THREE.Mesh[] = [];
   arenaRoot.traverse((obj) => {

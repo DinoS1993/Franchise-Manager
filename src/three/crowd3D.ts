@@ -1762,8 +1762,16 @@ export function createReal3DInstancedCrowd(params: {
       CROWD_SHADER_UNIFORMS.uCrowdTime.value += safeDt * (3.55 + reaction * 2.15);
       CROWD_SHADER_UNIFORMS.uCrowdExcite.value = reaction;
 
+      // GPU vertex shader (uCrowdTime / uCrowdExcite) already animates every fan at 60 FPS with 0 CPU cost!
+      // Skip per-frame CPU instanceMatrix buffer re-uploads on mobile so Adreno/Mali GPUs stay locked at 60 FPS.
+      const isMobileTouch =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          Math.min(window.innerWidth, window.innerHeight) <= 560);
+      if (isMobileTouch) return;
+
       cpuMatrixAccum += safeDt;
-      if (cpuMatrixAccum < 0.032) return;
+      if (cpuMatrixAccum < 0.066) return;
       cpuMatrixAccum = 0;
 
       for (let b = 0; b < buckets.length; b++) {
