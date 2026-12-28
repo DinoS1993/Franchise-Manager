@@ -139,10 +139,10 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
 
     const isHockeyVenue = payload.sportId === 'ice_hockey';
     const renderer = createMobileRenderer(container, {
-      exposure: isHockeyVenue ? 0.86 : 0.94,
+      exposure: isHockeyVenue ? 0.92 : 0.94,
       enableShadows: true,
     });
-    const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.4 : 0.76);
+    const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.56 : 0.76);
 
     // Unified Full-3D Sport Venue (loads custom GLB stadium directly + packed seat-sampled 3D crowd)
     let usedBakedVenue = false;
@@ -156,10 +156,10 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       },
     });
     scene.add(venueHandle.root);
-    void venueHandle.ready.then(async () => {
+    void venueHandle.ready.then(() => {
       if (disposed) return;
-      await compileSceneSafe(renderer, scene, camera);
-      if (!disposed) setVenueReady(true);
+      setVenueReady(true);
+      void compileSceneSafe(renderer, scene, camera);
     });
 
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
@@ -170,8 +170,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     });
 
     // Balanced night championship floodlights & warm gold rim lighting + soft hero podium shadows
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', isHockeyVenue ? 0.42 : 0.56));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', isHockeyVenue ? 1.08 : 1.4);
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#070D1C', isHockeyVenue ? 0.52 : 0.56));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', isHockeyVenue ? 1.32 : 1.4);
     keyLight.position.set(4.5, 9.5, 7.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -186,7 +186,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     keyLight.shadow.radius = 3.5;
     scene.add(keyLight);
 
-    const goldRim = new THREE.DirectionalLight('#FBBF24', isHockeyVenue ? 0.82 : 1.15);
+    const goldRim = new THREE.DirectionalLight('#FBBF24', isHockeyVenue ? 0.98 : 1.15);
     goldRim.position.set(-5.5, 7.5, -5.5);
     scene.add(goldRim);
 

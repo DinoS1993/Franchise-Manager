@@ -407,10 +407,10 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
 
     const isHockeyVenue = payload.athlete.sportId === 'ice_hockey';
     const renderer = createMobileRenderer(container, {
-      exposure: isHockeyVenue ? 0.88 : 0.96,
+      exposure: isHockeyVenue ? 0.93 : 0.96,
       enableShadows: true,
     });
-    const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.42 : 0.78);
+    const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.58 : 0.78);
     const activeQuality = quality ?? getGraphicsQuality();
     const post = createPostProcessingPipeline(renderer, scene, camera, width, height, activeQuality);
     postRef.current = post;
@@ -420,8 +420,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
     });
 
     // Studio 3-point broadcast lighting + crisp soft hero shadow map (1024x1024) + camera flashes
-    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', isHockeyVenue ? 0.44 : 0.6));
-    const keyLight = new THREE.DirectionalLight('#FFF7ED', isHockeyVenue ? 1.12 : 1.46);
+    scene.add(new THREE.HemisphereLight('#E0F2FE', '#080E1E', isHockeyVenue ? 0.54 : 0.6));
+    const keyLight = new THREE.DirectionalLight('#FFF7ED', isHockeyVenue ? 1.32 : 1.46);
     keyLight.position.set(3.2, 6.8, 5.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -584,17 +584,10 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       daisContactShadow.position.set(ACT3_HERO_X, 0.186, 0);
       arenaRoot.add(daisContactShadow);
 
-      // Pre-upload & pre-compile Act 3 stadium shaders while still in Act 1/2 so the Arena Debut cut has zero lag!
+      // Non-blocking shader warm-up once custom arena mounts (never blocks main thread with sync renderer.compile!)
       void venueHandle.ready.then(() => {
-        if (disposed || currentAct === 3) return;
-        const wasVisible = arenaRoot.visible;
-        arenaRoot.visible = true;
-        try {
-          renderer.compile(scene, camera);
-        } catch {
-          // Safe fallback if driver skips precompile
-        }
-        arenaRoot.visible = wasVisible;
+        if (disposed) return;
+        void compileSceneSafe(renderer, scene, camera);
       });
     };
 
@@ -602,7 +595,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       if (!disposed) {
         ensureArenaBuilt();
       }
-    }, 720);
+    }, 420);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];

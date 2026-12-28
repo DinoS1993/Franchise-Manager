@@ -945,6 +945,7 @@ export function createFull3DVenueEnvironment(params: {
     update: (sec: number, dt: number) => {
       if (customArena) {
         customArena.updateFrame(dt);
+        customArena.updateWaterRipples(sec, dt);
       }
       if (legacyLedTex) {
         legacyLedTex.offset.x = (legacyLedTex.offset.x - dt * (0.14 + reactionBoost * 0.12) + 1) % 1;

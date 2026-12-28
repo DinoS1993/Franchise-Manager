@@ -1460,6 +1460,7 @@ export function createReal3DInstancedCrowd(params: {
   let reaction = 0;
   let animPhase = 0;
   let swayPhase = 0;
+  let cpuMatrixAccum = 0.04;
 
   interface SeatSpot {
     x: number;
@@ -1761,6 +1762,10 @@ export function createReal3DInstancedCrowd(params: {
       swayPhase += safeDt * swaySpeed;
       CROWD_SHADER_UNIFORMS.uCrowdTime.value += safeDt * (3.55 + reaction * 2.15);
       CROWD_SHADER_UNIFORMS.uCrowdExcite.value = reaction;
+
+      cpuMatrixAccum += safeDt;
+      if (cpuMatrixAccum < 0.032) return;
+      cpuMatrixAccum = 0;
 
       for (let b = 0; b < buckets.length; b++) {
         const bucket = buckets[b];

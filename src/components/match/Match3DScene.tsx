@@ -1156,7 +1156,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             ? 0xbae6fd
             : 0xcbd5e1,
       0x020617,
-      arenaSpec.isIndoor ? 0.36 : outdoorPreset === 'day' ? 0.58 : 0.42
+      dims.isIce ? 0.48 : arenaSpec.isIndoor ? 0.36 : outdoorPreset === 'day' ? 0.58 : 0.42
     );
     scene.add(hemi);
 
@@ -1169,9 +1169,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             ? 0x7dd3fc
             : 0xffffff,
       dims.isIce
-        ? 1.04
+        ? 1.32
         : dims.isPool
-          ? 1.14
+          ? 1.24
           : arenaSpec.isIndoor
             ? 1.38
             : outdoorPreset === 'day'
@@ -1193,7 +1193,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     }
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, dims.isIce ? 0.16 : arenaSpec.isIndoor ? 0.22 : 0.28);
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, dims.isIce ? 0.24 : arenaSpec.isIndoor ? 0.22 : 0.28);
     fillLight.position.set(-24, 22, -20);
     scene.add(fillLight);
 
@@ -4058,26 +4058,31 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       // Keep 3D human stadium crowd visibly alive, swaying, and cheering even before Kick Off (00:00)!
       realCrowd3D.update(cur.isPlaying ? simTimeMs * 0.001 : timeMs * 0.001, dt);
 
-      // Update legacy GLSL pool ONLY when fallback procedural pool is active (zero duplicate work when waterpolo_arena.glb is loaded!)
-      if (waterPool && legacyVenueGroup.visible) {
+      // Keep interactive GLSL Olympic pool glistening & rippling around EVERY swimmer & ball!
+      if (dims.isPool) {
+        const waterSec = cur.isPlaying ? simTimeMs * 0.001 : timeMs * 0.001;
         if (!cur.isPlaying) {
           waterRipplesBuffer.length = 0;
           for (const p of allPlayers) {
             waterRipplesBuffer.push({
               x: p.root.position.x,
               z: p.root.position.z,
-              intensity: 0.4,
+              intensity: 0.42,
               radius: 1.32,
             });
           }
           waterRipplesBuffer.push({
             x: ball.position.x,
             z: ball.position.z,
-            intensity: 0.45,
+            intensity: 0.48,
             radius: 0.85,
           });
         }
-        waterPool.update(cur.isPlaying ? simTimeMs * 0.001 : timeMs * 0.001, dt, waterRipplesBuffer);
+        if (customArena) {
+          customArena.updateWaterRipples(waterSec, dt, waterRipplesBuffer);
+        } else if (waterPool && legacyVenueGroup.visible) {
+          waterPool.update(waterSec, dt, waterRipplesBuffer);
+        }
       }
 
       if (ballContactShadow) {
