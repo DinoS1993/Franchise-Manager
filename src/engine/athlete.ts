@@ -21,7 +21,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     region: 'africa',
     maleFirst: ['Chidi', 'Tunde', 'Emeka', 'Ikenna', 'Femi', 'Ayo', 'Damilola', 'Segun'],
     femaleFirst: ['Chioma', 'Ngozi', 'Amina', 'Tolu', 'Funke', 'Bimpe'],
-    last: ['Okafor', 'Bankole', 'Chukwu', 'Adebayo', 'Eze', 'Olawale', 'Nwachukwu', 'Afolabi'],
+    last: ['Olawale', 'Bankole', 'Chukwu', 'Afolabi', 'Eze', 'Ogunleye', 'Nwachukwu', 'Ogunbiyi'],
   },
   {
     code: 'SN',
@@ -29,7 +29,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     region: 'africa',
     maleFirst: ['Moussa', 'Cheikh', 'Ibrahima', 'Lamine', 'Ousmane', 'Modou', 'Babacar'],
     femaleFirst: ['Aminata', 'Fatou', 'Awa', 'Khady', 'Mariama', 'Ndeye'],
-    last: ['Diallo', 'Ndiaye', 'Fall', 'Gueye', 'Seck', 'Thiam', 'Sylla', 'Ba'],
+    last: ['Sall', 'Ndour', 'Fall', 'Thiam', 'Seck', 'Faye', 'Mbaye', 'Badji'],
   },
   {
     code: 'CM',
@@ -37,7 +37,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     region: 'africa',
     maleFirst: ['Alain', 'Cedric', 'Brice', 'Joel', 'Thierry', 'Herve', 'Patrick'],
     femaleFirst: ['Estelle', 'Nadine', 'Claudine', 'Mireille', 'Solange'],
-    last: ['Tchami', 'Mbia', 'Ndi', 'Fokou', 'Talla', 'Bikoi', 'Ngoh', 'Essomba'],
+    last: ['Tchami', 'Njoya', 'Ndi', 'Fokou', 'Talla', 'Bikoi', 'Ngoh', 'Essomba'],
   },
   {
     code: 'GH',
@@ -69,7 +69,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     region: 'africa',
     maleFirst: ['Arnaud', 'Cedric', 'Yannick', 'Benoit', 'Martial', 'Romaric', 'Fabrice'],
     femaleFirst: ['Ines', 'Mariam', 'Nadege', 'Rebecca', 'Clarisse'],
-    last: ['Kone', 'Coulibaly', 'Bamba', 'Yao', 'Kouassi', 'Doumbia', 'Gnahore', 'Toure'],
+    last: ['Kouame', 'Kouadio', 'Brou', 'Yao', 'Kouassi', 'Doumbia', 'Gnahore', 'Tano'],
   },
   {
     code: 'ZA',

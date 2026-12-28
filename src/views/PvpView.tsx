@@ -205,6 +205,21 @@ export const PvpView: React.FC = () => {
           <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
             {opponentsForSport.map((opp) => {
               const meta = opp.sportRatings[sportId]!;
+              let uidHash = 0;
+              for (let i = 0; i < opp.uid.length; i++) {
+                uidHash = (uidHash * 31 + opp.uid.charCodeAt(i)) >>> 0;
+              }
+              const shapes = ['classic', 'hexagon', 'circle', 'royal', 'diamond', 'vanguard'] as const;
+              const patterns = ['stripes', 'sash', 'half', 'chevron', 'quartered', 'solid'] as const;
+              const icons = ['crown', 'wings', 'bolt', 'flame', 'trophy', 'swords', 'laurel', 'star'] as const;
+              const frames = ['gold', 'platinum', 'carbon'] as const;
+              const rivalCrest = {
+                shape: shapes[uidHash % shapes.length],
+                pattern: patterns[(uidHash >>> 3) % patterns.length],
+                icon: icons[(uidHash >>> 6) % icons.length],
+                frame: frames[(uidHash >>> 9) % frames.length],
+                accentColor: opp.secondaryColor || '#FDE047',
+              };
               const prediction = userTeam
                 ? predictMatchProbability({
                     state: franchise,
@@ -225,6 +240,7 @@ export const PvpView: React.FC = () => {
                         shortCode={opp.shortCode}
                         primaryColor={opp.primaryColor}
                         secondaryColor={opp.secondaryColor}
+                        crest={rivalCrest}
                         size="sm"
                       />
                       <div className="min-w-0">

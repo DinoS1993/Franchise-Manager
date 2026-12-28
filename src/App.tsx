@@ -57,6 +57,7 @@ export const App: React.FC = () => {
   } = useGame();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
+  const [dynastyOpenSignal, setDynastyOpenSignal] = useState(0);
   const [exitPromptVisible, setExitPromptVisible] = useState(false);
   const [ftueStep, setFtueStep] = useState<FtueStepId>('complete');
   const lastBackPressMsRef = useRef<number>(0);
@@ -222,46 +223,59 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#070B14] text-slate-100">
+    <div className="relative flex h-[100dvh] w-screen flex-row overflow-hidden bg-[#070B14] text-slate-100">
       <LandscapeGuard />
-      <TopHeader onOpenStore={() => setActiveTab('store')} />
-      {ftueStep !== 'complete' && (
-        <FtueGuideBanner
-          step={ftueStep}
-          activeTab={activeTab}
-          onNavigate={setActiveTab}
-          onAdvance={(next) => advanceFtue(next, false)}
-          onSkip={() => advanceFtue('complete', true)}
-        />
-      )}
-      <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      {exitPromptVisible && (
-        <div className="pointer-events-none fixed bottom-16 left-1/2 z-[70] -translate-x-1/2 rounded-xl border border-sky-400/50 bg-slate-950/95 px-4 py-2 text-xs font-bold text-white shadow-2xl">
-          Press Back again to exit Franchise Manager
-        </div>
-      )}
 
-      {/* Locked Zero-Scroll Landscape Viewport Canvas */}
-      <main className="safe-pad-x relative flex min-h-0 flex-1 flex-col overflow-hidden py-1.5 sm:px-4 sm:py-2">
-        <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden">
-          {activeTab === 'hq' && <DashboardView onNavigate={setActiveTab} />}
-          {activeTab === 'campus' && <CampusView />}
-          {activeTab === 'roster' && <RosterView />}
-          {activeTab === 'market' && <MarketView />}
-          {activeTab === 'league' && <LeagueView />}
-          {activeTab === 'pvp' && <PvpView />}
-          {activeTab === 'store' && <StoreView />}
-        </div>
-      </main>
-
-      {/* Docked Landscape Bottom Navigation Bar */}
+      {/* Docked Left Vertical Navigation Rail */}
       <BottomNav
         activeTab={activeTab}
         onChange={setActiveTab}
+        onOpenDynasty={() => {
+          setActiveTab('hq');
+          setDynastyOpenSignal((n) => n + 1);
+        }}
         upgradingCount={upgradingCount}
         hasSeasonReady={hasSeasonReady}
         unclaimedQuests={unclaimedQuests}
       />
+
+      {/* Right Main Column: Top Resource Bar + FTUE Banner + Locked Viewport Canvas */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <TopHeader onOpenStore={() => setActiveTab('store')} />
+        {ftueStep !== 'complete' && (
+          <FtueGuideBanner
+            step={ftueStep}
+            activeTab={activeTab}
+            onNavigate={setActiveTab}
+            onAdvance={(next) => advanceFtue(next, false)}
+            onSkip={() => advanceFtue('complete', true)}
+          />
+        )}
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+        {exitPromptVisible && (
+          <div className="pointer-events-none fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-xl border border-sky-400/50 bg-slate-950/95 px-4 py-2 text-xs font-bold text-white shadow-2xl">
+            Press Back again to exit Franchise Manager
+          </div>
+        )}
+
+        {/* Locked Zero-Scroll Landscape Viewport Canvas */}
+        <main className="safe-pad-right safe-pad-bottom relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pl-2 py-1.5 sm:pl-3 sm:py-2">
+          <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden">
+            {activeTab === 'hq' && (
+              <DashboardView
+                onNavigate={setActiveTab}
+                openDynastySignal={dynastyOpenSignal}
+              />
+            )}
+            {activeTab === 'campus' && <CampusView />}
+            {activeTab === 'roster' && <RosterView />}
+            {activeTab === 'market' && <MarketView />}
+            {activeTab === 'league' && <LeagueView />}
+            {activeTab === 'pvp' && <PvpView />}
+            {activeTab === 'store' && <StoreView />}
+          </div>
+        </main>
+      </div>
 
       {activeMatchSession && (
         <MatchCenterModal session={activeMatchSession} onClose={closeActiveMatch} />

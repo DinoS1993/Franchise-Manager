@@ -19,12 +19,25 @@
   padding-right: max(0.5rem, var(--safe-right));
 }
 
+.safe-pad-left {
+  padding-left: max(0.35rem, var(--safe-left));
+}
+
+.safe-pad-right {
+  padding-right: max(0.5rem, var(--safe-right));
+}
+
 .safe-pad-top {
   padding-top: var(--safe-top);
 }
 
 .safe-pad-bottom {
   padding-bottom: max(0.25rem, var(--safe-bottom));
+}
+
+.safe-pad-y {
+  padding-top: max(0.3rem, var(--safe-top));
+  padding-bottom: max(0.3rem, var(--safe-bottom));
 }
 
 .safe-pad-all {

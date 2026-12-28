@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SportId, StadiumThemeId } from '../types/game';
 import type { GrandstandLayoutData, WorldSeatSlot } from './crowd3D';
-import { resolveAssetUrl, yieldToMainFrame } from './renderCore';
+import { getGraphicsQuality, resolveAssetUrl, yieldToMainFrame } from './renderCore';
 import {
   createWaterPoloPool3D,
   type WaterPool3DHandle,
@@ -682,7 +682,9 @@ async function sampleSeatsFromCustomArenaAsync(
   ceremonyMode: boolean,
   isDisposed?: () => boolean
 ): Promise<GrandstandLayoutData | null> {
-  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_v4`;
+  const gfxQuality = getGraphicsQuality();
+  const isHighGfx = gfxQuality === 'high';
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_v5`;
   if (arenaSeatLayoutCache.has(cacheKey)) {
     return arenaSeatLayoutCache.get(cacheKey) ?? null;
   }
@@ -697,7 +699,7 @@ async function sampleSeatsFromCustomArenaAsync(
   const cellSpacing = isFootball
     ? ceremonyMode
       ? 0.62
-      : 0.74
+      : 0.72
     : ceremonyMode
       ? 0.66
       : 0.7;
@@ -713,11 +715,19 @@ async function sampleSeatsFromCustomArenaAsync(
   const maxFans = isMobileGpu
     ? isFootball
       ? ceremonyMode
-        ? 1600
-        : 1250
+        ? isHighGfx
+          ? 3000
+          : 2400
+        : isHighGfx
+          ? 2800
+          : 2200
       : ceremonyMode
-        ? 1100
-        : 950
+        ? isHighGfx
+          ? 1650
+          : 1250
+        : isHighGfx
+          ? 1500
+          : 1150
     : isFootball
       ? ceremonyMode
         ? 4800
@@ -867,7 +877,9 @@ async function sampleSeatsFromCustomArenaAsync(
   });
 
   const worldSeats: WorldSeatSlot[] = [];
-  const visibleBudget = ceremonyMode ? maxFans : Math.round(maxFans * 0.82);
+  const visibleBudget = ceremonyMode
+    ? maxFans
+    : Math.round(maxFans * (isFootball ? 0.88 : 0.84));
   const southBudget = Math.max(0, maxFans - visibleBudget);
 
   const pushStrided = (src: WorldSeatSlot[], budget: number) => {

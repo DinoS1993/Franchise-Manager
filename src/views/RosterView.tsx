@@ -88,7 +88,7 @@ export const RosterView: React.FC = () => {
   } = useGame();
 
   const [subTab, setSubTab] = useState<SquadSubTab>('tactics');
-  const [tacticsPaneTab, setTacticsPaneTab] = useState<'formation' | 'instructions'>('formation');
+  const [tacticsPaneTab, setTacticsPaneTab] = useState<'formation' | 'instructions' | 'roles'>('formation');
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
   const [dossierAthleteId, setDossierAthleteId] = useState<string | null>(null);
   const [mentorId, setMentorId] = useState<string>('');
@@ -453,43 +453,8 @@ export const RosterView: React.FC = () => {
               </div>
             </div>
 
-            {/* Compact Captain & Specialist Bar (Custom In-Game Dropdowns — No OS Native Menu!) */}
-            <div className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-slate-800/80 bg-slate-950/70 px-2.5 py-1.5">
-              <PlayerSelectDropdown
-                label="Captain"
-                icon={<Crown className="h-3 w-3" />}
-                accent="amber"
-                athletes={division.roster}
-                selectedId={leadership.captain?.id ?? ''}
-                starterIds={division.starterIds}
-                secondaryBadge={
-                  leadership.specialist
-                    ? { athleteId: leadership.specialist.id, label: 'SP' }
-                    : undefined
-                }
-                ariaLabel="Select Team Captain"
-                onSelect={(athleteId) => assignLeadership(sportId, 'captain', athleteId)}
-              />
-
-              <PlayerSelectDropdown
-                label={leadership.specialistRoleLabel}
-                icon={<Target className="h-3 w-3" />}
-                accent="emerald"
-                athletes={division.roster}
-                selectedId={leadership.specialist?.id ?? ''}
-                starterIds={division.starterIds}
-                secondaryBadge={
-                  leadership.captain
-                    ? { athleteId: leadership.captain.id, label: 'C' }
-                    : undefined
-                }
-                ariaLabel="Select Designated Specialist"
-                onSelect={(athleteId) => assignLeadership(sportId, 'specialist', athleteId)}
-              />
-            </div>
-
-            {/* Full-Height Dynamic Pitch/Court */}
-            <div className={`relative min-h-0 flex-1 w-full bg-gradient-to-br p-2 ${boardBg}`}>
+            {/* Full-Height Dynamic Pitch/Court (Captain & Specialist moved into right-panel ROLES tab) */}
+            <div className={`relative min-h-0 flex-1 w-full bg-gradient-to-br p-2.5 ${boardBg}`}>
               <div className="pointer-events-none absolute inset-2.5 rounded-lg border border-white/25">
                 <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
                 <div className="absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/20" />
@@ -502,24 +467,27 @@ export const RosterView: React.FC = () => {
                 const isSwap = swapSourceId === athlete.id;
                 const isCaptain = leadership.captain?.id === athlete.id;
                 const isSpecialist = leadership.specialist?.id === athlete.id;
+                // Keep outer slots comfortably inside pitch edges so back-four cards never clip or collide
+                const clampedX = Math.max(9, Math.min(91, slot.x));
+                const clampedY = Math.max(11, Math.min(89, slot.y));
                 return (
                   <button
                     key={`${slot.label}-${idx}`}
                     type="button"
                     onClick={() => handleSwapClick(athlete.id)}
                     onDoubleClick={() => setDossierAthleteId(athlete.id)}
-                    style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
+                    style={{ left: `${clampedX}%`, top: `${clampedY}%` }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform hover:scale-110 ${
                       isSwap ? 'z-20 scale-110' : 'z-10'
                     }`}
                   >
                     <div
-                      className={`relative flex flex-col items-center rounded-lg border px-1.5 py-0.5 shadow-lg backdrop-blur-md ${
+                      className={`relative flex flex-col items-center rounded-lg border px-1.5 py-0.5 shadow-lg ${
                         isSwap
-                          ? 'border-amber-400 bg-amber-950/90'
+                          ? 'border-amber-400 bg-amber-950/95'
                           : isCaptain
-                            ? 'border-amber-400/75 bg-slate-950/90'
-                            : 'border-white/25 bg-slate-950/88'
+                            ? 'border-amber-400/80 bg-[#081226]/95'
+                            : 'border-white/30 bg-[#081226]/92'
                       }`}
                     >
                       {isCaptain && (
@@ -536,12 +504,12 @@ export const RosterView: React.FC = () => {
                         <span className="font-mono-num text-[10px] font-extrabold text-white">
                           {athlete.overall}
                         </span>
-                        <span className="rounded bg-sky-500/25 px-1 text-[8px] font-bold text-sky-300">
+                        <span className="rounded bg-sky-500/30 px-1 text-[8px] font-bold text-sky-200">
                           {slot.label}
                         </span>
                       </div>
-                      <span className="max-w-[58px] truncate text-[8px] font-semibold text-slate-200">
-                        {athlete.name.split(' ')[1] ?? athlete.name}
+                      <span className="max-w-[62px] truncate text-[8.5px] font-bold text-slate-100">
+                        {athlete.name.split(' ').slice(-1)[0] ?? athlete.name}
                       </span>
                       <div className="mt-0.5 h-1 w-10 overflow-hidden rounded-full bg-slate-800">
                         <div
@@ -555,42 +523,52 @@ export const RosterView: React.FC = () => {
               })}
             </div>
 
-            {/* Compact Bench Quick-Swap Strip */}
-            <div className="shrink-0 border-t border-slate-800 bg-[#0D1424] px-2.5 py-1.5">
+            {/* High-Contrast Bench Quick-Swap Strip */}
+            <div className="shrink-0 border-t border-sky-400/25 bg-[#0A1428] px-2.5 py-1.5">
               <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-                <span className="shrink-0 text-[9px] font-bold uppercase text-slate-400">
+                <span className="shrink-0 text-[10px] font-black uppercase tracking-wide text-sky-200">
                   Bench ({bench.length}):
                 </span>
                 {swapSourceId && (
                   <button
                     type="button"
                     onClick={() => setSwapSourceId(null)}
-                    className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300"
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-amber-400/50 bg-amber-500/25 px-2 py-0.5 text-[10px] font-black text-amber-200"
                   >
-                    <X className="h-2.5 w-2.5" /> Cancel
+                    <X className="h-3 w-3" /> Cancel
                   </button>
                 )}
-                {bench.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => handleSwapClick(b.id)}
-                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] transition ${
-                      swapSourceId && division.starterIds.includes(swapSourceId)
-                        ? 'border-sky-400 bg-sky-950/40 text-white'
-                        : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <span className="font-mono-num font-bold text-white">{b.overall}</span>{' '}
-                    <span className="text-[9px] text-sky-400">{b.position}</span>{' '}
-                    <span>{b.name.split(' ')[1] ?? b.name}</span>
-                  </button>
-                ))}
+                {bench.map((b) => {
+                  const isBenchSelected = swapSourceId === b.id;
+                  const canSwapIn = Boolean(swapSourceId && division.starterIds.includes(swapSourceId));
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => handleSwapClick(b.id)}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition ${
+                        isBenchSelected
+                          ? 'border-amber-300 bg-amber-500/30 text-white'
+                          : canSwapIn
+                            ? 'border-sky-300 bg-sky-500/25 text-white shadow-sm'
+                            : 'border-sky-400/30 bg-[#132548] text-slate-100 hover:border-sky-300 hover:bg-[#19305c]'
+                      }`}
+                    >
+                      <span className="font-mono-num font-black text-white">{b.overall}</span>
+                      <span className="rounded bg-sky-400/25 px-1 text-[9px] font-extrabold text-sky-200">
+                        {b.position}
+                      </span>
+                      <span className="font-bold text-white">
+                        {b.name.split(' ').slice(-1)[0] ?? b.name}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </section>
 
-          {/* Right Panel: Top Eleven-Style Split Tactical Playbook (Formation | Instructions — Never Cut Off!) */}
+          {/* Right Panel: Clean 3-Tab Tactical Playbook (Formation | Instructions | Roles) */}
           <section className="surface-card flex min-h-0 flex-col gap-2 overflow-hidden rounded-xl p-2.5">
             {/* Control Mode Strip: Full Manual Mastery (+2.8% Edge) vs Head Coach Auto-Manage */}
             <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/90 px-2 py-1 text-[10px]">
@@ -599,7 +577,7 @@ export const RosterView: React.FC = () => {
                   <Bot className="h-3 w-3 text-sky-400" />
                   {detailed.autoManage ? 'Coach Auto-Pilot' : 'Manual Mastery'}
                 </span>
-                <p className="truncate text-[9px] text-slate-400">
+                <p className="truncate text-[9px] text-slate-300">
                   {detailed.autoManage
                     ? 'Auto-rotates fatigued starters & sets tactics'
                     : 'Full control grants +2.8% tactical mastery edge'}
@@ -613,19 +591,19 @@ export const RosterView: React.FC = () => {
                     ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
                     : hasCoachForAuto
                       ? 'border border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
-                      : 'border border-slate-700 bg-slate-900 text-slate-400'
+                      : 'border border-slate-700 bg-slate-900 text-slate-300'
                 }`}
               >
                 {detailed.autoManage ? 'Take Control' : 'Auto-Manage'}
               </button>
             </div>
 
-            {/* Clean 2-Tab Switcher so Football Passing/Pressing & Basketball Attacking Focus are spacious & readable */}
-            <div className="grid shrink-0 grid-cols-2 gap-1 rounded-lg border border-sky-400/25 bg-[#0a1428] p-1">
+            {/* Clean 3-Tab Switcher: Formation | Instructions | Roles */}
+            <div className="grid shrink-0 grid-cols-3 gap-1 rounded-lg border border-sky-400/25 bg-[#0a1428] p-1">
               <button
                 type="button"
                 onClick={() => setTacticsPaneTab('formation')}
-                className={`rounded-md py-1 text-[11px] font-black uppercase tracking-wide transition ${
+                className={`rounded-md py-1 text-[10.5px] font-black uppercase tracking-wide transition ${
                   tacticsPaneTab === 'formation'
                     ? 'bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 shadow'
                     : 'text-slate-200 hover:text-white'
@@ -636,7 +614,7 @@ export const RosterView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTacticsPaneTab('instructions')}
-                className={`rounded-md py-1 text-[11px] font-black uppercase tracking-wide transition ${
+                className={`rounded-md py-1 text-[10.5px] font-black uppercase tracking-wide transition ${
                   tacticsPaneTab === 'instructions'
                     ? 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 shadow'
                     : 'text-slate-200 hover:text-white'
@@ -644,12 +622,23 @@ export const RosterView: React.FC = () => {
               >
                 Instructions
               </button>
+              <button
+                type="button"
+                onClick={() => setTacticsPaneTab('roles')}
+                className={`rounded-md py-1 text-[10.5px] font-black uppercase tracking-wide transition ${
+                  tacticsPaneTab === 'roles'
+                    ? 'bg-gradient-to-b from-emerald-400 to-teal-500 text-slate-950 shadow'
+                    : 'text-slate-200 hover:text-white'
+                }`}
+              >
+                Roles
+              </button>
             </div>
 
             <div className="fm-scroll-pane min-h-0 flex-1 space-y-2.5 pr-1">
               {tacticsPaneTab === 'formation' ? (
                 <>
-                  {/* Next Opponent Ghost Intel & 1-Tap Counter Blueprint */}
+                  {/* Next Opponent Intel & 1-Tap Counter Blueprint */}
                   {nextScoutReport && (
                     <div className="rounded-xl border border-amber-400/35 bg-amber-950/20 p-2 text-[10px]">
                       <div className="flex items-center justify-between gap-2">
@@ -743,7 +732,7 @@ export const RosterView: React.FC = () => {
                     </div>
                   </div>
                 </>
-              ) : (
+              ) : tacticsPaneTab === 'instructions' ? (
                 <>
                   <div>
                     <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-sky-200">
@@ -857,6 +846,68 @@ export const RosterView: React.FC = () => {
                     </div>
                   </div>
                 </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-amber-400/35 bg-[#0d1a33] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amber-300">
+                        <Crown className="h-3.5 w-3.5" />
+                        Team Captain
+                      </span>
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                        Leadership Aura
+                      </span>
+                    </div>
+                    <PlayerSelectDropdown
+                      label="Captain"
+                      icon={<Crown className="h-3 w-3" />}
+                      accent="amber"
+                      athletes={division.roster}
+                      selectedId={leadership.captain?.id ?? ''}
+                      starterIds={division.starterIds}
+                      secondaryBadge={
+                        leadership.specialist
+                          ? { athleteId: leadership.specialist.id, label: 'SP' }
+                          : undefined
+                      }
+                      ariaLabel="Select Team Captain"
+                      onSelect={(athleteId) => assignLeadership(sportId, 'captain', athleteId)}
+                    />
+                    <p className="text-[10px] leading-snug text-slate-300">
+                      Lifts squad composure under pressure and strengthens late-match tactical discipline.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-400/35 bg-[#0d1a33] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                        <Target className="h-3.5 w-3.5" />
+                        {leadership.specialistRoleLabel}
+                      </span>
+                      <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-200">
+                        Clutch Bonus
+                      </span>
+                    </div>
+                    <PlayerSelectDropdown
+                      label={leadership.specialistRoleLabel}
+                      icon={<Target className="h-3 w-3" />}
+                      accent="emerald"
+                      athletes={division.roster}
+                      selectedId={leadership.specialist?.id ?? ''}
+                      starterIds={division.starterIds}
+                      secondaryBadge={
+                        leadership.captain
+                          ? { athleteId: leadership.captain.id, label: 'C' }
+                          : undefined
+                      }
+                      ariaLabel="Select Designated Specialist"
+                      onSelect={(athleteId) => assignLeadership(sportId, 'specialist', athleteId)}
+                    />
+                    <p className="text-[10px] leading-snug text-slate-300">
+                      Takes decisive penalties, free throws, and key dead-ball moments during matches.
+                    </p>
+                  </div>
+                </div>
               )}
             </div>
 

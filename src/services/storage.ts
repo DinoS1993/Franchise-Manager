@@ -246,7 +246,7 @@ export class FirestoreStorageAdapter implements StorageAdapter {
     const bundle = getFirebaseBundle();
     if (!bundle) return [...SEED_ONLINE_CLUBS];
 
-    const CACHE_KEY = 'fm_online_clubs_cache_v1';
+    const CACHE_KEY = 'fm_online_clubs_cache_v2';
     const CACHE_TTL_MS = 600_000; // 10-minute client cache keeps Spark reads near zero
 
     // 1) In-memory cache hit (0 Firestore reads)
@@ -272,6 +272,30 @@ export class FirestoreStorageAdapter implements StorageAdapter {
       // Ignore storage errors
     }
 
+    const FALLBACK_RIVAL_IDENTITIES: {
+      clubName: string;
+      shortCode: string;
+      city: string;
+      primaryColor: string;
+      secondaryColor: string;
+    }[] = [
+      { clubName: 'Real Solaria', shortCode: 'SOL', city: 'Solaria', primaryColor: '#2563EB', secondaryColor: '#FACC15' },
+      { clubName: 'SK Nordvik', shortCode: 'NRD', city: 'Bergen', primaryColor: '#0EA5E9', secondaryColor: '#F8FAFC' },
+      { clubName: 'Sporting Vespera', shortCode: 'VSP', city: 'Vespera', primaryColor: '#10B981', secondaryColor: '#FDE047' },
+      { clubName: 'AC Montclair', shortCode: 'MTC', city: 'Lyon', primaryColor: '#7C3AED', secondaryColor: '#E2E8F0' },
+      { clubName: 'SC Danubia', shortCode: 'DAN', city: 'Vienna', primaryColor: '#DC2626', secondaryColor: '#F8FAFC' },
+      { clubName: 'Vanguard Lisbon', shortCode: 'VGL', city: 'Lisbon', primaryColor: '#059669', secondaryColor: '#F59E0B' },
+      { clubName: 'Krakow Eagles', shortCode: 'KRK', city: 'Krakow', primaryColor: '#E11D48', secondaryColor: '#F8FAFC' },
+      { clubName: 'Bosphorus United', shortCode: 'BSP', city: 'Izmir', primaryColor: '#EA580C', secondaryColor: '#1E293B' },
+      { clubName: 'Verona Star SC', shortCode: 'VER', city: 'Verona', primaryColor: '#1D4ED8', secondaryColor: '#FBBF24' },
+      { clubName: 'Rheinland 09', shortCode: 'RHL', city: 'Cologne', primaryColor: '#B91C1C', secondaryColor: '#E5E7EB' },
+      { clubName: 'Highland Rovers', shortCode: 'HLR', city: 'Aberdeen', primaryColor: '#0F766E', secondaryColor: '#FDE047' },
+      { clubName: 'Helvetia Athletic', shortCode: 'HLV', city: 'Basel', primaryColor: '#991B1B', secondaryColor: '#38BDF8' },
+    ];
+
+    const isLegacyDefaultName = (name?: string) =>
+      /fc\s*catalun|fc\s*cataloni|fc\s*cataluny/i.test((name ?? '').trim());
+
     try {
       const q = query(
         collection(bundle.db, 'clubs_public'),
@@ -280,17 +304,62 @@ export class FirestoreStorageAdapter implements StorageAdapter {
       );
       const snap = await getDocs(q);
       const liveClubs: PublicClubSnapshot[] = [];
+      const usedNames = new Set<string>();
+      const usedCodes = new Set<string>();
+      let fallbackIdx = 0;
+
+      const nextUniqueIdentity = () => {
+        while (fallbackIdx < FALLBACK_RIVAL_IDENTITIES.length) {
+          const cand = FALLBACK_RIVAL_IDENTITIES[fallbackIdx++];
+          if (!usedNames.has(cand.clubName.toLowerCase()) && !usedCodes.has(cand.shortCode.toUpperCase())) {
+            return cand;
+          }
+        }
+        return null;
+      };
+
       snap.forEach((docSnap) => {
         const data = docSnap.data() as PublicClubSnapshot;
-        if (data && data.uid && data.uid !== excludeUid) {
+        if (!data || !data.uid || data.uid === excludeUid) return;
+
+        const normName = (data.clubName ?? '').trim().toLowerCase();
+        const normCode = (data.shortCode ?? '').trim().toUpperCase();
+        const needsDistinctIdentity =
+          !normName ||
+          isLegacyDefaultName(data.clubName) ||
+          usedNames.has(normName) ||
+          (normCode.length > 0 && usedCodes.has(normCode));
+
+        if (needsDistinctIdentity) {
+          const alt = nextUniqueIdentity();
+          if (!alt) return;
+          usedNames.add(alt.clubName.toLowerCase());
+          usedCodes.add(alt.shortCode.toUpperCase());
+          liveClubs.push({
+            ...data,
+            clubName: alt.clubName,
+            shortCode: alt.shortCode,
+            city: alt.city,
+            primaryColor: alt.primaryColor,
+            secondaryColor: alt.secondaryColor,
+            isBot: false,
+          });
+        } else {
+          usedNames.add(normName);
+          if (normCode) usedCodes.add(normCode);
           liveClubs.push({ ...data, isBot: false });
         }
       });
 
-      // Blend real online clubs first, topped up with curated rivals so PvP is always lively
+      // Blend real online clubs first, topped up with distinct curated rivals so PvP is always lively
       const merged = [...liveClubs];
       for (const seed of SEED_ONLINE_CLUBS) {
         if (merged.length >= 12) break;
+        const seedName = seed.clubName.trim().toLowerCase();
+        const seedCode = seed.shortCode.trim().toUpperCase();
+        if (usedNames.has(seedName) || usedCodes.has(seedCode)) continue;
+        usedNames.add(seedName);
+        usedCodes.add(seedCode);
         merged.push(seed);
       }
       const entry = { fetchedAt: Date.now(), clubs: merged };

@@ -236,12 +236,12 @@ export const CampusView: React.FC = () => {
                 title={`${fSpec.name} — ${stage.stageName} (Lv.${lvl})`}
               >
                 <div
-                  className={`flex items-center gap-1 rounded-lg border px-1.5 py-0.5 shadow-lg backdrop-blur-md ${
+                  className={`flex items-center gap-1 rounded-lg border px-1.5 py-0.5 shadow-lg ${
                     busy
-                      ? 'border-amber-400 bg-amber-950/90 text-amber-200'
+                      ? 'border-amber-400 bg-amber-950/92 text-amber-200'
                       : isSel
                         ? 'border-sky-400 bg-slate-950/95 text-white ring-2 ring-sky-400/50'
-                        : 'border-slate-700/90 bg-slate-950/85 text-white'
+                        : 'border-slate-700/90 bg-slate-950/88 text-white'
                   }`}
                 >
                   <FIcon className={`h-3 w-3 shrink-0 ${busy ? 'animate-bounce text-amber-400' : 'text-sky-400'}`} />
@@ -252,34 +252,6 @@ export const CampusView: React.FC = () => {
                     </p>
                   </div>
                 </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Compact 8-Facility Quick Selector Strip */}
-        <div className="grid shrink-0 grid-cols-8 gap-1 border-t border-slate-800/90 bg-[#0D1424] p-1.5">
-          {FACILITY_ORDER.map((fid) => {
-            const fSpec = FACILITY_SPECS[fid];
-            const fState = franchise.facilities[fid];
-            const lvl = fState?.level ?? 0;
-            const busy = getFacilityRemainingMs(fState, now) > 0;
-            const active = selectedId === fid;
-            return (
-              <button
-                key={`pill-${fid}`}
-                type="button"
-                onClick={() => handleSelectFacility(fid)}
-                className={`rounded-md border px-1 py-1 text-center transition ${
-                  active
-                    ? 'border-sky-400 bg-sky-500/15 text-white'
-                    : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-white'
-                }`}
-              >
-                <p className="truncate text-[9px] font-bold">{fSpec.shortName}</p>
-                <p className={`font-mono-num text-[8px] ${busy ? 'text-amber-300' : 'text-slate-400'}`}>
-                  {busy ? 'Build' : lvl === 0 ? 'Plot' : `Lv.${lvl}`}
-                </p>
               </button>
             );
           })}
@@ -339,16 +311,16 @@ export const CampusView: React.FC = () => {
                 />
                 <div className="absolute inset-0" style={{ background: hero.overlayGradient }} />
                 <div className="absolute inset-x-3 top-2 flex items-center justify-between gap-1">
-                  <span className={`rounded border px-1.5 py-0.5 text-[9px] font-extrabold uppercase backdrop-blur-md ${shownStage.badgeClass}`}>
+                  <span className={`rounded border px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${shownStage.badgeClass}`}>
                     {shownStage.tierLabel}
                   </span>
-                  <span className="rounded bg-slate-950/80 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-emerald-300">
+                  <span className="rounded bg-slate-950/85 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-emerald-300">
                     {shownStage.capacityLabel}
                   </span>
                 </div>
                 <div className="absolute inset-x-3 bottom-2 flex items-end justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-slate-950/80 text-sky-400">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-slate-950/85 text-sky-400">
                       <Icon className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
@@ -358,15 +330,15 @@ export const CampusView: React.FC = () => {
                       </h3>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-md border border-sky-400/40 bg-slate-950/85 px-2 py-0.5 font-mono-num text-[11px] font-bold text-sky-300">
+                  <span className="shrink-0 rounded-md border border-sky-400/40 bg-slate-950/90 px-2 py-0.5 font-mono-num text-[11px] font-bold text-sky-300">
                     {fac.level === 0 ? 'Plot' : `Lv.${fac.level}/${spec.maxLevel}`}
                   </span>
                 </div>
               </div>
 
-              <div className="flex min-h-0 flex-1 flex-col justify-between p-3">
+              <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 p-3">
                 {/* 5-Stage Evolution Selector */}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="grid grid-cols-5 gap-1">
                     {VISUAL_TIER_THRESHOLDS.map((t) => {
                       const unlocked = fac.level >= t.minLevel;
@@ -391,22 +363,23 @@ export const CampusView: React.FC = () => {
                     })}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1">
+                  {/* Full-Text Wrapping Architectural Perks (Zero Ellipsis Truncation) */}
+                  <div className="flex flex-wrap gap-1.5">
                     {shownStage.architecturalFeatures.map((feat) => (
                       <div
                         key={feat}
-                        className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold leading-tight ${
                           isViewingUnlockedStage
-                            ? 'border-emerald-500/25 bg-emerald-950/25 text-emerald-200'
-                            : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                            ? 'border-emerald-500/35 bg-emerald-950/35 text-emerald-100'
+                            : 'border-slate-700/80 bg-slate-900/75 text-slate-300'
                         }`}
                       >
                         {isViewingUnlockedStage ? (
-                          <CheckCircle2 className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
+                          <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
                         ) : (
-                          <Lock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                          <Lock className="h-3 w-3 shrink-0 text-slate-500" />
                         )}
-                        <span className="truncate">{feat}</span>
+                        <span>{feat}</span>
                       </div>
                     ))}
                   </div>
