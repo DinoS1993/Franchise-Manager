@@ -886,6 +886,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   theme={franchise?.vip.theme ?? 'classic_night'}
                   latestEvent={latestEvent}
                   isPlaying={playing && !isFinished}
+                  playbackSpeed={speed}
                 />
               )}
 

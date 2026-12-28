@@ -141,6 +141,7 @@ interface Match3DSceneProps {
   tennisSurface?: TennisSurfacePreset;
   latestEvent: MatchEvent | null;
   isPlaying: boolean;
+  playbackSpeed?: number;
 }
 
 interface VenueDimensions {
@@ -674,6 +675,10 @@ interface ArticulatedPlayer {
   phase: number;
   prevX: number;
   prevZ: number;
+  vx: number;
+  vz: number;
+  kickoffX: number;
+  kickoffZ: number;
 }
 
 type SimPlayer = ArticulatedPlayer;
@@ -1044,9 +1049,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   tennisSurface,
   latestEvent,
   isPlaying,
+  playbackSpeed = 1,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const wipeOverlayRef = useRef<HTMLDivElement | null>(null);
   const [modelUrl, setModelUrl] = useState<string>('/models/athlete.glb');
   const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
   const [arenaReady, setArenaReady] = useState<boolean>(false);
@@ -1061,6 +1068,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     latestEvent,
     isPlaying,
     isFinished,
+    playbackSpeed,
     homeTeamName: homeTeamName ?? 'HOME',
     awayTeamName: awayTeamName ?? 'AWAY',
     homeColor,
@@ -1081,6 +1089,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   }
   stateRef.current.isPlaying = isPlaying;
   stateRef.current.isFinished = isFinished;
+  stateRef.current.playbackSpeed = playbackSpeed;
   stateRef.current.homeTeamName = homeTeamName ?? 'HOME';
   stateRef.current.awayTeamName = awayTeamName ?? 'AWAY';
   stateRef.current.homeColor = homeColor;
@@ -2046,6 +2055,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           phase: i * 1.13 + (isHome ? 0 : 3.1),
           prevX: startX,
           prevZ: startZ,
+          vx: 0,
+          vz: 0,
+          kickoffX: startX,
+          kickoffZ: startZ,
         };
         if (isHome) homePlayers.push(entry);
         else awayPlayers.push(entry);
@@ -2773,10 +2786,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const desiredLook = new THREE.Vector3();
 
     const easeOutCubic = (u: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
-    const easeInOut = (u: number) => {
-      const c = Math.max(0, Math.min(1, u));
-      return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
-    };
     const lerpAngle = (current: number, target: number, alpha: number) => {
       let diff = target - current;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -2784,11 +2793,23 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       return current + diff * alpha;
     };
 
+    type HighlightPhase =
+      | 'turnover'
+      | 'final_pass'
+      | 'carry_to_shot'
+      | 'shot_flight'
+      | 'celebrate'
+      | 'rebound'
+      | 'inbound';
+
     interface ActivePlay3D {
       id: string;
       kind: 'score' | 'defense';
       attackHome: boolean;
       startSimMs: number;
+      phase: HighlightPhase;
+      phaseStartMs: number;
+      phaseDurMs: number;
       passer: SimPlayer;
       shooter: SimPlayer;
       defender: SimPlayer;
@@ -2798,9 +2819,37 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       goalZ: number;
       clearX: number;
       clearZ: number;
-      passStartX: number;
-      passStartZ: number;
+      shotOriginX: number;
+      shotOriginY: number;
+      shotOriginZ: number;
+      reboundOriginX: number;
+      reboundOriginY: number;
+      reboundOriginZ: number;
       shotPoints?: number;
+      wipeTriggered?: boolean;
+    }
+
+    interface BallFlight3D {
+      fromX: number;
+      fromY: number;
+      fromZ: number;
+      toX: number;
+      toY: number;
+      toZ: number;
+      targetPlayer: SimPlayer | null;
+      startMs: number;
+      durMs: number;
+      peakArc: number;
+      trailColor: number;
+      onArrive?: () => void;
+    }
+
+    interface BroadcastWipe3D {
+      active: boolean;
+      startRealMs: number;
+      durMs: number;
+      swapped: boolean;
+      kickoffHome: boolean;
     }
 
     const homeOutfield = homePlayers.filter((p) => !p.isGk);
@@ -2808,17 +2857,231 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const homeGk = homePlayers.find((p) => p.isGk) ?? homePlayers[0];
     const awayGk = awayPlayers.find((p) => p.isGk) ?? awayPlayers[0];
 
+    // Sport-tuned real-world movement & passing physics (eliminates teleporting & robotic fixed-duration passes)
+    const sportPhys = dims.isIce
+      ? {
+          jogSpeed: 6.8,
+          sprintSpeed: 10.6,
+          accel: 13.5,
+          decel: 12.5,
+          arriveDist: 2.6,
+          passSpeed: 24.5,
+          shotSpeed: 33.0,
+          loftFactor: 0,
+          minArc: 0,
+          maxArc: 0,
+          carryOffset: 0.92,
+        }
+      : dims.hasHoops
+        ? {
+            jogSpeed: 4.8,
+            sprintSpeed: 7.2,
+            accel: 17.5,
+            decel: 21.0,
+            arriveDist: 1.45,
+            passSpeed: 14.5,
+            shotSpeed: 14.5,
+            loftFactor: 0.08,
+            minArc: 0.35,
+            maxArc: 1.35,
+            carryOffset: 0.62,
+          }
+        : isHandball
+          ? {
+              jogSpeed: 5.0,
+              sprintSpeed: 7.6,
+              accel: 16.5,
+              decel: 20.0,
+              arriveDist: 1.55,
+              passSpeed: 17.5,
+              shotSpeed: 24.5,
+              loftFactor: 0.045,
+              minArc: 0.18,
+              maxArc: 0.85,
+              carryOffset: 0.52,
+            }
+          : dims.isPool
+            ? {
+                jogSpeed: 2.2,
+                sprintSpeed: 3.4,
+                accel: 6.5,
+                decel: 8.5,
+                arriveDist: 1.35,
+                passSpeed: 13.5,
+                shotSpeed: 20.5,
+                loftFactor: 0.09,
+                minArc: 0.45,
+                maxArc: 1.35,
+                carryOffset: 0.5,
+              }
+            : {
+                // Football & Women's Football
+                jogSpeed: 5.1,
+                sprintSpeed: 8.5,
+                accel: 14.0,
+                decel: 18.0,
+                arriveDist: 2.4,
+                passSpeed: 19.5,
+                shotSpeed: 28.5,
+                loftFactor: 0.06,
+                minArc: 0.12,
+                maxArc: 2.0,
+                carryOffset: 0.82,
+              };
+
+    const steerPlayer = (
+      p: SimPlayer,
+      tx: number,
+      tz: number,
+      useSprint: boolean,
+      stepDt: number
+    ): number => {
+      let cx = tx;
+      let cz = tz;
+      if (dims.hasNetCenter) {
+        cx = p.isHome
+          ? Math.min(-1.5, Math.max(-halfLen + 1.4, cx))
+          : Math.max(1.5, Math.min(halfLen - 1.4, cx));
+      } else if (dims.isIce && p.isGk) {
+        cx = p.isHome ? -(halfLen - 3.35) : halfLen - 3.35;
+        cz = Math.max(-0.82, Math.min(0.82, cz));
+      } else {
+        cx = Math.max(-halfLen + 1.25, Math.min(halfLen - 1.25, cx));
+      }
+      cz = Math.max(-halfWid + 1.05, Math.min(halfWid - 1.05, cz));
+
+      const dx = cx - p.root.position.x;
+      const dz = cz - p.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      const maxSpd = p.isGk
+        ? sportPhys.sprintSpeed * 0.78
+        : useSprint
+          ? sportPhys.sprintSpeed
+          : sportPhys.jogSpeed;
+
+      let desVx = 0;
+      let desVz = 0;
+      if (dist > 0.08) {
+        const ramp = Math.min(1, dist / sportPhys.arriveDist);
+        const speed = maxSpd * ramp;
+        desVx = (dx / dist) * speed;
+        desVz = (dz / dist) * speed;
+      }
+
+      const dvx = desVx - p.vx;
+      const dvz = desVz - p.vz;
+      const dvMag = Math.hypot(dvx, dvz);
+      const curSpd = Math.hypot(p.vx, p.vz);
+      const desSpd = Math.hypot(desVx, desVz);
+      const rate = desSpd < curSpd ? sportPhys.decel : sportPhys.accel;
+      const maxDelta = rate * stepDt;
+      if (dvMag > maxDelta && dvMag > 1e-5) {
+        p.vx += (dvx / dvMag) * maxDelta;
+        p.vz += (dvz / dvMag) * maxDelta;
+      } else {
+        p.vx = desVx;
+        p.vz = desVz;
+      }
+
+      const nx = Math.max(
+        -halfLen + 1.15,
+        Math.min(halfLen - 1.15, p.root.position.x + p.vx * stepDt)
+      );
+      const nz = Math.max(
+        -halfWid + 0.95,
+        Math.min(halfWid - 0.95, p.root.position.z + p.vz * stepDt)
+      );
+      p.root.position.x = nx;
+      p.root.position.z = nz;
+      p.prevX = nx;
+      p.prevZ = nz;
+      return Math.hypot(p.vx, p.vz);
+    };
+
     let activePlay: ActivePlay3D | null = null;
     let attackingHome = true;
     const homeKickoffTaker: SimPlayer = homeOutfield[homeOutfield.length - 1] ?? allPlayers[0];
+    const awayKickoffTaker: SimPlayer = awayOutfield[awayOutfield.length - 1] ?? allPlayers[allPlayers.length - 1];
     let carrier: SimPlayer = homeKickoffTaker;
+    let ballInFlight = false;
+    let ballFlight: BallFlight3D | null = null;
+    let pendingTurnover: {
+      winner: SimPlayer;
+      startMs: number;
+      durMs: number;
+      targetHome: boolean;
+    } | null = null;
+    const pendingEventsQueue: MatchEvent[] = [];
+    const broadcastWipe: BroadcastWipe3D = {
+      active: false,
+      startRealMs: 0,
+      durMs: 380,
+      swapped: false,
+      kickoffHome: true,
+    };
+    let camFocusX = 0;
+    let camFocusZ = 0;
+    let ballVelX = 0;
+    let ballVelZ = 0;
     carrierRing.position.set(carrier.root.position.x, 0.06, carrier.root.position.z);
     let kickoffExecuted = false;
-    let buildFromX = 0;
-    let buildFromZ = 0;
-    let buildPassStartMs = 0;
-    let buildPassDurMs = 700;
-    let nextBuildPassMs = 1100;
+    let nextBuildPassMs = 1150;
+
+    const launchBallPass = (
+      passer: SimPlayer | null,
+      receiver: SimPlayer,
+      nowMs: number,
+      opts?: {
+        trailColor?: number;
+        speedMult?: number;
+        minDurMs?: number;
+        maxDurMs?: number;
+        onArrive?: () => void;
+      }
+    ) => {
+      const fromX = ball.position.x;
+      const fromY = ball.position.y;
+      const fromZ = ball.position.z;
+      const dist = Math.hypot(receiver.root.position.x - fromX, receiver.root.position.z - fromZ);
+      const effSpeed = sportPhys.passSpeed * (opts?.speedMult ?? 1);
+      const durMs = Math.max(
+        opts?.minDurMs ?? 280,
+        Math.min(opts?.maxDurMs ?? 1080, (dist / Math.max(4, effSpeed)) * 1000)
+      );
+      const peakArc = dims.isIce
+        ? 0
+        : Math.max(sportPhys.minArc, Math.min(sportPhys.maxArc, dist * sportPhys.loftFactor));
+      const baseRecvY = dims.hasHoops
+        ? 1.18
+        : isHandball
+          ? 1.18
+          : dims.isPool
+            ? 0.62
+            : ballRestY;
+      if (passer && !passer.isGk && passer.actionLockUntilMs < nowMs - 250) {
+        passer.lockedState = 'tackle';
+        passer.actionLockUntilMs = nowMs + 320;
+      }
+      ballInFlight = true;
+      ballFlight = {
+        fromX,
+        fromY,
+        fromZ,
+        toX: receiver.root.position.x,
+        toY: baseRecvY,
+        toZ: receiver.root.position.z,
+        targetPlayer: receiver,
+        startMs: nowMs,
+        durMs,
+        peakArc,
+        trailColor: opts?.trailColor ?? 0x38bdf8,
+        onArrive: () => {
+          ballInFlight = false;
+          carrier = receiver;
+          opts?.onArrive?.();
+        },
+      };
+    };
 
     // Dedicated Tennis Rally State Machine (NEVER passes between teammates; Rubbers 1–4 = 1v1 Singles, Rubber 5 = 2v2 Doubles!)
     interface TennisShot3D {
@@ -3154,6 +3417,86 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     };
     resetTrailAt(0, dims.ballRadius, 0);
 
+    const resetToKickoffFormation = (kickoffHome: boolean, nowMs: number) => {
+      // Called silently at the exact opaque peak of Option A's 0.38s TV broadcast wipe
+      attackingHome = kickoffHome;
+      activePlay = null;
+      ballFlight = null;
+      ballInFlight = false;
+      pendingTurnover = null;
+      goalFlash.intensity = 0;
+      impactRingMat.opacity = 0;
+
+      const mirror = kickoffHome ? 1 : -1;
+      for (const p of allPlayers) {
+        let rx = p.kickoffX * mirror;
+        let rz = p.kickoffZ;
+        if (p.isGk) {
+          rx = p.kickoffX;
+          rz = 0;
+        } else if (!dims.hasHoops && !dims.isIce && !isHandball && !dims.isPool) {
+          const isKickTeam = p.isHome === kickoffHome;
+          const ownSign = p.isHome ? -1 : 1;
+          const teamOut = p.isHome ? homeOutfield : awayOutfield;
+          const idx = teamOut.indexOf(p);
+          const isTaker = idx === teamOut.length - 1;
+          const isPartner = idx === teamOut.length - 2;
+          if (isKickTeam && isTaker) {
+            rx = ownSign * 0.82;
+            rz = 0;
+          } else if (isKickTeam && isPartner) {
+            rx = ownSign * 1.75;
+            rz = 2.5;
+          } else {
+            rx = p.isHome
+              ? Math.min(-3.2, -Math.abs(p.baseX) * 0.78 - 2.2)
+              : Math.max(3.2, Math.abs(p.baseX) * 0.78 + 2.2);
+            rz = p.baseZ * 0.88;
+            if (!isKickTeam && Math.hypot(rx, rz) < 9.8) {
+              const ang = Math.atan2(rz || (idx % 2 === 0 ? 1 : -1) * 0.4, Math.max(1, Math.abs(rx)));
+              rx = ownSign * Math.max(3.5, Math.cos(ang) * 10.1);
+              rz = Math.sin(ang) * 10.1;
+            }
+          }
+        } else {
+          rx = p.isHome ? -Math.abs(p.kickoffX) : Math.abs(p.kickoffX);
+        }
+        p.root.position.set(rx, 0, rz);
+        p.prevX = rx;
+        p.prevZ = rz;
+        p.vx = 0;
+        p.vz = 0;
+        p.actionLockUntilMs = 0;
+        p.lockedState = null;
+        p.root.rotation.y = p.isHome ? Math.PI / 2 : -Math.PI / 2;
+      }
+
+      ball.position.set(0, ballRestY, 0);
+      ballVelX = 0;
+      ballVelZ = 0;
+      resetTrailAt(0, ballRestY, 0);
+
+      // Snap broadcast camera cleanly to center circle while screen is dark at wipe peak
+      camFocusX = 0;
+      camFocusZ = 0;
+      const camCfg = arenaSpec.camera;
+      const zDiv = Math.max(0.8, Math.min(1.85, stateRef.current.cameraZoom * stateRef.current.gestureZoom));
+      if (stateRef.current.cameraMode === 'broadcast') {
+        camera.position.set(0, camCfg.broadcastY / zDiv, camCfg.broadcastZ / zDiv);
+        lookTarget.set(0, 1.0, 0);
+        camera.lookAt(lookTarget);
+      }
+
+      const taker = kickoffHome ? homeKickoffTaker : awayKickoffTaker;
+      const teamOut = kickoffHome ? homeOutfield : awayOutfield;
+      const recvIdx = Math.max(0, Math.floor(teamOut.length * 0.48));
+      const recv = teamOut[recvIdx] !== taker ? teamOut[recvIdx] : teamOut[0] ?? taker;
+      carrier = taker;
+      carrierRing.position.set(taker.root.position.x, 0.06, taker.root.position.z);
+      launchBallPass(taker, recv, nowMs + 140, { speedMult: 0.95 });
+      nextBuildPassMs = nowMs + 1250;
+    };
+
     const pushTrailPoint = (x: number, y: number, z: number) => {
       for (let i = 0; i < TRAIL_LEN - 1; i++) {
         trailPositions[i * 3] = trailPositions[(i + 1) * 3];
@@ -3250,63 +3593,151 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         return;
       }
 
-      const isDefense = ev.type === 'defense';
-      const isScore = ev.type === 'score';
-      const attHome =
-        ev.team === 'neutral'
-          ? attackingHome
-          : isDefense
-            ? ev.team === 'away'
-            : ev.team === 'home';
-      attackingHome = attHome;
+      const beginInvasionEvent = (nextEv: MatchEvent) => {
+        if (nextEv.type === 'kickoff' || nextEv.type === 'period_end' || nextEv.type === 'full_time') {
+          return;
+        }
+        const isDefense = nextEv.type === 'defense';
+        const isScore = nextEv.type === 'score';
+        const attHome =
+          nextEv.team === 'neutral'
+            ? attackingHome
+            : isDefense
+              ? nextEv.team === 'away'
+                ? true
+                : false
+              : nextEv.team === 'home';
 
-      const attPool = attHome ? (homeOutfield.length ? homeOutfield : homePlayers) : (awayOutfield.length ? awayOutfield : awayPlayers);
-      const defPool = attHome ? (awayOutfield.length ? awayOutfield : awayPlayers) : (homeOutfield.length ? homeOutfield : homePlayers);
-      const sortedAtt = [...attPool].sort((a, b) =>
-        attHome ? b.baseX - a.baseX : a.baseX - b.baseX
-      );
-      const shooter = sortedAtt[0] ?? attPool[0];
-      const passer = sortedAtt[Math.min(2, sortedAtt.length - 1)] ?? attPool[0];
-      const defender = !dims.hasHoops && !dims.hasNetCenter ? (attHome ? awayGk : homeGk) : defPool[0];
+        const attPool = attHome
+          ? homeOutfield.length
+            ? homeOutfield
+            : homePlayers
+          : awayOutfield.length
+            ? awayOutfield
+            : awayPlayers;
+        const defPool = attHome
+          ? awayOutfield.length
+            ? awayOutfield
+            : awayPlayers
+          : homeOutfield.length
+            ? homeOutfield
+            : homePlayers;
 
-      const dir = attHome ? 1 : -1;
-      const laneSeed = (ev.id.charCodeAt(ev.id.length - 1) % 3) - 1; // -1, 0, 1
-      const shotPoints = ev.points ?? 1;
-      const goalX = dims.hasHoops
-        ? dir * (halfLen - arenaSpec.goalLineInset)
-        : dir * (halfLen - (dims.isIce ? Math.max(0.5, arenaSpec.goalLineInset - 0.25) : Math.max(0.45, arenaSpec.goalLineInset)));
-      const goalZ = dims.hasHoops
-        ? 0
-        : laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
-      const shotX = dims.hasHoops
-        ? shotPoints === 3
-          ? dir * (halfLen * 0.44)
-          : shotPoints === 1
-            ? dir * (halfLen * 0.62)
-            : dir * (halfLen * 0.77)
-        : dims.hasNetCenter
-          ? dir * -Math.min(4.2, halfLen * 0.28)
-          : dir * (halfLen * 0.62);
-      const shotZ = dims.hasHoops
-        ? shotPoints === 1
+        if (!isScore && !isDefense) {
+          // Routine event: NEVER interrupt a live pass or teleport the ball!
+          if (attHome !== attackingHome && !ballInFlight && !pendingTurnover) {
+            // Smooth contested turnover: nearest player on new attacking team closes in and wins the ball
+            let winner = attPool[0];
+            let bestD = Infinity;
+            for (const cand of attPool) {
+              const d = Math.hypot(
+                cand.root.position.x - ball.position.x,
+                cand.root.position.z - ball.position.z
+              );
+              if (d < bestD) {
+                bestD = d;
+                winner = cand;
+              }
+            }
+            if (winner) {
+              pendingTurnover = {
+                winner,
+                startMs: simTimeMs,
+                durMs: 360,
+                targetHome: attHome,
+              };
+            }
+          }
+          return;
+        }
+
+        const evHash =
+          nextEv.id.charCodeAt(nextEv.id.length - 1) +
+          nextEv.id.charCodeAt(Math.max(0, nextEv.id.length - 2)) * 7;
+        const sortedAtt = [...attPool].sort((a, b) =>
+          attHome ? b.baseX - a.baseX : a.baseX - b.baseX
+        );
+        // Rotate across top 3 attackers so different players finish highlights organically
+        const topShooters = sortedAtt.slice(0, Math.min(3, sortedAtt.length));
+        let shooter = topShooters[evHash % Math.max(1, topShooters.length)] ?? attPool[0];
+
+        // Chain directly from whoever currently holds the ball (or closest teammate to live ball)
+        let passer: SimPlayer = attPool[0];
+        if (carrier.isHome === attHome && attPool.includes(carrier)) {
+          passer = carrier;
+          if (shooter === passer && topShooters.length > 1) {
+            shooter = topShooters.find((cand) => cand !== passer) ?? shooter;
+          }
+        } else {
+          let bestDist = Infinity;
+          for (const cand of attPool) {
+            if (cand === shooter && attPool.length > 1) continue;
+            const d = Math.hypot(
+              cand.root.position.x - ball.position.x,
+              cand.root.position.z - ball.position.z
+            );
+            if (d < bestDist) {
+              bestDist = d;
+              passer = cand;
+            }
+          }
+        }
+
+        const defender =
+          !dims.hasHoops && !dims.hasNetCenter
+            ? attHome
+              ? awayGk
+              : homeGk
+            : defPool[evHash % Math.max(1, defPool.length)] ?? defPool[0];
+
+        const dir = attHome ? 1 : -1;
+        const laneSeed = (evHash % 3) - 1; // -1, 0, 1
+        const shotPoints = nextEv.points ?? 1;
+        const goalX = dims.hasHoops
+          ? dir * (halfLen - arenaSpec.goalLineInset)
+          : dir *
+            (halfLen -
+              (dims.isIce
+                ? Math.max(0.5, arenaSpec.goalLineInset - 0.25)
+                : Math.max(0.45, arenaSpec.goalLineInset)));
+        const goalZ = dims.hasHoops
           ? 0
-          : shotPoints === 3
-            ? laneSeed * (halfWid * 0.48)
-            : laneSeed * (halfWid * 0.2)
-        : laneSeed * (halfWid * 0.36);
-      const clearX = dir * (halfLen * 0.22);
-      const clearZ = -laneSeed * (halfWid * 0.42);
+          : laneSeed * (dims.isIce ? 0.72 : Math.min(2.2, halfWid * 0.24));
+        const shotX = dims.hasHoops
+          ? shotPoints === 3
+            ? dir * (halfLen * 0.44)
+            : shotPoints === 1
+              ? dir * (halfLen * 0.62)
+              : dir * (halfLen * 0.77)
+          : isHandball
+            ? dir * (halfLen - 8.2)
+            : dims.isPool
+              ? dir * (halfLen - 4.8)
+              : dims.isIce
+                ? dir * (halfLen * 0.66)
+                : dir * (halfLen * 0.64);
+        const shotZ = dims.hasHoops
+          ? shotPoints === 1
+            ? 0
+            : shotPoints === 3
+              ? laneSeed * (halfWid * 0.48)
+              : laneSeed * (halfWid * 0.22)
+          : laneSeed * (halfWid * 0.34);
+        const clearX = dir * (halfLen * 0.22);
+        const clearZ = -laneSeed * (halfWid * 0.42);
 
-      if (isScore && dims.isIce) {
-        customArena?.triggerGoalLamp(dir);
-      }
+        const needsTurnover = carrier.isHome !== attHome;
+        pendingTurnover = null;
+        attackingHome = attHome;
 
-      if (isScore || isDefense) {
-        activePlay = {
-          id: ev.id,
+        const playObj: ActivePlay3D = {
+          id: nextEv.id,
           kind: isScore ? 'score' : 'defense',
           attackHome: attHome,
           startSimMs: simTimeMs,
+          phase: needsTurnover ? 'turnover' : passer === shooter ? 'carry_to_shot' : 'final_pass',
+          phaseStartMs: simTimeMs,
+          phaseDurMs: needsTurnover ? 380 : passer === shooter ? 580 : 650,
           passer,
           shooter,
           defender,
@@ -3316,25 +3747,52 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           goalZ,
           clearX,
           clearZ,
-          passStartX: ball.position.x,
-          passStartZ: ball.position.z,
+          shotOriginX: ball.position.x,
+          shotOriginY: ball.position.y,
+          shotOriginZ: ball.position.z,
+          reboundOriginX: goalX,
+          reboundOriginY: ballRestY,
+          reboundOriginZ: goalZ,
           shotPoints,
+          wipeTriggered: false,
         };
-        carrier = passer;
-        resetTrailAt(ball.position.x, ball.position.y, ball.position.z);
-      } else {
-        activePlay = null;
-        // Start clean same-team passing sequence
-        const nextRec = attPool[Math.floor((simTimeMs * 0.013) % Math.max(1, attPool.length))];
-        if (nextRec) {
-          buildFromX = ball.position.x;
-          buildFromZ = ball.position.z;
-          buildPassStartMs = simTimeMs;
-          buildPassDurMs = 680;
-          carrier = nextRec;
-          nextBuildPassMs = simTimeMs + 1450;
+        activePlay = playObj;
+
+        if (!needsTurnover && passer !== shooter) {
+          // Launch assist/through-pass directly from live ball coordinates (ZERO ball teleport!)
+          launchBallPass(passer, shooter, simTimeMs, {
+            trailColor: 0x38bdf8,
+            speedMult: 1.08,
+            minDurMs: 320,
+            maxDurMs: 880,
+            onArrive: () => {
+              if (activePlay === playObj && playObj.phase === 'final_pass') {
+                playObj.phase = 'carry_to_shot';
+                playObj.phaseStartMs = simTimeMs;
+                playObj.phaseDurMs = dims.hasHoops ? 480 : 620;
+              }
+            },
+          });
+        } else if (!needsTurnover && passer === shooter) {
+          ballFlight = null;
+          ballInFlight = false;
+          carrier = shooter;
         }
+      };
+
+      // Queue incoming highlights instead of violently cutting active plays mid-shot!
+      if (broadcastWipe.active || activePlay !== null) {
+        const isImportant = ev.type === 'score' || ev.type === 'defense';
+        if (isImportant) {
+          pendingEventsQueue.push(ev);
+          while (pendingEventsQueue.length > 2) {
+            pendingEventsQueue.shift();
+          }
+        }
+        return;
       }
+
+      beginInvasionEvent(ev);
     };
 
     // Reusable zero-GC math scratch objects for broadcast quaternion slerp, sprint lean & frustum-culled mixers
@@ -3444,16 +3902,58 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         if (awayPlayers[1]) awayPlayers[1].root.visible = isDoublesRubber;
       }
 
+      // Drive Option A's 0.38s TV broadcast wipe directly on DOM style (zero React re-renders!)
+      if (broadcastWipe.active) {
+        const wipeElapsed = timeMs - broadcastWipe.startRealMs;
+        const fadeInMs = 140;
+        const holdMs = 60;
+        const fadeOutMs = 180;
+        let opacity = 0;
+        if (wipeElapsed < fadeInMs) {
+          opacity = wipeElapsed / fadeInMs;
+        } else if (wipeElapsed < fadeInMs + holdMs) {
+          opacity = 1;
+          if (!broadcastWipe.swapped) {
+            broadcastWipe.swapped = true;
+            resetToKickoffFormation(broadcastWipe.kickoffHome, simTimeMs);
+          }
+        } else if (wipeElapsed < fadeInMs + holdMs + fadeOutMs) {
+          opacity = 1 - (wipeElapsed - fadeInMs - holdMs) / fadeOutMs;
+        } else {
+          opacity = 0;
+          broadcastWipe.active = false;
+        }
+        if (wipeOverlayRef.current) {
+          wipeOverlayRef.current.style.opacity = opacity.toFixed(3);
+        }
+      } else if (wipeOverlayRef.current && wipeOverlayRef.current.style.opacity !== '0') {
+        wipeOverlayRef.current.style.opacity = '0';
+      }
+
       if (cur.latestEvent && cur.latestEvent.id !== lastEventIdSeen) {
         lastEventIdSeen = cur.latestEvent.id;
         startPlayForEvent(cur.latestEvent);
       }
 
+      // Drain queued key highlights cleanly once the active play & wipe finish
+      if (
+        cur.isPlaying &&
+        !isTennis &&
+        !isVolleyball &&
+        !activePlay &&
+        !broadcastWipe.active &&
+        pendingEventsQueue.length > 0
+      ) {
+        const nextQueued = pendingEventsQueue.shift();
+        if (nextQueued) {
+          startPlayForEvent(nextQueued);
+        }
+      }
+
       const play = activePlay;
-      const elapsedSec = play ? (simTimeMs - play.startSimMs) / 1000 : 0;
       const isScorePulse = isTennis
         ? Boolean(cur.isPlaying && simTimeMs < tennisScorePulseUntilMs)
-        : Boolean(cur.isPlaying && play?.kind === 'score' && elapsedSec >= 2.25 && elapsedSec < 4.0);
+        : Boolean(cur.isPlaying && play?.kind === 'score' && play.phase === 'celebrate');
 
       // Scroll legacy perimeter LED sponsor ads ONLY when legacy fallback venue is active
       if (ledTex) {
@@ -3462,13 +3962,23 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       // Strictly freeze player movement & ball physics when paused
       if (cur.isPlaying) {
-        simTimeMs += dt * 1000;
+        const speedScale =
+          isTennis || isVolleyball
+            ? 1.0
+            : cur.playbackSpeed >= 4
+              ? 2.15
+              : cur.playbackSpeed >= 2
+                ? 1.48
+                : cur.playbackSpeed <= 0.5
+                  ? 0.78
+                  : 1.0;
+        const simDt = dt * speedScale;
+        simTimeMs += simDt * 1000;
         const t = simTimeMs * 0.001;
-        const el = play ? (simTimeMs - play.startSimMs) / 1000 : 0;
 
         const moveAlpha = 1 - Math.exp(-3.6 * dt);
         const sprintAlpha = 1 - Math.exp(-5.8 * dt);
-        const rotAlpha = 1 - Math.exp(-9.5 * dt);
+        const rotAlpha = 1 - Math.exp(-9.5 * simDt);
 
         if (isTennis) {
           // =========================================================================
@@ -3905,7 +4415,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         } else {
           // =========================================================================
           // TEAM SPORTS 3D ENGINE (Football, Basketball, Handball, Hockey, Water Polo)
-          // Authentic kickoff sequence + sport-specific half-court/zonal movement & active defense!
+          // Velocity-steered movement, continuous ballistic passing & queued highlight director!
           // =========================================================================
           const shoutLineShift =
             cur.activeShout === 'push_forward'
@@ -3932,41 +4442,263 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           if (!kickoffExecuted && !play) {
             kickoffExecuted = true;
             attackingHome = true;
-            homeKickoffTaker.lockedState = 'tackle';
-            homeKickoffTaker.actionLockUntilMs = simTimeMs + 520;
             const receiverIdx = Math.max(0, Math.floor(homeOutfield.length * 0.48));
             const kickoffReceiver =
               homeOutfield[receiverIdx] !== homeKickoffTaker
                 ? homeOutfield[receiverIdx]
                 : homeOutfield[0] ?? homeKickoffTaker;
-            buildFromX = 0;
-            buildFromZ = 0;
-            buildPassStartMs = simTimeMs;
-            buildPassDurMs = dims.hasHoops ? 520 : 680;
-            carrier = kickoffReceiver;
-            nextBuildPassMs = simTimeMs + 1350;
+            carrier = homeKickoffTaker;
+            launchBallPass(homeKickoffTaker, kickoffReceiver, simTimeMs, {
+              speedMult: 0.96,
+            });
+            nextBuildPassMs = simTimeMs + 1300;
           }
 
           if (dims.isPool) {
             waterRipplesBuffer.length = 0;
           }
 
+          // Advance smooth contested turnover for routine possession flips
+          if (pendingTurnover && !play) {
+            const toDist = Math.hypot(
+              pendingTurnover.winner.root.position.x - ball.position.x,
+              pendingTurnover.winner.root.position.z - ball.position.z
+            );
+            const toElapsed = simTimeMs - pendingTurnover.startMs;
+            if (toDist < 1.55 || toElapsed >= pendingTurnover.durMs) {
+              const winner = pendingTurnover.winner;
+              attackingHome = pendingTurnover.targetHome;
+              carrier = winner;
+              ballInFlight = false;
+              ballFlight = null;
+              if (!winner.isGk) {
+                winner.lockedState = 'tackle';
+                winner.actionLockUntilMs = simTimeMs + 380;
+              }
+              pendingTurnover = null;
+              // Immediately release a crisp outlet pass to an open teammate (zero ball snap!)
+              const teamPool = attackingHome
+                ? homeOutfield.length
+                  ? homeOutfield
+                  : homePlayers
+                : awayOutfield.length
+                  ? awayOutfield
+                  : awayPlayers;
+              const others = teamPool.filter((cand) => cand !== winner);
+              const outlet = [...others].sort(
+                (a, b) =>
+                  Math.abs(
+                    Math.hypot(a.root.position.x - winner.root.position.x, a.root.position.z - winner.root.position.z) -
+                      (dims.length * 0.18)
+                  ) -
+                  Math.abs(
+                    Math.hypot(b.root.position.x - winner.root.position.x, b.root.position.z - winner.root.position.z) -
+                      (dims.length * 0.18)
+                  )
+              )[0];
+              if (outlet) {
+                launchBallPass(winner, outlet, simTimeMs, { speedMult: 1.02 });
+                nextBuildPassMs = simTimeMs + (isHandball ? 980 : dims.hasHoops ? 1100 : 1350);
+              }
+            }
+          }
+
+          // Advance active highlight phase transitions cleanly
+          if (play && !broadcastWipe.active) {
+            const phaseElapsed = simTimeMs - play.phaseStartMs;
+            if (play.phase === 'turnover') {
+              const d = Math.hypot(
+                play.passer.root.position.x - ball.position.x,
+                play.passer.root.position.z - ball.position.z
+              );
+              if (d < 1.65 || phaseElapsed >= play.phaseDurMs) {
+                carrier = play.passer;
+                if (!play.passer.isGk) {
+                  play.passer.lockedState = 'tackle';
+                  play.passer.actionLockUntilMs = simTimeMs + 360;
+                }
+                if (play.passer === play.shooter) {
+                  play.phase = 'carry_to_shot';
+                  play.phaseStartMs = simTimeMs;
+                  play.phaseDurMs = dims.hasHoops ? 480 : 620;
+                } else {
+                  play.phase = 'final_pass';
+                  play.phaseStartMs = simTimeMs;
+                  play.phaseDurMs = 900;
+                  launchBallPass(play.passer, play.shooter, simTimeMs, {
+                    trailColor: 0x38bdf8,
+                    speedMult: 1.1,
+                    minDurMs: 320,
+                    maxDurMs: 880,
+                    onArrive: () => {
+                      if (activePlay === play && play.phase === 'final_pass') {
+                        play.phase = 'carry_to_shot';
+                        play.phaseStartMs = simTimeMs;
+                        play.phaseDurMs = dims.hasHoops ? 480 : 620;
+                      }
+                    },
+                  });
+                }
+              }
+            } else if (play.phase === 'final_pass' && !ballFlight) {
+              play.phase = 'carry_to_shot';
+              play.phaseStartMs = simTimeMs;
+              play.phaseDurMs = dims.hasHoops ? 480 : 620;
+              carrier = play.shooter;
+              ballInFlight = false;
+            } else if (play.phase === 'carry_to_shot') {
+              const distToSpot = Math.hypot(
+                play.shooter.root.position.x - play.shotX,
+                play.shooter.root.position.z - play.shotZ
+              );
+              if (distToSpot < 2.2 || phaseElapsed >= play.phaseDurMs) {
+                // Launch shot from the ball's EXACT live world coordinates (ZERO shot teleport!)
+                const startShotY = dims.hasHoops
+                  ? 1.92
+                  : isHandball
+                    ? 1.58
+                    : dims.isPool
+                      ? 1.02
+                      : ballRestY;
+                play.shotOriginX = ball.position.x;
+                play.shotOriginY = startShotY;
+                play.shotOriginZ = ball.position.z;
+                const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
+                const stopX =
+                  play.kind === 'defense'
+                    ? play.attackHome
+                      ? halfLen - saveOffset
+                      : -(halfLen - saveOffset)
+                    : play.goalX;
+                const shotDist = Math.hypot(stopX - play.shotOriginX, play.goalZ - play.shotOriginZ);
+                play.phase = 'shot_flight';
+                play.phaseStartMs = simTimeMs;
+                play.phaseDurMs = Math.max(
+                  380,
+                  Math.min(780, (shotDist / Math.max(8, sportPhys.shotSpeed)) * 1000)
+                );
+                ballInFlight = true;
+                if (!play.shooter.isGk) {
+                  play.shooter.lockedState = 'tackle';
+                  play.shooter.actionLockUntilMs = simTimeMs + 520;
+                }
+              }
+            } else if (play.phase === 'shot_flight') {
+              if (phaseElapsed >= play.phaseDurMs) {
+                if (play.kind === 'score') {
+                  if (dims.isIce) {
+                    customArena?.triggerGoalLamp(play.attackHome ? 1 : -1);
+                  }
+                  play.phase = 'celebrate';
+                  play.phaseStartMs = simTimeMs;
+                  play.phaseDurMs = dims.hasHoops ? 620 : 1120;
+                  ballInFlight = false;
+                } else {
+                  play.reboundOriginX = ball.position.x;
+                  play.reboundOriginY = ball.position.y;
+                  play.reboundOriginZ = ball.position.z;
+                  play.phase = 'rebound';
+                  play.phaseStartMs = simTimeMs;
+                  play.phaseDurMs = 660;
+                  carrier = play.defender;
+                  if (!play.defender.isGk) {
+                    play.defender.lockedState = 'tackle';
+                    play.defender.actionLockUntilMs = simTimeMs + 520;
+                  }
+                }
+              }
+            } else if (play.phase === 'celebrate') {
+              const effectiveCelebrateMs =
+                pendingEventsQueue.length > 0 ? Math.min(play.phaseDurMs, 580) : play.phaseDurMs;
+              if (phaseElapsed >= effectiveCelebrateMs) {
+                if (dims.hasHoops) {
+                  // Basketball: fast, natural baseline inbound pass (zero wipe needed!)
+                  const inboundHome = !play.attackHome;
+                  const inbPool = inboundHome ? homeOutfield : awayOutfield;
+                  const inbounder = inbPool[inbPool.length - 1] ?? inbPool[0];
+                  const pg = inbPool[0] !== inbounder ? inbPool[0] : inbPool[1] ?? inbounder;
+                  attackingHome = inboundHome;
+                  play.phase = 'inbound';
+                  play.phaseStartMs = simTimeMs;
+                  play.phaseDurMs = 460;
+                  carrier = inbounder;
+                  launchBallPass(inbounder, pg, simTimeMs, {
+                    trailColor: 0x38bdf8,
+                    speedMult: 1.05,
+                    minDurMs: 320,
+                    maxDurMs: 620,
+                    onArrive: () => {
+                      if (activePlay === play) {
+                        activePlay = null;
+                        nextBuildPassMs = simTimeMs + 950;
+                      }
+                    },
+                  });
+                } else if (!play.wipeTriggered) {
+                  // Option A: crisp 0.38s TV broadcast wipe straight into clean center-circle Kickoff Restart!
+                  play.wipeTriggered = true;
+                  broadcastWipe.active = true;
+                  broadcastWipe.startRealMs = timeMs;
+                  broadcastWipe.durMs = 380;
+                  broadcastWipe.swapped = false;
+                  broadcastWipe.kickoffHome = !play.attackHome;
+                }
+              }
+            } else if (play.phase === 'rebound') {
+              if (phaseElapsed >= play.phaseDurMs) {
+                // Seamless post-save outlet pass to an open defender/midfielder — ZERO jump!
+                const newAttHome = !play.attackHome;
+                attackingHome = newAttHome;
+                const newPool = newAttHome
+                  ? homeOutfield.length
+                    ? homeOutfield
+                    : homePlayers
+                  : awayOutfield.length
+                    ? awayOutfield
+                    : awayPlayers;
+                const outlet =
+                  [...newPool]
+                    .filter((cand) => cand !== play.defender)
+                    .sort(
+                      (a, b) =>
+                        Math.hypot(a.root.position.x - ball.position.x, a.root.position.z - ball.position.z) -
+                        Math.hypot(b.root.position.x - ball.position.x, b.root.position.z - ball.position.z)
+                    )[0] ?? newPool[0];
+                activePlay = null;
+                if (outlet) {
+                  carrier = play.defender;
+                  launchBallPass(play.defender, outlet, simTimeMs, {
+                    trailColor: 0x38bdf8,
+                    speedMult: 1.05,
+                  });
+                  nextBuildPassMs = simTimeMs + (isHandball ? 950 : dims.hasHoops ? 1100 : 1350);
+                }
+              }
+            } else if (play.phase === 'inbound' && !ballFlight && phaseElapsed >= play.phaseDurMs) {
+              activePlay = null;
+              nextBuildPassMs = simTimeMs + 950;
+            }
+          }
+
+          const livePlay = activePlay;
           const attDir = attackingHome ? 1 : -1;
           const attGoalX = attDir * halfLen;
           const attOutfield = attackingHome ? homeOutfield : awayOutfield;
           const defOutfield = attackingHome ? awayOutfield : homeOutfield;
-          const activeTargetPlayer = play ? play.shooter : carrier;
+          const activeTargetPlayer =
+            livePlay && (livePlay.phase === 'carry_to_shot' || livePlay.phase === 'final_pass')
+              ? livePlay.shooter
+              : ballFlight?.targetPlayer ?? carrier;
 
-          // Pick the closest defending outfielder to actively press the ball carrier + 2nd closest for diagonal cover
+          // Pick the closest defending outfielder to press the live ball/carrier + 2nd closest for diagonal cover
           let presser: SimPlayer | null = null;
           let coverDefender: SimPlayer | null = null;
           let bestPressD = Infinity;
           let secondPressD = Infinity;
+          const pressRefX = ballInFlight ? ball.position.x : activeTargetPlayer.root.position.x;
+          const pressRefZ = ballInFlight ? ball.position.z : activeTargetPlayer.root.position.z;
           for (const d of defOutfield) {
-            const dist = Math.hypot(
-              d.root.position.x - activeTargetPlayer.root.position.x,
-              d.root.position.z - activeTargetPlayer.root.position.z
-            );
+            const dist = Math.hypot(d.root.position.x - pressRefX, d.root.position.z - pressRefZ);
             if (dist < bestPressD) {
               secondPressD = bestPressD;
               coverDefender = presser;
@@ -3978,7 +4710,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             }
           }
 
-          // 1. Sport-Authentic Tactical Movement & Active Defending
+          // 1. Velocity-Steered Sport-Authentic Movement & Active Defending (Zero jitter, zero warping!)
           for (const p of allPlayers) {
             const isUserPlayer = p.isHome === userIsHome;
             const isAttackingTeam = p.isHome === attackingHome;
@@ -3987,13 +4719,20 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             const sideOutfield = p.isHome ? homeOutfield : awayOutfield;
             const slotIdx = Math.max(0, sideOutfield.indexOf(p));
             const slotCount = Math.max(1, sideOutfield.length);
+            const isPassReceiver = Boolean(ballFlight && ballFlight.targetPlayer === p);
+            const isBallHolder = !ballInFlight && p === carrier;
+
+            // Ultra-subtle purposeful support drift ONLY for off-ball players (zero nervous jitter!)
+            const idleDriftX =
+              isBallHolder || isPassReceiver ? 0 : Math.sin(t * 0.42 + p.phase) * 0.24;
+            const idleDriftZ =
+              isBallHolder || isPassReceiver ? 0 : Math.cos(t * 0.36 + p.phase) * 0.22;
 
             let tx = p.baseX;
             let tz = p.baseZ;
             let useSprint = false;
 
             if (p.isGk) {
-              // Goalkeeper tracks ball angle cleanly along the goal line / crease
               const gkInset = dims.isIce
                 ? arenaSpec.goalLineInset + 0.75
                 : dims.isPool
@@ -4005,79 +4744,72 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               const maxGkZ = dims.isIce ? 0.85 : isHandball || dims.isPool ? 1.4 : 3.2;
               tz = Math.max(-maxGkZ, Math.min(maxGkZ, ball.position.z * 0.28));
             } else if (isHandball) {
-              // HANDBALL: Authentic Half-Court 9m Horseshoe + 6m Pivot vs Tight 6-0 Curved 6m Defensive Wall!
               if (isAttackingTeam) {
                 const horseshoe: [number, number][] = [
-                  [attGoalX - attDir * 3.2, -(halfWid - 1.25)], // Left Wing (corner)
-                  [attGoalX - attDir * 3.2, halfWid - 1.25],    // Right Wing (corner)
-                  [attGoalX - attDir * 6.6, Math.sin(t * 1.3) * 2.8], // Pivot / Line Player battling on 6m crease
-                  [attGoalX - attDir * 10.6, -5.1],             // Left Back (9m arc)
-                  [attGoalX - attDir * 11.4, 0],                // Center Back Playmaker (top of 9m)
-                  [attGoalX - attDir * 10.6, 5.1],              // Right Back (9m arc)
+                  [attGoalX - attDir * 3.2, -(halfWid - 1.25)],
+                  [attGoalX - attDir * 3.2, halfWid - 1.25],
+                  [attGoalX - attDir * 6.6, Math.sin(t * 0.65) * 2.4],
+                  [attGoalX - attDir * 10.6, -5.1],
+                  [attGoalX - attDir * 11.4, 0],
+                  [attGoalX - attDir * 10.6, 5.1],
                 ];
                 const spot = horseshoe[slotIdx % horseshoe.length];
-                const stepIn = p === carrier ? attDir * 1.45 : 0;
-                tx = spot[0] + stepIn + Math.sin(t * 1.4 + p.phase) * 0.45;
-                tz = spot[1] + Math.cos(t * 1.2 + p.phase) * 0.55;
+                const stepIn = isBallHolder ? attDir * 1.4 : 0;
+                tx = spot[0] + stepIn + idleDriftX;
+                tz = spot[1] + idleDriftZ;
               } else {
-                // Tight 6-0 curved 6m defensive wall shifting laterally with the ball!
-                const wallFrac = slotCount > 1 ? slotIdx / (slotCount - 1) - 0.5 : 0; // -0.5..+0.5
+                const wallFrac = slotCount > 1 ? slotIdx / (slotCount - 1) - 0.5 : 0;
                 const arcAngle = wallFrac * 1.65;
                 const ballBiasZ = Math.max(-2.2, Math.min(2.2, ball.position.z * 0.34));
                 const wallRadius = 6.35;
                 tx = attGoalX - attDir * (Math.cos(arcAngle) * wallRadius);
                 tz = Math.sin(arcAngle) * wallRadius + ballBiasZ;
                 if (p === presser) {
-                  // Aggressive step-out to 8.2m directly between backcourt shooter and goal!
                   useSprint = true;
-                  tx = carrier.root.position.x + attDir * 1.45;
-                  tz = carrier.root.position.z * 0.92;
-                  const minDistGoal = 6.2;
-                  if (Math.abs(attGoalX - tx) < minDistGoal) {
-                    tx = attGoalX - attDir * minDistGoal;
+                  tx = pressRefX + attDir * 1.45;
+                  tz = pressRefZ * 0.92;
+                  if (Math.abs(attGoalX - tx) < 6.2) {
+                    tx = attGoalX - attDir * 6.2;
                   }
                 }
               }
             } else if (dims.hasHoops) {
-              // BASKETBALL: Authentic Half-Court 5v5 Spacing around 3PT Arc + Low Post vs Goal-Side Man-to-Man Defense!
               if (isAttackingTeam) {
                 const hoopSpots: [number, number][] = [
-                  [attGoalX - attDir * 7.8, Math.sin(t * 1.2) * 1.4],   // PG top of 3PT arc
-                  [attGoalX - attDir * 6.0, -(halfWid - 1.6)],          // SG left wing 3PT
-                  [attGoalX - attDir * 6.0, halfWid - 1.6],             // SF right wing 3PT
-                  [attGoalX - attDir * 2.9, -(halfWid - 1.4)],          // PF corner 3 / cut
-                  [attGoalX - attDir * 2.7, 2.3 + Math.sin(t * 1.5) * 0.9], // Center low post / dunker spot
+                  [attGoalX - attDir * 7.8, Math.sin(t * 0.55) * 1.1],
+                  [attGoalX - attDir * 6.0, -(halfWid - 1.6)],
+                  [attGoalX - attDir * 6.0, halfWid - 1.6],
+                  [attGoalX - attDir * 2.9, -(halfWid - 1.4)],
+                  [attGoalX - attDir * 2.7, 2.2 + Math.sin(t * 0.7) * 0.75],
                 ];
                 const spot = hoopSpots[slotIdx % hoopSpots.length];
-                const driveIn = p === carrier ? attDir * 1.2 : 0;
-                tx = spot[0] + driveIn + Math.sin(t * 1.3 + p.phase) * 0.5;
-                tz = spot[1] + Math.cos(t * 1.1 + p.phase) * 0.5;
+                const driveIn = isBallHolder ? attDir * 1.15 : 0;
+                tx = spot[0] + driveIn + idleDriftX;
+                tz = spot[1] + idleDriftZ;
               } else {
-                // True Goal-Side Man-to-Man + Weak-Side Paint Help!
                 const mark = attOutfield[slotIdx % attOutfield.length] ?? activeTargetPlayer;
                 const toGoalX = attGoalX - attDir * 1.25 - mark.root.position.x;
                 const toGoalZ = 0 - mark.root.position.z;
                 const distGoal = Math.max(0.1, Math.hypot(toGoalX, toGoalZ));
-                const isOnBall = mark === carrier || p === presser;
-                const guardGap = isOnBall ? 1.32 : 2.15;
+                const isOnBall = mark === activeTargetPlayer || p === presser;
+                const guardGap = isOnBall ? 1.35 : 2.1;
                 tx = mark.root.position.x + (toGoalX / distGoal) * guardGap;
                 tz = mark.root.position.z + (toGoalZ / distGoal) * guardGap;
                 if (isOnBall) useSprint = true;
               }
             } else if (dims.isPool) {
-              // WATER POLO: Authentic Half-Pool 5m Umbrella Arc + 2m Hole Set vs Hole-D & Tight Press!
               if (isAttackingTeam) {
                 const umbrella: [number, number][] = [
-                  [attGoalX - attDir * 2.5, 0],                        // Center Forward (Hole Set at 2m)
-                  [attGoalX - attDir * 3.6, -(halfWid * 0.66)],        // Left Wing
-                  [attGoalX - attDir * 3.6, halfWid * 0.66],           // Right Wing
-                  [attGoalX - attDir * 6.6, -(halfWid * 0.48)],        // Left Driver (5m arc)
-                  [attGoalX - attDir * 7.6, 0],                        // Point / Top of Umbrella
-                  [attGoalX - attDir * 6.6, halfWid * 0.48],           // Right Driver (5m arc)
+                  [attGoalX - attDir * 2.5, 0],
+                  [attGoalX - attDir * 3.6, -(halfWid * 0.66)],
+                  [attGoalX - attDir * 3.6, halfWid * 0.66],
+                  [attGoalX - attDir * 6.6, -(halfWid * 0.48)],
+                  [attGoalX - attDir * 7.6, 0],
+                  [attGoalX - attDir * 6.6, halfWid * 0.48],
                 ];
                 const spot = umbrella[slotIdx % umbrella.length];
-                tx = spot[0] + Math.sin(t * 1.1 + p.phase) * 0.45;
-                tz = spot[1] + Math.cos(t * 1.0 + p.phase) * 0.45;
+                tx = spot[0] + idleDriftX;
+                tz = spot[1] + idleDriftZ;
               } else {
                 const mark = attOutfield[slotIdx % attOutfield.length] ?? activeTargetPlayer;
                 const toGoalX = attGoalX - attDir * 0.8 - mark.root.position.x;
@@ -4088,34 +4820,32 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 tz = mark.root.position.z + (toGoalZ / distGoal) * gap;
               }
             } else if (dims.isIce) {
-              // ICE HOCKEY: Offensive Zone Umbrella inside Blue Line vs Compact Box+1 Slot Defense!
               if (isAttackingTeam) {
                 const hockeyOff: [number, number][] = [
-                  [attDir * (halfLen * 0.34), -6.4],  // Left Defenseman (Blue line point)
-                  [attDir * (halfLen * 0.34), 6.4],   // Right Defenseman (Blue line point)
-                  [attDir * (halfLen * 0.68), -7.2],  // Left Wing (half-boards)
-                  [attDir * (halfLen * 0.68), 7.2],   // Right Wing (half-boards)
-                  [attDir * (halfLen * 0.78), Math.sin(t * 1.8) * 2.4], // Center (net-front / high slot)
+                  [attDir * (halfLen * 0.34), -6.4],
+                  [attDir * (halfLen * 0.34), 6.4],
+                  [attDir * (halfLen * 0.68), -7.2],
+                  [attDir * (halfLen * 0.68), 7.2],
+                  [attDir * (halfLen * 0.78), Math.sin(t * 0.8) * 2.1],
                 ];
                 const spot = hockeyOff[slotIdx % hockeyOff.length];
-                tx = spot[0] + Math.sin(t * 1.6 + p.phase) * 1.1;
-                tz = spot[1] + Math.cos(t * 1.4 + p.phase) * 1.1;
+                tx = spot[0] + idleDriftX * 1.4;
+                tz = spot[1] + idleDriftZ * 1.4;
               } else {
-                // Compact Box+1 protecting the slot & crease
                 const hockeyDef: [number, number][] = [
-                  [attGoalX - attDir * 6.2, -2.6],  // Left D (low slot)
-                  [attGoalX - attDir * 6.2, 2.6],   // Right D (low slot)
-                  [attGoalX - attDir * 11.2, -5.6], // Left Wing (high slot / point lane)
-                  [attGoalX - attDir * 11.2, 5.6],  // Right Wing (high slot / point lane)
-                  [attGoalX - attDir * 9.2, 0],     // Center (slot shadow)
+                  [attGoalX - attDir * 6.2, -2.6],
+                  [attGoalX - attDir * 6.2, 2.6],
+                  [attGoalX - attDir * 11.2, -5.6],
+                  [attGoalX - attDir * 11.2, 5.6],
+                  [attGoalX - attDir * 9.2, 0],
                 ];
                 if (p === presser) {
                   useSprint = true;
-                  const toGoalX = attGoalX - attDir * 3.3 - carrier.root.position.x;
-                  const toGoalZ = 0 - carrier.root.position.z;
+                  const toGoalX = attGoalX - attDir * 3.3 - pressRefX;
+                  const toGoalZ = 0 - pressRefZ;
                   const d = Math.max(0.1, Math.hypot(toGoalX, toGoalZ));
-                  tx = carrier.root.position.x + (toGoalX / d) * 1.6;
-                  tz = carrier.root.position.z + (toGoalZ / d) * 1.6;
+                  tx = pressRefX + (toGoalX / d) * 1.6;
+                  tz = pressRefZ + (toGoalZ / d) * 1.6;
                 } else {
                   const spot = hockeyDef[slotIdx % hockeyDef.length];
                   tx = spot[0] + (ball.position.x - spot[0]) * 0.14;
@@ -4123,92 +4853,94 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 }
               }
             } else {
-              // FOOTBALL & WOMEN'S FOOTBALL: Synchronized 3-Line Zonal Block + Active Ball-Carrier Press & Diagonal Cover!
+              // FOOTBALL & WOMEN'S FOOTBALL: Synchronized 3-Line Zonal Block + Goal-Side Press & Diagonal Cover
               const ballProgressX = Math.max(-halfLen * 0.68, Math.min(halfLen * 0.68, ball.position.x));
-              const teamPush = isAttackingTeam ? halfLen * 0.13 * dir : -halfLen * 0.11 * dir;
-              const blockShiftX = (ballProgressX - p.baseX) * (isAttackingTeam ? 0.26 : 0.32) + teamPush + shift;
-              // Whole team shifts laterally together toward the ball side (zonal compactness!)
-              const compactZ = p.baseZ * 0.78 + ball.position.z * 0.32;
+              const teamPush = isAttackingTeam ? halfLen * 0.12 * dir : -halfLen * 0.1 * dir;
+              const blockShiftX = (ballProgressX - p.baseX) * (isAttackingTeam ? 0.25 : 0.3) + teamPush + shift;
+              const compactZ = p.baseZ * 0.8 + ball.position.z * 0.28;
 
               if (!isAttackingTeam && p === presser) {
-                // Active pressing defender jockeys strictly 1.55m goal-side between ball carrier & own goal!
                 useSprint = true;
                 const ownGoalX = -dir * halfLen;
-                const toOwnX = ownGoalX - carrier.root.position.x;
-                const toOwnZ = 0 - carrier.root.position.z;
+                const toOwnX = ownGoalX - pressRefX;
+                const toOwnZ = 0 - pressRefZ;
                 const distOwn = Math.max(0.1, Math.hypot(toOwnX, toOwnZ));
                 const pressDist = Math.max(1.25, 1.65 - shoutPressBoost * 2.2);
-                tx = carrier.root.position.x + (toOwnX / distOwn) * pressDist;
-                tz = carrier.root.position.z + (toOwnZ / distOwn) * pressDist;
+                tx = pressRefX + (toOwnX / distOwn) * pressDist;
+                tz = pressRefZ + (toOwnZ / distOwn) * pressDist;
               } else if (!isAttackingTeam && p === coverDefender) {
-                // Second defender drops into diagonal cover shadow behind the presser
                 const ownGoalX = -dir * halfLen;
-                const toOwnX = ownGoalX - carrier.root.position.x;
-                const toOwnZ = 0 - carrier.root.position.z;
+                const toOwnX = ownGoalX - pressRefX;
+                const toOwnZ = 0 - pressRefZ;
                 const distOwn = Math.max(0.1, Math.hypot(toOwnX, toOwnZ));
-                tx = carrier.root.position.x + (toOwnX / distOwn) * 4.4;
-                tz = carrier.root.position.z * 0.65 + (toOwnZ / distOwn) * 2.0;
+                tx = pressRefX + (toOwnX / distOwn) * 4.4;
+                tz = pressRefZ * 0.65 + (toOwnZ / distOwn) * 2.0;
               } else {
-                tx = p.baseX + blockShiftX + Math.sin(t * 0.95 + p.phase) * 0.65;
-                tz = compactZ + Math.cos(t * 0.85 + p.phase) * 0.55;
+                tx = p.baseX + blockShiftX + idleDriftX;
+                tz = compactZ + idleDriftZ;
               }
             }
 
-            if (play) {
-              if (p === play.shooter) {
+            // Intentional pass reception: receiver steps subtly toward the incoming ball instead of drifting away!
+            if (isPassReceiver && ballFlight) {
+              const toBallX = ball.position.x - p.root.position.x;
+              const toBallZ = ball.position.z - p.root.position.z;
+              const toBallD = Math.max(0.1, Math.hypot(toBallX, toBallZ));
+              if (toBallD > 1.2) {
+                tx = p.root.position.x + (toBallX / toBallD) * Math.min(1.4, toBallD * 0.22);
+                tz = p.root.position.z + (toBallZ / toBallD) * Math.min(1.4, toBallD * 0.22);
+              } else {
+                tx = p.root.position.x;
+                tz = p.root.position.z;
+              }
+            }
+
+            // Routine turnover challenger sprints cleanly into the live ball
+            if (pendingTurnover && p === pendingTurnover.winner) {
+              useSprint = true;
+              tx = ball.position.x;
+              tz = ball.position.z;
+            }
+
+            // Highlight role overrides (strictly velocity-steered — never jumps!)
+            if (livePlay) {
+              if (livePlay.phase === 'turnover' && p === livePlay.passer) {
                 useSprint = true;
-                if (el < 1.65) {
-                  tx = play.shotX;
-                  tz = play.shotZ;
-                } else if (play.kind === 'score' && el > 2.4) {
-                  // Scorer wheels away to celebrate
-                  tx = play.shotX + (play.attackHome ? 2.4 : -2.4);
-                  tz = play.shotZ + (play.shotZ >= 0 ? 2.6 : -2.6);
+                tx = ball.position.x;
+                tz = ball.position.z;
+              } else if (p === livePlay.shooter) {
+                useSprint = true;
+                if (livePlay.phase === 'final_pass' || livePlay.phase === 'carry_to_shot') {
+                  tx = livePlay.shotX;
+                  tz = livePlay.shotZ;
+                } else if (livePlay.phase === 'celebrate') {
+                  tx = livePlay.shotX + (livePlay.attackHome ? 2.6 : -2.6);
+                  tz = livePlay.shotZ + (livePlay.shotZ >= 0 ? 2.8 : -2.8);
                 } else {
-                  tx = play.shotX + (play.attackHome ? 1.1 : -1.1);
-                  tz = play.shotZ;
+                  tx = livePlay.shotX + (livePlay.attackHome ? 1.0 : -1.0);
+                  tz = livePlay.shotZ;
                 }
-              } else if (p === play.defender) {
+              } else if (p === livePlay.defender) {
                 useSprint = true;
                 if (p.isGk) {
-                  tx = play.attackHome
+                  tx = livePlay.attackHome
                     ? halfLen - (dims.isIce ? 3.35 : 1.6)
                     : -(halfLen - (dims.isIce ? 3.35 : 1.6));
-                  tz = el >= 1.55 ? play.goalZ : play.shotZ * (dims.isIce ? 0.25 : 0.45);
+                  tz =
+                    livePlay.phase === 'shot_flight' || livePlay.phase === 'rebound'
+                      ? livePlay.goalZ
+                      : livePlay.shotZ * (dims.isIce ? 0.25 : 0.45);
                 } else {
-                  tx = play.shotX + (play.attackHome ? 1.55 : -1.55);
-                  tz = play.shotZ;
+                  tx = livePlay.shotX + (livePlay.attackHome ? 1.55 : -1.55);
+                  tz = livePlay.shotZ;
                 }
-              } else if (p === play.passer && el < 1.0) {
-                tx = (p.baseX + play.shotX) * 0.55;
-                tz = (p.baseZ + play.shotZ) * 0.55;
               }
             }
 
-            if (dims.hasNetCenter) {
-              tx = p.isHome ? Math.min(-1.5, Math.max(-halfLen + 1.4, tx)) : Math.max(1.5, Math.min(halfLen - 1.4, tx));
-            } else if (dims.isIce && p.isGk) {
-              // Anchor Ice Hockey goalies cleanly inside the blue crease in front of the compact red net
-              tx = p.isHome ? -(halfLen - 3.35) : halfLen - 3.35;
-              tz = Math.max(-0.82, Math.min(0.82, tz));
-            } else {
-              tx = Math.max(-halfLen + 1.3, Math.min(halfLen - 1.3, tx));
-            }
-            tz = Math.max(-halfWid + 1.1, Math.min(halfWid - 1.1, tz));
-
-            const k = useSprint ? sprintAlpha : moveAlpha;
-            const nx = p.root.position.x + (tx - p.root.position.x) * k;
-            const nz = p.root.position.z + (tz - p.root.position.z) * k;
-            const vx = nx - p.prevX;
-            const vz = nz - p.prevZ;
-            const speedPerSec = Math.hypot(vx, vz) / dt;
-
-            p.root.position.x = nx;
-            p.root.position.z = nz;
-            // Subtle buoyant bobbing for Water Polo swimmers; strictly grounded on dry turf/court!
+            const speedPerSec = steerPlayer(p, tx, tz, useSprint, simDt);
+            const nx = p.root.position.x;
+            const nz = p.root.position.z;
             p.root.position.y = dims.isPool ? Math.sin(t * 2.9 + p.phase) * 0.032 : 0;
-            p.prevX = nx;
-            p.prevZ = nz;
 
             if (dims.isPool) {
               waterRipplesBuffer.push({
@@ -4219,43 +4951,26 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               });
             }
 
-            // Smooth shortest-arc quaternion slerp facing (defenders always face ball/carrier cleanly!)
-            const faceBall = !isAttackingTeam || speedPerSec <= 0.7;
-            const faceX = faceBall ? ball.position.x - nx : vx;
-            const faceZ = faceBall ? ball.position.z - nz : vz;
+            // Smooth shortest-arc quaternion slerp facing (receivers & defenders face the ball!)
+            const faceBall = !isAttackingTeam || isPassReceiver || speedPerSec <= 0.85;
+            const faceX = faceBall ? ball.position.x - nx : p.vx;
+            const faceZ = faceBall ? ball.position.z - nz : p.vz;
             const desiredYaw = Math.atan2(faceX, faceZ);
 
-            // Trigger clean Tackle/Kick animation during defense challenges or strike windups
-            if (
-              ((play?.kind === 'defense' &&
-                el >= 1.65 &&
-                el <= 2.35 &&
-                p === play.defender) ||
-                (play?.kind === 'score' &&
-                  el >= 1.48 &&
-                  el <= 1.95 &&
-                  p === play.shooter)) &&
-              !p.isGk &&
-              p.actionLockUntilMs < simTimeMs - 1200
-            ) {
-              p.lockedState = 'tackle';
-              p.actionLockUntilMs = simTimeMs + 640;
-            }
             const isTackling = p.actionLockUntilMs > simTimeMs && p.lockedState === 'tackle';
             const isCelebrating =
-              isScorePulse && !dims.isPool && Boolean(play && p.isHome === play.attackHome);
+              isScorePulse && !dims.isPool && Boolean(livePlay && p.isHome === livePlay.attackHome);
 
-            // Velocity-driven Idle/Jog/Sprint + Event One-Shots + Frustum-Culled Mixers
             if (p.mixer) {
               const forced: AnimState | undefined = isTackling
                 ? 'tackle'
                 : isCelebrating
                   ? 'celebrate'
                   : undefined;
-              applyBroadcastAnimPose(p, desiredYaw, speedPerSec, rotAlpha, dt, forced);
+              applyBroadcastAnimPose(p, desiredYaw, speedPerSec, rotAlpha, simDt, forced);
             } else {
               p.root.rotation.y = lerpAngle(p.root.rotation.y, desiredYaw, rotAlpha);
-              const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedPerSec * 0.12 + 0.08);
+              const strideAmp = isTackling ? 0.85 : Math.min(0.75, speedPerSec * 0.12 + 0.05);
               const swing = Math.sin(t * 9.5 + p.phase) * strideAmp;
               p.leftLeg.rotation.x = swing;
               p.rightLeg.rotation.x = -swing;
@@ -4263,203 +4978,175 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               p.rightArm.rotation.x = swing * 0.85;
             }
 
-            // Sync 3D hockey helmet to live Head bone and stick grip to live RightHand bone with stickhandling + slapshots
+            // Sync 3D hockey helmet & stickhandling / slapshot windup
             if (dims.isIce) {
               let stickPitch = Math.sin(t * 6.8 + p.phase) * Math.min(0.12, speedPerSec * 0.02 + 0.025);
               let stickYaw = Math.cos(t * 5.2 + p.phase) * 0.08;
-              if (p === carrier && !p.isGk) {
+              if (isBallHolder && !p.isGk) {
                 stickYaw = Math.sin(t * 13.5) * 0.24;
               }
-              if (play && p === play.shooter) {
-                if (el >= 1.38 && el < 1.65) {
-                  // Crisp slapshot backswing windup
-                  const u = (el - 1.38) / 0.27;
-                  stickPitch = 0.72 * u;
-                } else if (el >= 1.65 && el < 2.02) {
-                  // Explosive slapshot follow-through
-                  const u = (el - 1.65) / 0.37;
-                  stickPitch = 0.72 - 1.48 * Math.sin(u * Math.PI * 0.5);
+              if (livePlay && p === livePlay.shooter) {
+                const pel = (simTimeMs - livePlay.phaseStartMs) / 1000;
+                if (livePlay.phase === 'carry_to_shot' && pel > 0.25) {
+                  stickPitch = 0.65 * Math.min(1, (pel - 0.25) / 0.25);
+                } else if (livePlay.phase === 'shot_flight' && pel < 0.36) {
+                  stickPitch = 0.65 - 1.42 * Math.sin((pel / 0.36) * Math.PI * 0.5);
                 }
               }
               if (p.headBone || p.rightHandBone) {
                 syncHockeyGearToBones(p, stickPitch, stickYaw);
               } else if (p.racketHolder) {
-                p.racketHolder.rotation.x += (-0.56 + stickPitch - p.racketHolder.rotation.x) * Math.min(1, dt * 14);
-                p.racketHolder.rotation.y += (stickYaw - p.racketHolder.rotation.y) * Math.min(1, dt * 14);
+                p.racketHolder.rotation.x += (-0.56 + stickPitch - p.racketHolder.rotation.x) * Math.min(1, simDt * 14);
+                p.racketHolder.rotation.y += (stickYaw - p.racketHolder.rotation.y) * Math.min(1, simDt * 14);
               }
             }
           }
 
-          // 2. Choreograph 3D Ball Flight (Pass -> Drive -> Parabolic Shot -> Goal / Save!)
+          // 2. Continuous Ball Physics (Distance-Based Ballistic Passes, Zero-Snap Shot Release, Facing-Vector Dribble)
           const carryBaseY = isHandball ? 1.18 : dims.isPool ? 0.62 : ballRestY;
           let bx = ball.position.x;
           let by = ball.position.y;
           let bz = ball.position.z;
 
-          if (play) {
-            if (el < 0.95) {
-              // Phase 1: Crisp lofted through-pass from passer to striker (chest-to-chest in Handball/Basketball, above water in Water Polo!)
-              const u = easeInOut(el / 0.95);
-              const sx = play.passer.root.position.x;
-              const sz = play.passer.root.position.z;
-              const tx = play.shooter.root.position.x;
-              const tz = play.shooter.root.position.z;
-              bx = sx + (tx - sx) * u;
-              bz = sz + (tz - sz) * u;
-              const passBase = dims.hasHoops ? 1.15 : carryBaseY;
-              by =
-                passBase +
-                (dims.isIce
-                  ? 0
-                  : Math.sin(u * Math.PI) *
-                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 0.95 : dims.isPool ? 1.05 : isHandball ? 0.55 : 1.1));
-              carrier = u > 0.7 ? play.shooter : play.passer;
-              trailMat.color.setHex(0x38bdf8);
-              goalFlash.intensity *= Math.exp(-4 * dt);
-              impactRingMat.opacity = 0;
-            } else if (el < 1.62) {
-              // Phase 2: Striker drives cleanly into shooting window (bounce dribble in Basketball, hand carry in Handball/Water Polo!)
-              const dir = play.attackHome ? 1 : -1;
-              const tx = play.shooter.root.position.x + dir * (isHandball || dims.isPool ? 0.52 : 0.95);
-              const tz = play.shooter.root.position.z;
-              const bAlpha = 1 - Math.exp(-12 * dt);
-              bx += (tx - bx) * bAlpha;
-              bz += (tz - bz) * bAlpha;
-              by = dims.hasHoops
-                ? dims.ballRadius + Math.abs(Math.sin(t * 8.5)) * 0.92
+          if (livePlay && livePlay.phase === 'shot_flight') {
+            const rawU = Math.min(1, Math.max(0, (simTimeMs - livePlay.phaseStartMs) / Math.max(120, livePlay.phaseDurMs)));
+            // Ballistic horizontal deceleration (crisp release off foot/hand, natural drag)
+            const u = 1 - Math.pow(1 - rawU, 1.45);
+            const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
+            const stopX =
+              livePlay.kind === 'defense'
+                ? livePlay.attackHome
+                  ? halfLen - saveOffset
+                  : -(halfLen - saveOffset)
+                : livePlay.goalX;
+            bx = livePlay.shotOriginX + (stopX - livePlay.shotOriginX) * u;
+            bz = livePlay.shotOriginZ + (livePlay.goalZ - livePlay.shotOriginZ) * u;
+            const peak = dims.hasHoops
+              ? livePlay.shotPoints === 3
+                ? 2.75
+                : 1.65
+              : dims.isIce
+                ? 0.36
                 : isHandball
-                  ? 1.18 + Math.sin(t * 10) * 0.14
+                  ? 0.62
                   : dims.isPool
-                    ? 0.62 + Math.sin(t * 6.5) * 0.08
-                    : ballRestY;
-              carrier = play.shooter;
-              trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
-              impactRingMat.opacity = 0;
-            } else if (el < 2.38) {
-              // Phase 3: THE SHOT! Smooth, sport-authentic release height & arc into goal or 3.15m hoop rim!
-              const u = easeOutCubic((el - 1.62) / 0.76);
-              const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
-              const stopX =
-                play.kind === 'defense'
-                  ? play.attackHome
-                    ? halfLen - saveOffset
-                    : -(halfLen - saveOffset)
-                  : play.goalX;
-              bx = play.shotX + (stopX - play.shotX) * u;
-              bz = play.shotZ + (play.goalZ - play.shotZ) * u;
-              const startShotY = dims.hasHoops ? 1.95 : isHandball ? 1.62 : dims.isPool ? 1.05 : ballRestY;
-              const peak = dims.hasHoops
-                ? play.shotPoints === 3
-                  ? 2.75
-                  : 1.65
-                : dims.isIce
-                  ? 0.38
-                  : isHandball
-                    ? 0.65
-                    : dims.isPool
-                      ? 0.95
-                      : dims.hasNetCenter
-                        ? 4.2
-                        : 2.35;
-              const endY = dims.hasHoops ? 3.18 : dims.isIce ? ballRestY + 0.18 : dims.isPool ? 0.95 : 1.25;
-              by = startShotY + (endY - startShotY) * u + Math.sin(u * Math.PI) * peak;
-              trailMat.color.setHex(play.kind === 'score' ? 0xfacc15 : 0x38bdf8);
-              impactRingMat.opacity = 0;
-            } else if (play.kind === 'score') {
-              // Goal impact / Basketball clean drop straight through the net!
-              const settle = 1 - Math.exp(-(dims.hasHoops ? 9 : 6) * dt);
-              bx += (play.goalX - bx) * settle;
-              bz += (play.goalZ - bz) * settle;
-              by += (ballRestY - by) * settle;
-              const age = el - 2.38;
-              goalFlash.intensity = Math.max(0, (1.8 - age) * 4.2);
-              goalFlash.color.set(play.attackHome ? homeColor : awayColor);
-              impactRing.position.set(play.goalX, 0.09, play.goalZ);
-              impactRingMat.color.setHex(0xfacc15);
-              const s = 1 + age * 4.5;
-              impactRing.scale.set(s, s, 1);
-              impactRingMat.opacity = Math.max(0, 0.9 - age * 0.65);
-            } else {
-              // Defense Save / Rim Block rebound away from goal!
-              const age = el - 2.38;
-              const u = easeOutCubic(Math.min(1, age / 0.95));
-              const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
-              const startX = play.attackHome ? halfLen - saveOffset : -(halfLen - saveOffset);
-              bx = startX + (play.clearX - startX) * u;
-              bz = play.goalZ + (play.clearZ - play.goalZ) * u;
-              by = carryBaseY + Math.sin(u * Math.PI) * (dims.isIce ? 0.28 : isHandball ? 0.9 : dims.isPool ? 0.85 : 2.1);
-              carrier = play.defender;
-              impactRing.position.set(startX, 0.09, play.goalZ);
-              impactRingMat.color.setHex(0x38bdf8);
-              const s = 1 + age * 3.8;
-              impactRing.scale.set(s, s, 1);
-              impactRingMat.opacity = Math.max(0, 0.85 - age * 0.7);
-              goalFlash.intensity *= Math.exp(-4 * dt);
+                    ? 0.92
+                    : 2.15;
+            const endY = dims.hasHoops ? 3.18 : dims.isIce ? ballRestY + 0.18 : dims.isPool ? 0.95 : 1.22;
+            by = livePlay.shotOriginY + (endY - livePlay.shotOriginY) * rawU + Math.sin(rawU * Math.PI) * peak;
+            trailMat.color.setHex(livePlay.kind === 'score' ? 0xfacc15 : 0x38bdf8);
+            impactRingMat.opacity = 0;
+            goalFlash.intensity *= Math.exp(-4 * simDt);
+          } else if (livePlay && livePlay.phase === 'celebrate') {
+            const settle = 1 - Math.exp(-(dims.hasHoops ? 9 : 6.5) * simDt);
+            bx += (livePlay.goalX - bx) * settle;
+            bz += (livePlay.goalZ - bz) * settle;
+            by += (ballRestY - by) * settle;
+            const age = (simTimeMs - livePlay.phaseStartMs) / 1000;
+            goalFlash.intensity = Math.max(0, (1.4 - age) * 4.2);
+            goalFlash.color.set(livePlay.attackHome ? homeColor : awayColor);
+            impactRing.position.set(livePlay.goalX, 0.09, livePlay.goalZ);
+            impactRingMat.color.setHex(0xfacc15);
+            const s = 1 + age * 4.5;
+            impactRing.scale.set(s, s, 1);
+            impactRingMat.opacity = Math.max(0, 0.9 - age * 0.72);
+          } else if (livePlay && livePlay.phase === 'rebound') {
+            const rawU = Math.min(1, Math.max(0, (simTimeMs - livePlay.phaseStartMs) / Math.max(180, livePlay.phaseDurMs)));
+            const u = easeOutCubic(rawU);
+            bx = livePlay.reboundOriginX + (livePlay.clearX - livePlay.reboundOriginX) * u;
+            bz = livePlay.reboundOriginZ + (livePlay.clearZ - livePlay.reboundOriginZ) * u;
+            by = carryBaseY + Math.sin(rawU * Math.PI) * (dims.isIce ? 0.26 : isHandball ? 0.85 : dims.isPool ? 0.8 : 1.9);
+            const age = (simTimeMs - livePlay.phaseStartMs) / 1000;
+            impactRing.position.set(livePlay.reboundOriginX, 0.09, livePlay.reboundOriginZ);
+            impactRingMat.color.setHex(0x38bdf8);
+            const s = 1 + age * 3.8;
+            impactRing.scale.set(s, s, 1);
+            impactRingMat.opacity = Math.max(0, 0.85 - age * 0.9);
+            goalFlash.intensity *= Math.exp(-4 * simDt);
+          } else if (ballFlight) {
+            // Distance-based ballistic pass (works identically for kickoff, buildup, assist, and outlet passes!)
+            goalFlash.intensity *= Math.exp(-4 * simDt);
+            impactRingMat.opacity = 0;
+            trailMat.color.setHex(ballFlight.trailColor);
+            const rawU = Math.min(1, Math.max(0, (simTimeMs - ballFlight.startMs) / Math.max(120, ballFlight.durMs)));
+            const e = 1 - Math.pow(1 - rawU, 1.55); // Crisp launch + natural turf/air deceleration!
+            const targetX = ballFlight.targetPlayer ? ballFlight.targetPlayer.root.position.x : ballFlight.toX;
+            const targetZ = ballFlight.targetPlayer ? ballFlight.targetPlayer.root.position.z : ballFlight.toZ;
+            bx = ballFlight.fromX + (targetX - ballFlight.fromX) * e;
+            bz = ballFlight.fromZ + (targetZ - ballFlight.fromZ) * e;
+            by =
+              ballFlight.fromY +
+              (ballFlight.toY - ballFlight.fromY) * rawU +
+              Math.sin(rawU * Math.PI) * ballFlight.peakArc;
+            if (rawU >= 1) {
+              const doneCb = ballFlight.onArrive;
+              ballFlight = null;
+              ballInFlight = false;
+              doneCb?.();
             }
           } else {
-            // Clean same-team passing buildup (never teleports across opposing teams!)
-            goalFlash.intensity *= Math.exp(-4 * dt);
+            // Live carry / dribble smoothly ahead of carrier's actual facing vector!
+            goalFlash.intensity *= Math.exp(-4 * simDt);
             impactRingMat.opacity = 0;
-            trailMat.color.setHex(0x38bdf8);
+            trailMat.color.setHex(livePlay?.kind === 'score' ? 0xfacc15 : 0x38bdf8);
 
-            if (simTimeMs >= nextBuildPassMs) {
+            // Auto-launch natural same-team passes during buildup (never while a highlight or turnover is running!)
+            if (!livePlay && !pendingTurnover && !broadcastWipe.active && simTimeMs >= nextBuildPassMs) {
               const teamPool = attackingHome
-                ? (homeOutfield.length ? homeOutfield : homePlayers)
-                : (awayOutfield.length ? awayOutfield : awayPlayers);
-              const others = teamPool.filter((p) => p !== carrier);
-              // Sort teammates by proximity so passes travel along realistic adjacent/perimeter lanes
-              const byProximity = [...others].sort(
-                (a, b) =>
-                  Math.hypot(a.root.position.x - carrier.root.position.x, a.root.position.z - carrier.root.position.z) -
-                  Math.hypot(b.root.position.x - carrier.root.position.x, b.root.position.z - carrier.root.position.z)
-              );
-              const candidateCount = isHandball || dims.hasHoops || dims.isPool ? Math.min(3, byProximity.length) : Math.min(4, byProximity.length);
-              const pickIdx =
-                Math.floor(Math.abs(Math.sin(t * 4.7) * 991)) % Math.max(1, candidateCount);
-              const chosen = byProximity[pickIdx] ?? teamPool[0];
+                ? homeOutfield.length
+                  ? homeOutfield
+                  : homePlayers
+                : awayOutfield.length
+                  ? awayOutfield
+                  : awayPlayers;
+              const others = teamPool.filter((cand) => cand !== carrier);
+              const idealDist = dims.length * (isHandball || dims.hasHoops || dims.isPool ? 0.24 : 0.17);
+              const ranked = [...others].sort((a, b) => {
+                const da = Math.hypot(a.root.position.x - carrier.root.position.x, a.root.position.z - carrier.root.position.z);
+                const db = Math.hypot(b.root.position.x - carrier.root.position.x, b.root.position.z - carrier.root.position.z);
+                // Prefer forward / realistic medium-range passing lanes over 1m handoffs
+                const scoreA = Math.abs(da - idealDist) - (a.root.position.x - carrier.root.position.x) * attDir * 0.18;
+                const scoreB = Math.abs(db - idealDist) - (b.root.position.x - carrier.root.position.x) * attDir * 0.18;
+                return scoreA - scoreB;
+              });
+              const poolLen = Math.min(3, ranked.length);
+              const pickIdx = Math.floor(Math.abs(Math.sin(t * 3.17) * 997)) % Math.max(1, poolLen);
+              const chosen = ranked[pickIdx] ?? ranked[0];
               if (chosen) {
-                buildFromX = bx;
-                buildFromZ = bz;
-                buildPassStartMs = simTimeMs;
-                buildPassDurMs = isHandball ? 440 : dims.hasHoops ? 480 : dims.isIce ? 520 : 640;
-                carrier = chosen;
-                nextBuildPassMs = simTimeMs + (isHandball ? 980 : dims.hasHoops ? 1150 : 1400);
+                launchBallPass(carrier, chosen, simTimeMs);
+                nextBuildPassMs =
+                  simTimeMs + (isHandball ? 980 : dims.hasHoops ? 1120 : dims.isIce ? 1050 : 1380);
               }
             }
 
-            const u = Math.min(1, (simTimeMs - buildPassStartMs) / buildPassDurMs);
-            if (u < 1) {
-              const e = easeInOut(u);
-              bx = buildFromX + (carrier.root.position.x - buildFromX) * e;
-              bz = buildFromZ + (carrier.root.position.z - buildFromZ) * e;
-              const passBase = dims.hasHoops ? 1.15 : carryBaseY;
-              by =
-                passBase +
-                (dims.isIce
-                  ? 0
-                  : Math.sin(u * Math.PI) *
-                    (dims.hasNetCenter ? 3.2 : dims.hasHoops ? 0.85 : dims.isPool ? 0.95 : isHandball ? 0.45 : 0.75));
-            } else {
-              const follow = 1 - Math.exp(-10 * dt);
-              const dir = carrier.isHome ? 1 : -1;
-              bx += (carrier.root.position.x + dir * (isHandball || dims.isPool ? 0.48 : 0.85) - bx) * follow;
-              bz += (carrier.root.position.z - bz) * follow;
-              const idleY = dims.hasHoops
-                ? dims.ballRadius + Math.abs(Math.sin(t * 7.5)) * 0.88
-                : isHandball
-                  ? 1.16 + Math.sin(t * 8) * 0.12
-                  : dims.isPool
-                    ? 0.58 + Math.sin(t * 5.2) * 0.08
-                    : ballRestY;
-              by += (idleY - by) * follow;
-            }
+            // Smooth spring carry positioned cleanly in front of carrier's facing direction
+            const follow = 1 - Math.exp(-13 * simDt);
+            const carryYaw =
+              Math.hypot(carrier.vx, carrier.vz) > 0.35
+                ? Math.atan2(carrier.vx, carrier.vz)
+                : carrier.isHome
+                  ? Math.PI / 2
+                  : -Math.PI / 2;
+            const targetBx = carrier.root.position.x + Math.sin(carryYaw) * sportPhys.carryOffset;
+            const targetBz = carrier.root.position.z + Math.cos(carryYaw) * sportPhys.carryOffset;
+            bx += (targetBx - bx) * follow;
+            bz += (targetBz - bz) * follow;
+            const idleY = dims.hasHoops
+              ? dims.ballRadius + Math.abs(Math.sin(t * 7.8)) * 0.88
+              : isHandball
+                ? 1.16 + Math.sin(t * 8.2) * 0.12
+                : dims.isPool
+                  ? 0.58 + Math.sin(t * 5.2) * 0.08
+                  : ballRestY;
+            by += (idleY - by) * follow;
           }
 
           const ballDx = bx - ball.position.x;
           const ballDz = bz - ball.position.z;
+          ballVelX = ballDx / Math.max(0.001, simDt);
+          ballVelZ = ballDz / Math.max(0.001, simDt);
           ball.position.set(bx, by, bz);
           if (dims.isIce) {
-            // Hockey puck glides flat on the ice and spins cleanly around Y (never tumbles like a ball!)
             ball.rotation.set(0, ball.rotation.y + Math.hypot(ballDx, ballDz) * 2.2, 0);
           } else {
             ball.rotation.x += ballDz * 1.4;
@@ -4476,6 +5163,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             });
           }
 
+          // Show carrier highlight ring ONLY while a player controls the ball (never teleports mid-pass!)
+          carrierRing.visible =
+            !ballInFlight &&
+            !broadcastWipe.active &&
+            (!livePlay ||
+              livePlay.phase === 'carry_to_shot' ||
+              livePlay.phase === 'turnover' ||
+              livePlay.phase === 'inbound');
           carrierRing.position.x = carrier.root.position.x;
           carrierRing.position.z = carrier.root.position.z;
 
@@ -4523,46 +5218,64 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         (ballContactShadow.material as THREE.MeshBasicMaterial).opacity = 0.54 * (1 - hNorm * 0.55);
       }
 
-      // Smooth dt-independent camera tracking tuned per real-world sport arena so players stay crisp & legible on mobile
-      const camAlpha = 1 - Math.exp(-3.8 * dt);
-      const lookAlpha = 1 - Math.exp(-5.0 * dt);
+      // Smooth velocity-damped broadcast camera tracking (clamped pan speed prevents camera whip on fast passes!)
+      const camAlpha = 1 - Math.exp(-3.4 * dt);
+      const lookAlpha = 1 - Math.exp(-4.6 * dt);
       const zoomDiv = Math.max(0.8, Math.min(1.85, cur.cameraZoom * cur.gestureZoom));
       const camCfg = arenaSpec.camera;
+      const liveCamPlay = activePlay;
+      const celebrateScorer =
+        isScorePulse && liveCamPlay?.shooter && !isTennis && !isVolleyball
+          ? liveCamPlay.shooter.root.position
+          : null;
+      const leadScale = isTennis || isVolleyball || celebrateScorer ? 0 : 0.22;
+      const rawFocusX = celebrateScorer
+        ? celebrateScorer.x
+        : Math.max(-halfLen * 0.92, Math.min(halfLen * 0.92, ball.position.x + ballVelX * leadScale));
+      const rawFocusZ = celebrateScorer
+        ? celebrateScorer.z
+        : Math.max(-halfWid * 0.85, Math.min(halfWid * 0.85, ball.position.z + ballVelZ * leadScale));
+      const focusDx = rawFocusX - camFocusX;
+      const focusDz = rawFocusZ - camFocusZ;
+      const focusDist = Math.hypot(focusDx, focusDz);
+      const maxCamPanSpeed = Math.max(12, dims.length * 0.28);
+      const maxStep = maxCamPanSpeed * dt;
+      const desiredStep = focusDist * (1 - Math.exp(-4.2 * dt));
+      const stepDist = Math.min(desiredStep, maxStep);
+      if (focusDist > 1e-4) {
+        camFocusX += (focusDx / focusDist) * stepDist;
+        camFocusZ += (focusDz / focusDist) * stepDist;
+      }
+
       if (cur.cameraMode === 'tactical') {
         camTarget.set(
-          ball.position.x * 0.2,
+          camFocusX * 0.2,
           camCfg.tacticalY / zoomDiv,
           camCfg.tacticalZ / zoomDiv
         );
-        desiredLook.set(ball.position.x * 0.22, 0.85, ball.position.z * 0.14);
+        desiredLook.set(camFocusX * 0.22, 0.85, camFocusZ * 0.14);
       } else if (cur.cameraMode === 'endzone') {
         camTarget.set(
           -(halfLen + camCfg.endzoneOffsetX / zoomDiv),
           camCfg.endzoneY / zoomDiv,
-          ball.position.z * 0.42
+          camFocusZ * 0.42
         );
-        desiredLook.set(ball.position.x * 0.34, 1.05, ball.position.z * 0.35);
+        desiredLook.set(camFocusX * 0.34, 1.05, camFocusZ * 0.35);
       } else {
         const isShotWindow = Boolean(
-          play &&
-            (play.kind === 'score' || play.kind === 'defense') &&
-            elapsedSec >= 1.15 &&
-            elapsedSec <= 2.35
+          liveCamPlay &&
+            (liveCamPlay.phase === 'carry_to_shot' || liveCamPlay.phase === 'shot_flight')
         );
-        const celebrateScorer =
-          isScorePulse && play?.shooter && !isTennis ? play.shooter.root.position : null;
-        const focusX = celebrateScorer ? celebrateScorer.x : ball.position.x;
-        const focusZ = celebrateScorer ? celebrateScorer.z : ball.position.z;
         const scoreZoom = celebrateScorer ? 0.78 : isScorePulse ? 0.84 : isShotWindow ? 0.91 : 1.0;
         camTarget.set(
-          focusX * (celebrateScorer ? Math.min(0.88, camCfg.broadcastFollowX + 0.14) : camCfg.broadcastFollowX),
+          camFocusX * (celebrateScorer ? Math.min(0.88, camCfg.broadcastFollowX + 0.14) : camCfg.broadcastFollowX),
           (camCfg.broadcastY * scoreZoom) / zoomDiv,
-          (camCfg.broadcastZ * scoreZoom) / zoomDiv + focusZ * camCfg.broadcastFollowZ * 0.35
+          (camCfg.broadcastZ * scoreZoom) / zoomDiv + camFocusZ * camCfg.broadcastFollowZ * 0.35
         );
         desiredLook.set(
-          focusX * (celebrateScorer ? 0.92 : Math.min(0.82, camCfg.broadcastFollowX + 0.08)),
+          camFocusX * (celebrateScorer ? 0.92 : Math.min(0.82, camCfg.broadcastFollowX + 0.08)),
           celebrateScorer ? 1.25 : 1.0,
-          focusZ * (celebrateScorer ? 0.85 : camCfg.broadcastFollowZ)
+          camFocusZ * (celebrateScorer ? 0.85 : camCfg.broadcastFollowZ)
         );
       }
       camera.position.lerp(camTarget, camAlpha);
@@ -4700,6 +5413,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   return (
     <div className="relative h-full w-full overflow-hidden rounded-lg bg-[#060C1A]">
       <div ref={containerRef} className="h-full w-full" />
+      <div
+        ref={wipeOverlayRef}
+        style={{ opacity: 0 }}
+        className="pointer-events-none absolute inset-0 z-15 flex items-center justify-center bg-[#060C1A] transition-none"
+      >
+        <div className="h-1 w-40 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-sky-400 opacity-85 shadow-[0_0_18px_rgba(56,189,248,0.65)]" />
+      </div>
       {(!arenaReady || glbStatus === 'checking') && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#060C1A]">
           <div className="flex items-center gap-2 rounded-lg border border-sky-400/35 bg-slate-950/95 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200 shadow-lg">
