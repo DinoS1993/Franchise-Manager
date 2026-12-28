@@ -674,7 +674,7 @@ async function sampleSeatsFromCustomArenaAsync(
   ceremonyMode: boolean,
   isDisposed?: () => boolean
 ): Promise<GrandstandLayoutData | null> {
-  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_v2`;
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_v3`;
   if (arenaSeatLayoutCache.has(cacheKey)) {
     return arenaSeatLayoutCache.get(cacheKey) ?? null;
   }
@@ -685,29 +685,29 @@ async function sampleSeatsFromCustomArenaAsync(
   const [offX, , offZ] = ceremonyMode ? spec.ceremonyOffset : [0, 0, 0];
   const isFootball = sportId === 'football' || sportId === 'womens_football';
 
-  // Football stadiums get denser crowd spacing; indoor arenas stay slightly lighter & cleaner
+  // Sold-out stadium crowd density: Football packed tightest, indoor arenas densely packed just slightly lighter
   const cellSpacing = isFootball
     ? ceremonyMode
-      ? 0.84
-      : 1.32
+      ? 0.72
+      : 1.02
     : ceremonyMode
-      ? 1.18
-      : 1.38;
+      ? 0.78
+      : 0.92;
   const cellArea = cellSpacing * cellSpacing;
-  const dedupCell = cellSpacing * 0.78;
-  const cellY = 0.48;
+  const dedupCell = cellSpacing * 0.72;
+  const cellY = 0.45;
 
   const maxFans = isFootball
     ? ceremonyMode
-      ? 3200
-      : 2150
+      ? 3800
+      : 2800
     : ceremonyMode
       ? spec.length >= 40
-        ? 1150
-        : 920
+        ? 2400
+        : 2000
       : spec.length >= 40
-        ? 980
-        : 780;
+        ? 2100
+        : 1750;
 
   const seatMeshes: THREE.Mesh[] = [];
   arenaRoot.traverse((obj) => {
@@ -1102,11 +1102,16 @@ export async function loadCustomArena(
         mat.metalness = 0.05;
         mat.needsUpdate = true;
       } else if (matName === 'M_Ice_Surface') {
-        // Authentic bright snow-white NHL/IIHF ice with crisp glossy reflections!
-        mat.color.set('#F5F9FF');
-        mat.roughness = 0.16;
-        mat.metalness = 0.04;
-        mat.envMapIntensity = 0.56;
+        // Crisp bright snow-white NHL/IIHF ice: emissiveMap preserves red/blue rink lines while lifting gray albedo to true white!
+        mat.color.set('#FFFFFF');
+        if (mat.emissive) {
+          mat.emissive.set('#EBF4FF');
+          if (mat.map) mat.emissiveMap = mat.map;
+          mat.emissiveIntensity = 0.38;
+        }
+        mat.roughness = 0.14;
+        mat.metalness = 0.02;
+        mat.envMapIntensity = 0.55;
         mat.needsUpdate = true;
       } else if (matName === 'M_Plexiglass') {
         mat.envMapIntensity = 0.48;

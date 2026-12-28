@@ -584,18 +584,23 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       daisContactShadow.position.set(ACT3_HERO_X, 0.186, 0);
       arenaRoot.add(daisContactShadow);
 
-      // Non-blocking shader warm-up once custom arena mounts (never blocks main thread with sync renderer.compile!)
+      // Silently force WebGL to upload 100% of Act 3 arena textures, VBOs & crowd shaders during Act 1/2
+      // while hidden far below the studio floor so the Photo-Op -> Arena Debut cut has ZERO stutter!
       void venueHandle.ready.then(() => {
-        if (disposed) return;
-        void compileSceneSafe(renderer, scene, camera);
+        if (disposed || currentAct === 3) return;
+        window.setTimeout(() => {
+          if (disposed || currentAct === 3) return;
+          arenaPreWarmFrames = 2;
+        }, 260);
       });
     };
 
+    let arenaPreWarmFrames = 0;
     const arenaWarmTimer = window.setTimeout(() => {
       if (!disposed) {
         ensureArenaBuilt();
       }
-    }, 420);
+    }, 320);
 
     // Load ONE single consistent athlete rig for all 3 acts (zero face/beard swap!)
     const mixers: THREE.AnimationMixer[] = [];
@@ -629,6 +634,9 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       const inArena = actNum === 3;
       if (inArena) {
         ensureArenaBuilt();
+        arenaPreWarmFrames = 0;
+        arenaRoot.position.set(0, 0, 0);
+        arenaRoot.scale.setScalar(1);
       }
       pressRoot.visible = !inArena;
       arenaRoot.visible = inArena;
@@ -808,7 +816,22 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       }
       camera.lookAt(lookTarget);
 
+      // Silently pre-upload Act 3 textures, VBOs & crowd shaders behind the opaque studio wall during Act 1/2
+      const doingArenaPreWarm = nextAct !== 3 && arenaPreWarmFrames > 0;
+      if (doingArenaPreWarm) {
+        arenaRoot.position.set(0, -0.5, -18);
+        arenaRoot.scale.setScalar(0.001);
+        arenaRoot.visible = true;
+      }
+
       post.render();
+
+      if (doingArenaPreWarm) {
+        arenaPreWarmFrames--;
+        arenaRoot.visible = false;
+        arenaRoot.position.set(0, 0, 0);
+        arenaRoot.scale.setScalar(1);
+      }
     };
     void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
