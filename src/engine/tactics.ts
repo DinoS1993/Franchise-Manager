@@ -652,6 +652,129 @@ export function pickBestFormationStarterIds(
   return assigned.filter((id): id is string => id !== null);
 }
 
+export interface SwapRecommendations {
+  /** Starter slot indices on the pitch that naturally fit the selected player */
+  naturalSlotIndices: number[];
+  /** Best recommended starter slot index on the pitch for the selected player */
+  bestSlotIndex: number | null;
+  /** Non-loaned bench athlete IDs that naturally fit the selected starter's pitch slot */
+  naturalBenchIds: string[];
+  /** Best recommended bench athlete ID to bring into the selected starter's slot */
+  bestBenchId: string | null;
+}
+
+/**
+ * Computes natural-position fit highlights and the single best recommended swap target
+ * whenever a manager selects a bench player or a starter on the tactics pitch.
+ */
+export function getSwapRecommendations(
+  sportId: SportId,
+  roster: Athlete[],
+  starterIds: string[],
+  selectedAthleteId: string | null,
+  formationId?: string
+): SwapRecommendations {
+  const empty: SwapRecommendations = {
+    naturalSlotIndices: [],
+    bestSlotIndex: null,
+    naturalBenchIds: [],
+    bestBenchId: null,
+  };
+  if (!selectedAthleteId) return empty;
+
+  const byId = new Map(roster.map((a) => [a.id, a]));
+  const selected = byId.get(selectedAthleteId);
+  if (!selected || selected.onLoan) return empty;
+
+  const slots = getFormationPreset(sportId, formationId).slots;
+  const effScore = (a: Athlete) => a.overall * 0.8 + getEffectiveCondition(a) * 0.2;
+  const selectedStarterIdx = starterIds.indexOf(selectedAthleteId);
+
+  // Case 1: Bench player selected -> highlight natural pitch slots & suggest weakest/out-of-position starter there
+  if (selectedStarterIdx === -1) {
+    const naturalSlotIndices: number[] = [];
+    for (let i = 0; i < slots.length && i < starterIds.length; i++) {
+      if (isAthleteNaturalForSlot(sportId, selected.position, slots[i].label)) {
+        naturalSlotIndices.push(i);
+      }
+    }
+
+    let bestSlotIndex: number | null = null;
+    if (naturalSlotIndices.length > 0) {
+      bestSlotIndex = [...naturalSlotIndices].sort((idxA, idxB) => {
+        const athA = byId.get(starterIds[idxA]);
+        const athB = byId.get(starterIds[idxB]);
+        if (!athA) return -1;
+        if (!athB) return 1;
+        // Prefer replacing an out-of-position occupant in this natural slot first
+        const oopA = isAthleteNaturalForSlot(sportId, athA.position, slots[idxA].label) ? 0 : 1;
+        const oopB = isAthleteNaturalForSlot(sportId, athB.position, slots[idxB].label) ? 0 : 1;
+        if (oopA !== oopB) return oopB - oopA;
+        // Otherwise replace the lowest effective-score (weakest or most fatigued) starter
+        return effScore(athA) - effScore(athB) || athA.overall - athB.overall;
+      })[0];
+    }
+
+    return {
+      naturalSlotIndices,
+      bestSlotIndex,
+      naturalBenchIds: [],
+      bestBenchId: null,
+    };
+  }
+
+  // Case 2: Starter selected -> highlight natural bench replacements for their slot + natural pitch slots if OOP
+  const selectedSlot = slots[selectedStarterIdx];
+  const starterIdSet = new Set(starterIds);
+  const availableBench = roster.filter((a) => !starterIdSet.has(a.id) && !a.onLoan);
+
+  const naturalBench = selectedSlot
+    ? availableBench.filter((b) => isAthleteNaturalForSlot(sportId, b.position, selectedSlot.label))
+    : [];
+  const bestBench =
+    naturalBench.length > 0
+      ? [...naturalBench].sort((a, b) => effScore(b) - effScore(a) || b.overall - a.overall)[0]
+      : null;
+
+  const naturalSlotIndices: number[] = [];
+  for (let i = 0; i < slots.length && i < starterIds.length; i++) {
+    if (i === selectedStarterIdx) continue;
+    if (isAthleteNaturalForSlot(sportId, selected.position, slots[i].label)) {
+      naturalSlotIndices.push(i);
+    }
+  }
+
+  // Only show a pitch BEST badge for a starter when they are currently out of position
+  let bestSlotIndex: number | null = null;
+  const selectedIsNatural = selectedSlot
+    ? isAthleteNaturalForSlot(sportId, selected.position, selectedSlot.label)
+    : true;
+  if (!selectedIsNatural && naturalSlotIndices.length > 0 && selectedSlot) {
+    bestSlotIndex = [...naturalSlotIndices].sort((idxA, idxB) => {
+      const athA = byId.get(starterIds[idxA]);
+      const athB = byId.get(starterIds[idxB]);
+      if (!athA) return -1;
+      if (!athB) return 1;
+      // Prefer a mutual fix where the other starter naturally fits selectedSlot
+      const mutualA = isAthleteNaturalForSlot(sportId, athA.position, selectedSlot.label) ? 1 : 0;
+      const mutualB = isAthleteNaturalForSlot(sportId, athB.position, selectedSlot.label) ? 1 : 0;
+      if (mutualA !== mutualB) return mutualB - mutualA;
+      // Next prefer swapping with someone who is also out of position
+      const oopA = isAthleteNaturalForSlot(sportId, athA.position, slots[idxA].label) ? 0 : 1;
+      const oopB = isAthleteNaturalForSlot(sportId, athB.position, slots[idxB].label) ? 0 : 1;
+      if (oopA !== oopB) return oopB - oopA;
+      return effScore(athA) - effScore(athB);
+    })[0];
+  }
+
+  return {
+    naturalSlotIndices,
+    bestSlotIndex,
+    naturalBenchIds: naturalBench.map((b) => b.id),
+    bestBenchId: bestBench?.id ?? null,
+  };
+}
+
 function stableHash(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {

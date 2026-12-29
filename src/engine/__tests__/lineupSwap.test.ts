@@ -7,6 +7,7 @@ import { createRng } from '../rng';
 import {
   alignStarterIdsToFormation,
   getFormationPreset,
+  getSwapRecommendations,
   isAthleteNaturalForSlot,
 } from '../tactics';
 
@@ -178,5 +179,61 @@ describe('Squad Lineup Swaps & Formation Slot Alignment', () => {
     // alignStarterIdsToFormation preserves the exact starter set
     const aligned = alignStarterIdsToFormation('football', nextDiv.roster, nextDiv.starterIds, '4-4-2');
     expect(aligned).toEqual(nextDiv.starterIds);
+  });
+
+  it('suggests natural pitch slots and weakest/tired starter when selecting a bench player', () => {
+    const base = makeClub(61);
+    const fb = base.sports.football!;
+    const benchFwd = fb.roster.find((a) => !fb.starterIds.includes(a.id) && a.position === 'FWD')!;
+    // Make slot 9 (ST) the lowest-rated / most tired forward
+    const stId = fb.starterIds[9];
+    const lwId = fb.starterIds[8];
+    const rwId = fb.starterIds[10];
+    const tunedRoster = fb.roster.map((a) => {
+      if (a.id === lwId || a.id === rwId) return { ...a, overall: 74, condition: 95 };
+      if (a.id === stId) return { ...a, overall: 58, condition: 52 };
+      return a;
+    });
+
+    const recs = getSwapRecommendations('football', tunedRoster, fb.starterIds, benchFwd.id, '4-3-3');
+    expect(recs.naturalSlotIndices).toEqual([8, 9, 10]);
+    expect(recs.bestSlotIndex).toBe(9);
+    expect(recs.naturalBenchIds).toEqual([]);
+    expect(recs.bestBenchId).toBeNull();
+  });
+
+  it('suggests natural bench replacements when selecting a starter on the pitch', () => {
+    const base = makeClub(62);
+    const fb = base.sports.football!;
+    const benchDef = fb.roster.find((a) => !fb.starterIds.includes(a.id) && a.position === 'DEF')!;
+    const lbStarterId = fb.starterIds[1]; // LB slot
+
+    const recs = getSwapRecommendations('football', fb.roster, fb.starterIds, lbStarterId, '4-3-3');
+    expect(recs.naturalBenchIds).toContain(benchDef.id);
+    expect(recs.bestBenchId).toBe(benchDef.id);
+    // LB is already in a natural slot, so no pitch-to-pitch BEST badge competes with bench suggestion
+    expect(recs.bestSlotIndex).toBeNull();
+    // Other DEF slots (CB, CB, RB) are still highlighted as natural lateral moves
+    expect(recs.naturalSlotIndices).toEqual([2, 3, 4]);
+  });
+
+  it('suggests a mutual pitch fix when selecting an out-of-position starter', () => {
+    const base = makeClub(63);
+    const fb = base.sports.football!;
+    // Swap LB (slot 1, DEF) and ST (slot 9, FWD) so both are out of position
+    const swapped = swapLineupPlayers(base, 'football', fb.starterIds[1], fb.starterIds[9], t0 + 100);
+    const nextDiv = swapped.sports.football!;
+    const fwdAtLbId = nextDiv.starterIds[1];
+
+    const recs = getSwapRecommendations(
+      'football',
+      nextDiv.roster,
+      nextDiv.starterIds,
+      fwdAtLbId,
+      '4-3-3'
+    );
+    expect(recs.naturalSlotIndices).toEqual([8, 9, 10]);
+    // Slot 9 holds the DEF who naturally fits LB -> mutual fix is BEST!
+    expect(recs.bestSlotIndex).toBe(9);
   });
 });

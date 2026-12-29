@@ -49,6 +49,7 @@ import {
   getDefaultDetailedTactics,
   getEffectiveCondition,
   getFormationPreset,
+  getSwapRecommendations,
   isAthleteNaturalForSlot,
   SPECIAL_ABILITY_META,
   SPORT_FORMATIONS,
@@ -147,6 +148,18 @@ export const RosterView: React.FC = () => {
     swapSourceId && division.roster.some((a) => a.id === swapSourceId && !a.onLoan)
       ? swapSourceId
       : null;
+  const selectedSwapAthlete = activeSwapSourceId
+    ? division.roster.find((a) => a.id === activeSwapSourceId) ?? null
+    : null;
+  const swapRecs = getSwapRecommendations(
+    sportId,
+    division.roster,
+    division.starterIds,
+    activeSwapSourceId,
+    detailed.formation
+  );
+  const naturalSlotSet = new Set(swapRecs.naturalSlotIndices);
+  const naturalBenchSet = new Set(swapRecs.naturalBenchIds);
 
   const handleSwapClick = (athleteId: string) => {
     const clicked = division.roster.find((a) => a.id === athleteId);
@@ -172,12 +185,27 @@ export const RosterView: React.FC = () => {
             ? 'from-orange-900/75 via-orange-800/60 to-orange-900/75'
             : 'from-emerald-950/90 via-emerald-900/75 to-emerald-950/90';
 
-  const renderAthleteRow = (athlete: Athlete, isStarter: boolean, slotLabel?: string) => {
+  const renderAthleteRow = (
+    athlete: Athlete,
+    isStarter: boolean,
+    slotLabel?: string,
+    slotIdx?: number
+  ) => {
     const isSwapSource = activeSwapSourceId === athlete.id;
     const isEligibleTarget =
       activeSwapSourceId !== null &&
       activeSwapSourceId !== athlete.id &&
       (isStarter || division.starterIds.includes(activeSwapSourceId));
+    const isRecommendedBest =
+      isEligibleTarget &&
+      (isStarter
+        ? slotIdx !== undefined && swapRecs.bestSlotIndex === slotIdx
+        : swapRecs.bestBenchId === athlete.id);
+    const isRecommendedNatural =
+      isEligibleTarget &&
+      (isStarter
+        ? slotIdx !== undefined && naturalSlotSet.has(slotIdx)
+        : naturalBenchSet.has(athlete.id));
     const isNaturalFit = slotLabel
       ? isAthleteNaturalForSlot(sportId, athlete.position, slotLabel)
       : true;
@@ -192,9 +220,13 @@ export const RosterView: React.FC = () => {
         className={`rounded-xl border p-2.5 transition-all ${
           isSwapSource
             ? 'border-amber-400 bg-amber-950/25'
-            : isEligibleTarget
-              ? 'border-sky-400/70 bg-sky-950/25'
-              : 'border-slate-800/90 bg-slate-950/60 hover:border-slate-700'
+            : isRecommendedBest
+              ? 'border-emerald-400 bg-emerald-950/30'
+              : isRecommendedNatural
+                ? 'border-emerald-400/60 bg-emerald-950/20'
+                : isEligibleTarget
+                  ? 'border-sky-400/60 bg-sky-950/20'
+                  : 'border-slate-800/90 bg-slate-950/60 hover:border-slate-700'
         }`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -369,13 +401,25 @@ export const RosterView: React.FC = () => {
                   className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
                     isSwapSource
                       ? 'bg-amber-400 text-slate-950'
-                      : isEligibleTarget
-                        ? 'bg-sky-500 text-slate-950'
-                        : 'border border-slate-700 bg-slate-900 text-slate-300'
+                      : isRecommendedBest
+                        ? 'bg-emerald-400 text-slate-950'
+                        : isRecommendedNatural
+                          ? 'bg-emerald-500/80 text-slate-950'
+                          : isEligibleTarget
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'border border-slate-700 bg-slate-900 text-slate-300'
                   }`}
                 >
                   <ArrowLeftRight className="h-3 w-3" />
-                  <span>{isEligibleTarget ? 'Here' : 'Swap'}</span>
+                  <span>
+                    {isRecommendedBest
+                      ? 'Best'
+                      : isRecommendedNatural
+                        ? 'Fit'
+                        : isEligibleTarget
+                          ? 'Here'
+                          : 'Swap'}
+                  </span>
                 </button>
               </>
             )}
@@ -559,6 +603,9 @@ export const RosterView: React.FC = () => {
                 const cond = getEffectiveCondition(athlete);
                 const isSwap = activeSwapSourceId === athlete.id;
                 const isSwapTarget = Boolean(activeSwapSourceId && activeSwapSourceId !== athlete.id);
+                const isBestSwap = isSwapTarget && swapRecs.bestSlotIndex === idx;
+                const isNaturalSwap = isSwapTarget && naturalSlotSet.has(idx);
+                const ovrDelta = selectedSwapAthlete ? selectedSwapAthlete.overall - athlete.overall : 0;
                 const isNaturalFit = isAthleteNaturalForSlot(sportId, athlete.position, slot.label);
                 const isCaptain = leadership.captain?.id === athlete.id;
                 const isSpecialist = leadership.specialist?.id === athlete.id;
@@ -571,23 +618,38 @@ export const RosterView: React.FC = () => {
                     type="button"
                     onClick={() => handleSwapClick(athlete.id)}
                     onDoubleClick={() => setDossierAthleteId(athlete.id)}
-                    title={`${athlete.name} · ${slot.label}${isNaturalFit ? '' : ` (natural ${athlete.position})`} · Tap to swap, double-tap for dossier`}
+                    title={
+                      isBestSwap && selectedSwapAthlete
+                        ? `Best fit for ${selectedSwapAthlete.name} (${selectedSwapAthlete.position}) · ${slot.label}${ovrDelta > 0 ? ` (+${ovrDelta} OVR)` : ''}`
+                        : isNaturalSwap && selectedSwapAthlete
+                          ? `Natural fit for ${selectedSwapAthlete.name} (${selectedSwapAthlete.position}) · ${slot.label}`
+                          : `${athlete.name} · ${slot.label}${isNaturalFit ? '' : ` (natural ${athlete.position})`} · Tap to swap, double-tap for dossier`
+                    }
                     style={{ left: `${clampedX}%`, top: `${clampedY}%` }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform hover:scale-110 ${
-                      isSwap ? 'z-20 scale-110' : 'z-10'
+                      isSwap ? 'z-20 scale-110' : isBestSwap ? 'z-20 scale-105' : 'z-10'
                     }`}
                   >
                     <div
                       className={`relative flex flex-col items-center rounded-lg border px-1.5 py-0.5 shadow-lg ${
                         isSwap
                           ? 'border-amber-400 bg-amber-950/95 ring-2 ring-amber-400/60'
-                          : isSwapTarget
-                            ? 'border-sky-300 bg-[#0d1f3d]/95 ring-1 ring-sky-400/50'
-                            : isCaptain
-                              ? 'border-amber-400/80 bg-[#081226]/95'
-                              : 'border-white/30 bg-[#081226]/92'
+                          : isBestSwap
+                            ? 'border-emerald-300 bg-emerald-950/95 ring-2 ring-emerald-400/80'
+                            : isNaturalSwap
+                              ? 'border-emerald-400/80 bg-emerald-950/80 ring-1 ring-emerald-400/45'
+                              : isSwapTarget
+                                ? 'border-slate-500/70 bg-[#0a162c]/85 opacity-80'
+                                : isCaptain
+                                  ? 'border-amber-400/80 bg-[#081226]/95'
+                                  : 'border-white/30 bg-[#081226]/92'
                       }`}
                     >
+                      {isBestSwap && (
+                        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-400 px-1.5 py-[1px] font-mono-num text-[7.5px] font-black uppercase tracking-tight text-slate-950 shadow">
+                          {ovrDelta > 0 ? `BEST +${ovrDelta}` : 'BEST'}
+                        </span>
+                      )}
                       {isCaptain && (
                         <span className="absolute -left-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 font-mono-num text-[8px] font-black text-slate-950">
                           C
@@ -647,6 +709,10 @@ export const RosterView: React.FC = () => {
                   const canSwapIn = Boolean(
                     !b.onLoan && activeSwapSourceId && division.starterIds.includes(activeSwapSourceId)
                   );
+                  const isBestBench = canSwapIn && swapRecs.bestBenchId === b.id;
+                  const isNaturalBench = canSwapIn && naturalBenchSet.has(b.id);
+                  const benchOvrDelta =
+                    canSwapIn && selectedSwapAthlete ? b.overall - selectedSwapAthlete.overall : 0;
                   return (
                     <button
                       key={b.id}
@@ -656,25 +722,44 @@ export const RosterView: React.FC = () => {
                       title={
                         b.onLoan
                           ? `${b.name} is currently out on loan (recall in Bench tab to use)`
-                          : `Tap to select ${b.name} (${b.position}), then tap any pitch slot to swap directly into that spot`
+                          : isBestBench
+                            ? `Best natural replacement (${b.position})${benchOvrDelta > 0 ? ` (+${benchOvrDelta} OVR)` : ''}`
+                            : isNaturalBench
+                              ? `Natural position fit (${b.position}) for selected pitch slot`
+                              : `Tap to select ${b.name} (${b.position}) — natural pitch slots will highlight in green`
                       }
                       className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition ${
                         b.onLoan
                           ? 'cursor-not-allowed border-slate-700/60 bg-slate-900/60 text-slate-500 opacity-60'
                           : isBenchSelected
                             ? 'border-amber-300 bg-amber-500/30 text-white'
-                            : canSwapIn
-                              ? 'border-sky-300 bg-sky-500/25 text-white shadow-sm'
-                              : 'border-sky-400/30 bg-[#132548] text-slate-100 hover:border-sky-300 hover:bg-[#19305c]'
+                            : isBestBench
+                              ? 'border-emerald-300 bg-emerald-500/30 text-white ring-1 ring-emerald-400/70 shadow-sm'
+                              : isNaturalBench
+                                ? 'border-emerald-400/75 bg-emerald-500/20 text-white shadow-sm'
+                                : canSwapIn
+                                  ? 'border-slate-600/70 bg-[#101e3b] text-slate-300 opacity-80 hover:border-sky-300 hover:opacity-100'
+                                  : 'border-sky-400/30 bg-[#132548] text-slate-100 hover:border-sky-300 hover:bg-[#19305c]'
                       }`}
                     >
                       <span className="font-mono-num font-black text-white">{b.overall}</span>
-                      <span className="rounded bg-sky-400/25 px-1 text-[9px] font-extrabold text-sky-200">
+                      <span
+                        className={`rounded px-1 text-[9px] font-extrabold ${
+                          isBestBench || isNaturalBench
+                            ? 'bg-emerald-400/30 text-emerald-100'
+                            : 'bg-sky-400/25 text-sky-200'
+                        }`}
+                      >
                         {b.onLoan ? 'LOAN' : b.position}
                       </span>
                       <span className="font-bold text-white">
                         {b.name.split(' ').slice(-1)[0] ?? b.name}
                       </span>
+                      {isBestBench && (
+                        <span className="rounded bg-emerald-400 px-1 font-mono-num text-[8px] font-black uppercase text-slate-950">
+                          {benchOvrDelta > 0 ? `BEST +${benchOvrDelta}` : 'BEST'}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1315,7 +1400,12 @@ export const RosterView: React.FC = () => {
 
             <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 pr-1">
               {list.map((a, idx) =>
-                renderAthleteRow(a, isStarters, isStarters ? activeFormation.slots[idx]?.label : undefined)
+                renderAthleteRow(
+                  a,
+                  isStarters,
+                  isStarters ? activeFormation.slots[idx]?.label : undefined,
+                  isStarters ? idx : undefined
+                )
               )}
             </div>
           </div>
