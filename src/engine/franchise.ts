@@ -68,7 +68,12 @@ import {
   syncEnergy,
 } from './retention';
 import { clamp, createId, createRng, type Rng } from './rng';
-import { getDefaultDetailedTactics, pickBestFormationStarterIds } from './tactics';
+import {
+  applyPostMatchAvailability,
+  getDefaultDetailedTactics,
+  isAthleteUnavailable,
+  pickBestFormationStarterIds,
+} from './tactics';
 import {
   createInitialTransferMarket,
   generateIncomingOffersForListedPlayers,
@@ -443,8 +448,9 @@ export function swapLineupPlayers(
   } else {
     // Starter <-> Bench: drop bench player into the exact slot vacated by the starter
     const starterIdx = aIsStarter ? idxA : idxB;
-    const benchId = aIsStarter ? playerBId : playerAId;
-    nextStarterIds[starterIdx] = benchId;
+    const benchObj = aIsStarter ? bObj : aObj;
+    if (isAthleteUnavailable(benchObj)) return state;
+    nextStarterIds[starterIdx] = benchObj.id;
   }
 
   const userRating = getLineupAverageRating(division.roster, nextStarterIds);
@@ -866,6 +872,15 @@ export function commitLeagueMatchResult(
     return formSat.athlete;
   });
 
+  const availabilityRes = applyPostMatchAvailability(
+    nextRoster,
+    division.starterIds,
+    matchResult,
+    medLabLvl,
+    medCoachLvl,
+    rng
+  );
+
   const maxRound = Math.max(...nextFixtures.map((f) => f.round));
   const seasonCompleted = division.currentRound >= maxRound;
 
@@ -885,7 +900,8 @@ export function commitLeagueMatchResult(
     nextScheduledMatchAt: seasonCompleted ? undefined : now + DAILY_LEAGUE_COOLDOWN_MS,
     secretCampActive: false,
     prep: nextPrep,
-    roster: nextRoster,
+    roster: availabilityRes.roster,
+    starterIds: availabilityRes.starterIds,
     fixtures: nextFixtures,
     lastMatchResult: matchResult,
     pendingSeasonSummary: null,
@@ -1025,6 +1041,16 @@ export function commitLeagueMatchResult(
     body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%${clauseNote}${grudgeNote}${surgeNote}.`,
     timestamp: now,
   });
+
+  for (const alertBody of availabilityRes.alerts.slice(0, 2)) {
+    withInbox = pushInboxMessage(withInbox, {
+      category: 'match',
+      sender: `${getSportConfig(sportId).shortName} Medical & Discipline`,
+      subject: alertBody.startsWith('Medical') ? 'Squad Injury Report' : 'Disciplinary Suspension',
+      body: alertBody,
+      timestamp: now,
+    });
+  }
 
   for (const playerName of newTransferRequesters.slice(0, 2)) {
     withInbox = pushInboxMessage(withInbox, {

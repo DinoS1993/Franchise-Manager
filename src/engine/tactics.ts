@@ -3,6 +3,7 @@ import type {
   AthleteRarity,
   DivisionTactics,
   FormationPreset,
+  MatchResult,
   SpecialAbilityId,
   SportId,
   SubstitutionRules,
@@ -593,9 +594,15 @@ export function alignStarterIdsToFormation(
   return ordered;
 }
 
+export function isAthleteUnavailable(athlete: Athlete): boolean {
+  return Boolean(
+    athlete.onLoan || (athlete.injuredMatches ?? 0) > 0 || (athlete.suspendedMatches ?? 0) > 0
+  );
+}
+
 /**
- * Selects the best available (non-loaned) starting lineup for the active formation,
- * placing each chosen athlete directly into their natural formation slot.
+ * Selects the best available (non-loaned, non-injured, non-suspended) starting lineup for the
+ * active formation, placing each chosen athlete directly into their natural formation slot.
  */
 export function pickBestFormationStarterIds(
   sportId: SportId,
@@ -603,8 +610,14 @@ export function pickBestFormationStarterIds(
   formationId?: string
 ): string[] {
   const formation = getFormationPreset(sportId, formationId);
-  const available = roster.filter((a) => !a.onLoan);
-  const pool = available.length >= formation.slots.length ? available : roster;
+  const fullyAvailable = roster.filter((a) => !isAthleteUnavailable(a));
+  const nonLoaned = roster.filter((a) => !a.onLoan);
+  const pool =
+    fullyAvailable.length >= formation.slots.length
+      ? fullyAvailable
+      : nonLoaned.length >= formation.slots.length
+        ? nonLoaned
+        : roster;
 
   const score = (a: Athlete) => a.overall * 0.8 + (a.condition ?? 90) * 0.2;
   const slots = formation.slots;
@@ -657,7 +670,7 @@ export interface SwapRecommendations {
   naturalSlotIndices: number[];
   /** Best recommended starter slot index on the pitch for the selected player */
   bestSlotIndex: number | null;
-  /** Non-loaned bench athlete IDs that naturally fit the selected starter's pitch slot */
+  /** Available bench athlete IDs that naturally fit the selected starter's pitch slot */
   naturalBenchIds: string[];
   /** Best recommended bench athlete ID to bring into the selected starter's slot */
   bestBenchId: string | null;
@@ -692,6 +705,7 @@ export function getSwapRecommendations(
 
   // Case 1: Bench player selected -> highlight natural pitch slots & suggest weakest/out-of-position starter there
   if (selectedStarterIdx === -1) {
+    if (isAthleteUnavailable(selected)) return empty;
     const naturalSlotIndices: number[] = [];
     for (let i = 0; i < slots.length && i < starterIds.length; i++) {
       if (isAthleteNaturalForSlot(sportId, selected.position, slots[i].label)) {
@@ -706,7 +720,10 @@ export function getSwapRecommendations(
         const athB = byId.get(starterIds[idxB]);
         if (!athA) return -1;
         if (!athB) return 1;
-        // Prefer replacing an out-of-position occupant in this natural slot first
+        // Prefer replacing an injured/suspended or out-of-position occupant first
+        const unavailA = isAthleteUnavailable(athA) ? 1 : 0;
+        const unavailB = isAthleteUnavailable(athB) ? 1 : 0;
+        if (unavailA !== unavailB) return unavailB - unavailA;
         const oopA = isAthleteNaturalForSlot(sportId, athA.position, slots[idxA].label) ? 0 : 1;
         const oopB = isAthleteNaturalForSlot(sportId, athB.position, slots[idxB].label) ? 0 : 1;
         if (oopA !== oopB) return oopB - oopA;
@@ -723,10 +740,10 @@ export function getSwapRecommendations(
     };
   }
 
-  // Case 2: Starter selected -> highlight natural bench replacements for their slot + natural pitch slots if OOP
+  // Case 2: Starter selected -> highlight natural available bench replacements + natural pitch slots if OOP
   const selectedSlot = slots[selectedStarterIdx];
   const starterIdSet = new Set(starterIds);
-  const availableBench = roster.filter((a) => !starterIdSet.has(a.id) && !a.onLoan);
+  const availableBench = roster.filter((a) => !starterIdSet.has(a.id) && !isAthleteUnavailable(a));
 
   const naturalBench = selectedSlot
     ? availableBench.filter((b) => isAthleteNaturalForSlot(sportId, b.position, selectedSlot.label))
@@ -755,11 +772,9 @@ export function getSwapRecommendations(
       const athB = byId.get(starterIds[idxB]);
       if (!athA) return -1;
       if (!athB) return 1;
-      // Prefer a mutual fix where the other starter naturally fits selectedSlot
       const mutualA = isAthleteNaturalForSlot(sportId, athA.position, selectedSlot.label) ? 1 : 0;
       const mutualB = isAthleteNaturalForSlot(sportId, athB.position, selectedSlot.label) ? 1 : 0;
       if (mutualA !== mutualB) return mutualB - mutualA;
-      // Next prefer swapping with someone who is also out of position
       const oopA = isAthleteNaturalForSlot(sportId, athA.position, slots[idxA].label) ? 0 : 1;
       const oopB = isAthleteNaturalForSlot(sportId, athB.position, slots[idxB].label) ? 0 : 1;
       if (oopA !== oopB) return oopB - oopA;
@@ -773,6 +788,145 @@ export function getSwapRecommendations(
     naturalBenchIds: naturalBench.map((b) => b.id),
     bestBenchId: bestBench?.id ?? null,
   };
+}
+
+const INJURY_LABELS = [
+  'Hamstring Strain',
+  'Ankle Sprain',
+  'Quad Tightness',
+  'Calf Pull',
+  'Shoulder Bruise',
+  'Groin Strain',
+] as const;
+
+export interface PostMatchAvailabilityResult {
+  roster: Athlete[];
+  starterIds: string[];
+  alerts: string[];
+}
+
+/**
+ * Ticks down existing multi-match injuries and disciplinary suspensions, processes new
+ * knocks/red cards/yellow-card accumulation from `matchResult.events`, and automatically
+ * rotates any newly unavailable starters out in-place for healthy bench replacements.
+ */
+export function applyPostMatchAvailability(
+  roster: Athlete[],
+  starterIds: string[],
+  matchResult: MatchResult,
+  medLabLvl: number,
+  medCoachLvl: number,
+  rng: {
+    chance: (p: number) => boolean;
+    int: (min: number, max: number) => number;
+    pick: <T>(arr: readonly T[]) => T;
+  }
+): PostMatchAvailabilityResult {
+  const alerts: string[] = [];
+  const userSide: 'home' | 'away' = matchResult.userIsHome ? 'home' : 'away';
+  const recoveryStep = medLabLvl >= 5 ? 2 : 1;
+
+  // Step 1: Tick down existing injuries & suspensions for athletes who sat out this match
+  let nextRoster: Athlete[] = roster.map((a) => {
+    const prevInj = a.injuredMatches ?? 0;
+    const prevSus = a.suspendedMatches ?? 0;
+    if (prevInj <= 0 && prevSus <= 0) return a;
+    const nextInj = Math.max(0, prevInj - recoveryStep);
+    const nextSus = Math.max(0, prevSus - 1);
+    return {
+      ...a,
+      injuredMatches: nextInj,
+      injuryLabel: nextInj > 0 ? a.injuryLabel : undefined,
+      suspendedMatches: nextSus,
+    };
+  });
+
+  // Step 2: Process new in-match knocks & cards for the user's team
+  const injuryProtection = Math.min(0.32, medLabLvl * 0.04 + medCoachLvl * 0.03);
+  const knockInjuryChance = Math.max(0.16, 0.45 - injuryProtection);
+  const knockedIds = new Set<string>();
+  const redCardActors = new Set<string>();
+  const yellowCardActors = new Set<string>();
+
+  for (const ev of matchResult.events ?? []) {
+    if (ev.type !== 'drama') continue;
+    if (ev.dramaKind === 'knock' && ev.injuredAthleteId) {
+      knockedIds.add(ev.injuredAthleteId);
+    } else if (ev.team === userSide && ev.actorName) {
+      if (ev.dramaKind === 'red_card') redCardActors.add(ev.actorName);
+      else if (ev.dramaKind === 'card') yellowCardActors.add(ev.actorName);
+    }
+  }
+
+  nextRoster = nextRoster.map((a) => {
+    let updated = a;
+    if (knockedIds.has(a.id) && (a.injuredMatches ?? 0) === 0) {
+      const cond = a.condition ?? 85;
+      const fatigueMult = cond < 65 ? 1.25 : 1.0;
+      if (rng.chance(Math.min(0.75, knockInjuryChance * fatigueMult))) {
+        const matchesOut = medLabLvl >= 3 ? 1 : rng.int(1, 2);
+        const label = rng.pick(INJURY_LABELS);
+        updated = {
+          ...updated,
+          injuredMatches: matchesOut,
+          injuryLabel: label,
+        };
+        alerts.push(
+          `Medical Report: ${a.name} suffered a ${label} (out ${matchesOut} match${matchesOut > 1 ? 'es' : ''}) — heal instantly with a Medical Kit.`
+        );
+      }
+    }
+
+    if (redCardActors.has(a.name)) {
+      updated = {
+        ...updated,
+        suspendedMatches: Math.max(1, updated.suspendedMatches ?? 0),
+      };
+      alerts.push(`Disciplinary Notice: ${a.name} received a red card and is suspended for 1 match.`);
+    } else if (yellowCardActors.has(a.name)) {
+      const nextYellows = (updated.seasonYellowCards ?? 0) + 1;
+      if (nextYellows % 3 === 0) {
+        updated = {
+          ...updated,
+          seasonYellowCards: nextYellows,
+          suspendedMatches: Math.max(1, updated.suspendedMatches ?? 0),
+        };
+        alerts.push(
+          `Disciplinary Notice: ${a.name} reached ${nextYellows} cautions and is suspended for 1 match.`
+        );
+      } else {
+        updated = {
+          ...updated,
+          seasonYellowCards: nextYellows,
+        };
+      }
+    }
+    return updated;
+  });
+
+  // Step 3: Auto-replace any unavailable starter in-place with the best healthy bench player
+  const byId = new Map(nextRoster.map((a) => [a.id, a]));
+  const nextStarterIds = [...starterIds];
+  const starterSet = new Set(nextStarterIds);
+
+  for (let i = 0; i < nextStarterIds.length; i++) {
+    const ath = byId.get(nextStarterIds[i]);
+    if (!ath || !isAthleteUnavailable(ath)) continue;
+    const replacement = nextRoster
+      .filter((b) => !starterSet.has(b.id) && !isAthleteUnavailable(b))
+      .sort(
+        (a, b) =>
+          (b.position === ath.position ? 1 : 0) - (a.position === ath.position ? 1 : 0) ||
+          b.overall - a.overall
+      )[0];
+    if (replacement) {
+      starterSet.delete(ath.id);
+      starterSet.add(replacement.id);
+      nextStarterIds[i] = replacement.id;
+    }
+  }
+
+  return { roster: nextRoster, starterIds: nextStarterIds, alerts };
 }
 
 function stableHash(input: string): number {

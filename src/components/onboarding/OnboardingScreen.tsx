@@ -22,6 +22,7 @@ import type {
 import { formatCurrency } from '../../utils/format';
 import { ClubShield } from '../shared/ClubShield';
 import { LanguageSwitcher } from '../shared/LanguageSwitcher';
+import { AccountAuthModal } from '../shared/AccountAuthModal';
 
 const COLOR_SWATCHES = [
   '#0284C7',
@@ -84,6 +85,7 @@ export const OnboardingScreen: React.FC = () => {
   const [secondaryColor, setSecondaryColor] = useState(CLUB_PRESETS[0].secondaryColor);
   const [crest, setCrest] = useState<ClubCrestConfig>(CLUB_PRESETS[0].crest);
   const [studioTab, setStudioTab] = useState<StudioTab>('identity');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const shortCode = (name.trim() || 'FMC')
     .split(/\s+/)
@@ -159,6 +161,15 @@ export const OnboardingScreen: React.FC = () => {
           </div>
           <div className="flex items-center gap-2">
             <LanguageSwitcher variant="pill" />
+            {storageMode === 'firebase' && (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30"
+              >
+                Sign In / Restore Club
+              </button>
+            )}
             <span
               data-i18n-bound="true"
               className="rounded-lg border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10px] font-semibold text-slate-300 backdrop-blur-md"
@@ -613,6 +624,9 @@ export const OnboardingScreen: React.FC = () => {
           </div>
         </form>
       </div>
+      {authModalOpen && (
+        <AccountAuthModal initialMode="signin" onClose={() => setAuthModalOpen(false)} />
+      )}
     </div>
   );
 };

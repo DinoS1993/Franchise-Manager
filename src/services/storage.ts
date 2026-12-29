@@ -1,9 +1,16 @@
 import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   GoogleAuthProvider,
+  linkWithCredential,
   linkWithPopup,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInAnonymously,
+  signInWithEmailAndPassword,
   signInWithPopup,
+  signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -44,6 +51,10 @@ export interface StorageAdapter {
   saveAssociation(assoc: ClubAssociation): Promise<void>;
   deleteAssociation(assocId: string): Promise<void>;
   signInWithGoogle?: () => Promise<AuthUserInfo>;
+  signUpWithEmail?: (email: string, password: string, displayName?: string) => Promise<AuthUserInfo>;
+  signInWithEmail?: (email: string, password: string) => Promise<AuthUserInfo>;
+  sendPasswordReset?: (email: string) => Promise<void>;
+  signOutAccount?: () => Promise<AuthUserInfo>;
 }
 
 const LOCAL_STORAGE_KEY = 'franchise_manager_save_v1';
@@ -490,6 +501,100 @@ export class FirestoreStorageAdapter implements StorageAdapter {
 
     const cred = await signInWithPopup(bundle.auth, provider);
     return toUserInfo(cred.user);
+  }
+
+  async signUpWithEmail(
+    email: string,
+    password: string,
+    displayName?: string
+  ): Promise<AuthUserInfo> {
+    const bundle = getFirebaseBundle();
+    if (!bundle) throw new Error('Firebase is not configured.');
+
+    const trimmedEmail = email.trim();
+    const trimmedName = displayName?.trim();
+    const currentUser = bundle.auth.currentUser;
+
+    try {
+      let user: User;
+      if (currentUser && currentUser.isAnonymous) {
+        const emailCred = EmailAuthProvider.credential(trimmedEmail, password);
+        const linked = await linkWithCredential(currentUser, emailCred);
+        user = linked.user;
+      } else {
+        const created = await createUserWithEmailAndPassword(bundle.auth, trimmedEmail, password);
+        user = created.user;
+      }
+      if (trimmedName) {
+        try {
+          await updateProfile(user, { displayName: trimmedName });
+        } catch {
+          // Non-fatal if displayName profile update fails
+        }
+      }
+      return toUserInfo(user);
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
+    }
+  }
+
+  async signInWithEmail(email: string, password: string): Promise<AuthUserInfo> {
+    const bundle = getFirebaseBundle();
+    if (!bundle) throw new Error('Firebase is not configured.');
+
+    try {
+      const cred = await signInWithEmailAndPassword(bundle.auth, email.trim(), password);
+      return toUserInfo(cred.user);
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
+    }
+  }
+
+  async sendPasswordReset(email: string): Promise<void> {
+    const bundle = getFirebaseBundle();
+    if (!bundle) throw new Error('Firebase is not configured.');
+    try {
+      await sendPasswordResetEmail(bundle.auth, email.trim());
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
+    }
+  }
+
+  async signOutAccount(): Promise<AuthUserInfo> {
+    const bundle = getFirebaseBundle();
+    if (!bundle) throw new Error('Firebase is not configured.');
+    await signOut(bundle.auth);
+    this.lastPublicSignature = null;
+    const guest = await signInAnonymously(bundle.auth);
+    return toUserInfo(guest.user);
+  }
+}
+
+export function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  switch (code) {
+    case 'auth/email-already-in-use':
+    case 'auth/credential-already-in-use':
+      return 'An account with this email already exists. Switch to Sign In instead.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Incorrect email or password. Please check your credentials.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts — please wait a minute and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method).';
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in popup was closed before completing.';
+    default:
+      return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
   }
 }
 

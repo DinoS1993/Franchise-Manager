@@ -62,7 +62,12 @@ import {
   unlockSportDivision,
   type CreateClubInput,
 } from '../engine/franchise';
-import { commitCupMatchResult, prepareCupMatch } from '../engine/cup';
+import {
+  commitContinentalCupMatchResult,
+  commitCupMatchResult,
+  prepareContinentalCupMatch,
+  prepareCupMatch,
+} from '../engine/cup';
 import { resolveManagerDilemma } from '../engine/dilemmas';
 import {
   createSportDivision,
@@ -138,6 +143,13 @@ import {
   type StorageAdapter,
   type StorageMode,
 } from '../services/storage';
+import {
+  cancelLocalNotification,
+  getFacilityNotificationId,
+  purchaseNativePlaySku,
+  scheduleLocalNotification,
+  showNativeRewardedAd,
+} from '../services/nativeServices';
 import { assignHqDirective, HQ_DIRECTIVE_SPECS } from '../engine/clubCulture';
 import { DOCTRINE_PERKS, unlockDoctrinePerk } from '../engine/clubDepthPhase2';
 import type {
@@ -175,6 +187,7 @@ export interface ActiveMatchSession {
   fixtureId?: string;
   cupMatchId?: string;
   cupStage?: 'quarterfinal' | 'semifinal' | 'final';
+  isContinentalCup?: boolean;
   pvpOpponent?: PublicClubSnapshot;
   /** Ephemeral division used when previewing a locked sport in the 3D Showcase Tester. */
   previewDivision?: SportDivisionState;
@@ -277,6 +290,7 @@ export interface GameContextValue {
   unlockSport: (sportId: SportId) => void;
   playMatch: (sportId: SportId, useExpressTokens?: boolean) => void;
   playCupMatch: (sportId: SportId) => void;
+  playContinentalMatch: (sportId: SportId) => void;
   playScrimmage: (sportId: SportId, opts?: { allowPreview?: boolean; force3D?: boolean }) => void;
   playMatchday: () => void;
   challengeOnlineClub: (opponent: PublicClubSnapshot, sportId: SportId) => void;
@@ -325,6 +339,10 @@ export interface GameContextValue {
   releaseAnnualProspect: (prospectId: string) => void;
   dismissSeasonReveal: () => void;
   signInGoogle: () => Promise<void>;
+  signUpEmail: (email: string, password: string, displayName?: string) => Promise<{ ok: boolean; error?: string }>;
+  signInEmail: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  sendResetPassword: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  signOutUser: () => Promise<void>;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
@@ -560,7 +578,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = startFacilityUpgrade(current, facilityId, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Upgrade unavailable.', 'error');
       commitFranchise(res.state);
-      pushToast(`Construction started: ${FACILITY_SPECS[facilityId].shortName}`, 'success');
+      const spec = FACILITY_SPECS[facilityId];
+      const endsAt = res.state.facilities[facilityId]?.upgradeEndsAt;
+      if (endsAt) {
+        void scheduleLocalNotification(
+          getFacilityNotificationId(facilityId),
+          `${spec.shortName} Complete!`,
+          `${current.club.name}: ${spec.shortName} construction has finished on Campus.`,
+          endsAt
+        );
+      }
+      pushToast(`Construction started: ${spec.shortName}`, 'success');
     },
     [commitFranchise, pushToast]
   );
@@ -667,6 +695,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const prevLevel = current.facilities[facilityId]?.level ?? 0;
       const newLevel = res.state.facilities[facilityId]?.level ?? prevLevel;
       commitFranchise(res.state);
+      void cancelLocalNotification(getFacilityNotificationId(facilityId));
       pushToast(`${FACILITY_SPECS[facilityId].shortName} finished instantly! (-${tokenCost} Tokens)`, 'success');
       if (newLevel > prevLevel) {
         setActiveCinematic(
@@ -1315,6 +1344,45 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [commitFranchise, pushToast]
   );
 
+  const playContinentalMatch = useCallback(
+    (sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current || sessionRef.current) return;
+      const ts = Date.now();
+      const prep = prepareContinentalCupMatch(current, sportId, ts);
+      if (!prep.ok || !prep.prepared) {
+        pushToast(prep.reason ?? 'Cannot start Continental Champions Cup match.', 'error');
+        return;
+      }
+      commitFranchise(prep.state);
+      const match = simulateMatch({
+        state: prep.state,
+        sportId,
+        mode: 'cup',
+        allowDrawsOverride: false,
+        season: prep.prepared.season,
+        round: prep.prepared.stage === 'quarterfinal' ? 1 : prep.prepared.stage === 'semifinal' ? 2 : 3,
+        homeTeam: prep.prepared.homeTeam,
+        awayTeam: prep.prepared.awayTeam,
+        now: ts,
+      });
+      const nextSession: ActiveMatchSession = {
+        mode: 'cup',
+        sportId,
+        cupMatchId: prep.prepared.cupMatchId,
+        cupStage: prep.prepared.stage,
+        isContinentalCup: true,
+        homeTeam: prep.prepared.homeTeam,
+        awayTeam: prep.prepared.awayTeam,
+        match,
+        committed: false,
+      };
+      sessionRef.current = nextSession;
+      setActiveMatchSession(nextSession);
+    },
+    [commitFranchise, pushToast]
+  );
+
   const recalculateLiveMatch = useCallback(
     (opts: {
       tactic: TacticStyle;
@@ -1365,7 +1433,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (sess.mode === 'league' && sess.fixtureId) {
         commitFranchise(commitLeagueMatchResult(current, sess.sportId, sess.fixtureId, finalMatch, ts));
       } else if (sess.mode === 'cup' && sess.cupMatchId) {
-        commitFranchise(commitCupMatchResult(current, sess.sportId, sess.cupMatchId, finalMatch, ts));
+        commitFranchise(
+          sess.isContinentalCup
+            ? commitContinentalCupMatchResult(current, sess.sportId, sess.cupMatchId, finalMatch, ts)
+            : commitCupMatchResult(current, sess.sportId, sess.cupMatchId, finalMatch, ts)
+        );
         const userScore = finalMatch.userIsHome ? finalMatch.homeScore : finalMatch.awayScore;
         const oppScore = finalMatch.userIsHome ? finalMatch.awayScore : finalMatch.homeScore;
         if (sess.cupStage === 'final' && userScore > oppScore) {
@@ -2025,9 +2097,27 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pushToast('Daily rewarded ad limit reached. Resets tomorrow!', 'info');
         return;
       }
-      setPendingAd({ rewardType, title, rewardLabel, targetFacilityId });
+
+      // On native Android with @capacitor-community/admob installed, launch the real AdMob video ad;
+      // on web/PWA (handledByNative: false), open the built-in RewardedAdModal preview.
+      void showNativeRewardedAd().then((nativeRes) => {
+        if (!nativeRes.handledByNative) {
+          setPendingAd({ rewardType, title, rewardLabel, targetFacilityId });
+          return;
+        }
+        if (!nativeRes.rewarded) {
+          pushToast('Ad closed early — watch to completion to claim reward.', 'info');
+          return;
+        }
+        const latest = franchiseRef.current;
+        if (!latest) return;
+        const grant = applyRewardedAdGrant(latest, rewardType, Date.now(), targetFacilityId);
+        if (!grant.ok) return pushToast(grant.reason ?? 'Reward could not be claimed.', 'error');
+        commitFranchise(grant.state);
+        pushToast(grant.summary ?? 'Reward credited!', 'success');
+      });
     },
-    [pushToast]
+    [commitFranchise, pushToast]
   );
 
   const completeRewardedAd = useCallback(() => {
@@ -2046,12 +2136,52 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (sku: StoreSkuId) => {
       const current = franchiseRef.current;
       if (!current) return;
-      const res = applyStorePurchase(current, sku, Date.now());
-      if (!res.ok) return pushToast(res.reason ?? 'Purchase unavailable.', 'error');
-      commitFranchise(res.state);
-      pushToast(res.summary ?? 'Purchase complete!', 'success');
+
+      const isTokenCurrencySku =
+        sku === 'pack_energy_medical' ||
+        sku === 'theme_champions_gold' ||
+        sku === 'theme_cyber_arena';
+
+      const finishPurchase = () => {
+        const latest = franchiseRef.current;
+        if (!latest) return;
+        const res = applyStorePurchase(latest, sku, Date.now());
+        if (!res.ok) return pushToast(res.reason ?? 'Purchase unavailable.', 'error');
+        commitFranchise(res.state);
+        pushToast(res.summary ?? 'Purchase complete!', 'success');
+      };
+
+      if (isTokenCurrencySku) {
+        finishPurchase();
+        return;
+      }
+
+      // On native Android with Google Play Billing installed, process real Play Store checkout first
+      void purchaseNativePlaySku(sku).then((nativeRes) => {
+        if (nativeRes.handledByNative && !nativeRes.purchased) {
+          pushToast('Google Play purchase was cancelled or could not be completed.', 'info');
+          return;
+        }
+        finishPurchase();
+      });
     },
     [commitFranchise, pushToast]
+  );
+
+  const syncAfterAuthSwitch = useCallback(
+    async (signedIn: AuthUserInfo) => {
+      setUser(signedIn);
+      const cloudSave = await adapterRef.current.loadFranchise(signedIn.uid);
+      if (cloudSave) {
+        const migrated = migrateFranchiseState(cloudSave, Date.now());
+        franchiseRef.current = migrated;
+        setFranchise(migrated);
+      } else if (franchiseRef.current) {
+        await adapterRef.current.saveFranchise(signedIn.uid, franchiseRef.current);
+      }
+      pushToast(`Signed in as ${signedIn.displayName ?? signedIn.email ?? 'Manager'}`, 'success');
+    },
+    [pushToast]
   );
 
   const signInGoogle = useCallback(async () => {
@@ -2061,13 +2191,82 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const signedIn = await adapterRef.current.signInWithGoogle();
-      setUser(signedIn);
-      const cloudSave = await adapterRef.current.loadFranchise(signedIn.uid);
-      if (cloudSave) setFranchise(migrateFranchiseState(cloudSave, Date.now()));
-      else if (franchiseRef.current) await adapterRef.current.saveFranchise(signedIn.uid, franchiseRef.current);
-      pushToast(`Signed in as ${signedIn.displayName ?? signedIn.email ?? 'Manager'}`, 'success');
+      await syncAfterAuthSwitch(signedIn);
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.',
+        'error'
+      );
+    }
+  }, [pushToast, syncAfterAuthSwitch]);
+
+  const signUpEmail = useCallback(
+    async (
+      email: string,
+      password: string,
+      displayName?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!adapterRef.current.signUpWithEmail) {
+        return { ok: false, error: 'Cloud accounts require Firebase configuration.' };
+      }
+      try {
+        const signedIn = await adapterRef.current.signUpWithEmail(email, password, displayName);
+        await syncAfterAuthSwitch(signedIn);
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Account creation failed.';
+        return { ok: false, error: msg };
+      }
+    },
+    [syncAfterAuthSwitch]
+  );
+
+  const signInEmail = useCallback(
+    async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!adapterRef.current.signInWithEmail) {
+        return { ok: false, error: 'Cloud accounts require Firebase configuration.' };
+      }
+      try {
+        const signedIn = await adapterRef.current.signInWithEmail(email, password);
+        await syncAfterAuthSwitch(signedIn);
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sign-in failed.';
+        return { ok: false, error: msg };
+      }
+    },
+    [syncAfterAuthSwitch]
+  );
+
+  const sendResetPassword = useCallback(
+    async (email: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!adapterRef.current.sendPasswordReset) {
+        return { ok: false, error: 'Cloud accounts require Firebase configuration.' };
+      }
+      try {
+        await adapterRef.current.sendPasswordReset(email);
+        pushToast('Password reset email sent! Check your inbox.', 'success');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not send reset email.';
+        return { ok: false, error: msg };
+      }
+    },
+    [pushToast]
+  );
+
+  const signOutUser = useCallback(async () => {
+    if (!adapterRef.current.signOutAccount) return;
+    try {
+      const guest = await adapterRef.current.signOutAccount();
+      setUser(guest);
+      const guestSave = await adapterRef.current.loadFranchise(guest.uid);
+      const nextFranchise = guestSave ? migrateFranchiseState(guestSave, Date.now()) : null;
+      franchiseRef.current = nextFranchise;
+      setFranchise(nextFranchise);
+      pushToast('Signed out. Switched to a fresh guest session.', 'info');
     } catch {
-      pushToast('Google Sign-In was cancelled or failed.', 'error');
+      pushToast('Sign-out failed. Please try again.', 'error');
     }
   }, [pushToast]);
 
@@ -2142,6 +2341,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unlockSport,
       playMatch,
       playCupMatch,
+      playContinentalMatch,
       playScrimmage,
       playMatchday,
       challengeOnlineClub,
@@ -2182,6 +2382,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       releaseAnnualProspect,
       dismissSeasonReveal,
       signInGoogle,
+      signUpEmail,
+      signInEmail,
+      sendResetPassword,
+      signOutUser,
     }),
     [
       loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
@@ -2195,7 +2399,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       swapPlayers, autoPickLineup, setTactic, updateDetailedTactics, toggleAutoManage, runTeamDrill, useSupply, unlockAbility,
       hireOrUpgradeStaff, hireStaffFromMarket, fireStaff, refreshStaffCandidates, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
-      claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,
+      claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playContinentalMatch, playScrimmage,
       playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, resolveDilemma, assignLeadership,
       launchOmniShowdown, simOmniShowdownLeg, simFullOmniShowdown, dismissOmniShowdown,
       refreshAssociation, createAssociation, joinAssociationByCode, recruitAssociationPartner,
@@ -2204,7 +2408,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshOnlineClubs, advanceSeason, triggerRewardedAd,
       completeRewardedAd, cancelRewardedAd, purchaseStoreSku,
       unlockClubDoctrine, promoteAnnualProspect, releaseAnnualProspect, dismissSeasonReveal,
-      signInGoogle,
+      signInGoogle, signUpEmail, signInEmail, sendResetPassword, signOutUser,
     ]
   );
 

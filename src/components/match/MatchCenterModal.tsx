@@ -37,7 +37,12 @@ import {
 import { buildMatchDeskAnalysis, resolveSupporterPulse } from '../../engine/clubCulture';
 import { getDoctrineEffects } from '../../engine/clubDepthPhase2';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
-import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
+import {
+  getPeriodBreakTalkOptions,
+  TEAM_TALK_OPTIONS,
+  type PeriodBreakTalkOption,
+  type TeamTalkOption,
+} from '../../engine/fmSystems';
 import {
   resolveMatchEventSound,
   soundEngine,
@@ -1643,34 +1648,107 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             </div>
           )}
 
-          {/* Half-Time / Period-Break Auto-Pause Floating Pill */}
-          {!pauseMenuOpen && !formationMenuOpen && periodBreakPrompt && !isFinished && !playing && (
-            <div className="pointer-events-auto flex w-full max-w-lg items-center justify-between gap-2 rounded-2xl border border-sky-400/70 bg-[#0a1222]/94 px-3.5 py-2 shadow-2xl">
-              <div className="min-w-0">
-                <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
-                  Tactical Break · Paused
-                </p>
-                <p className="truncate text-[10.5px] text-slate-200">{periodBreakPrompt}</p>
+          {/* Half-Time / Period-Break Auto-Pause Locker-Room Team Talk Panel */}
+          {!pauseMenuOpen && !formationMenuOpen && periodBreakPrompt && !isFinished && !playing && (() => {
+            const breakUserScore = match.userIsHome ? liveHomeScore : liveAwayScore;
+            const breakOppScore = match.userIsHome ? liveAwayScore : liveHomeScore;
+            const breakDiff = breakUserScore - breakOppScore;
+            const talkOptions = getPeriodBreakTalkOptions(breakDiff);
+            const resumeSfx: SoundEffectId =
+              config.id === 'basketball' || config.id === 'ice_hockey'
+                ? 'arena_buzzer'
+                : 'referee_whistle';
+            const statusTone =
+              breakDiff > 0
+                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : breakDiff < 0
+                  ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                  : 'border-amber-400/50 bg-amber-500/20 text-amber-200';
+            const statusText =
+              breakDiff > 0
+                ? `Leading +${breakDiff}`
+                : breakDiff < 0
+                  ? `Trailing ${breakDiff}`
+                  : 'Level';
+
+            return (
+              <div className="pointer-events-auto w-full max-w-xl space-y-2 rounded-2xl border border-sky-400/70 bg-[#0a1222]/96 p-3 shadow-2xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
+                        Locker Room · Tactical Break
+                      </p>
+                      <span
+                        className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono-num text-[9px] font-black uppercase ${statusTone}`}
+                      >
+                        {statusText}
+                      </span>
+                    </div>
+                    <p className="truncate text-[10.5px] text-slate-200">{periodBreakPrompt}</p>
+                  </div>
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      soundEngine.play(resumeSfx);
+                      setPeriodBreakPrompt(null);
+                      setPlaying(true);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-400 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-sky-300"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Resume</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {talkOptions.map((opt: PeriodBreakTalkOption) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-sfx="none"
+                      onClick={() => {
+                        const nextAtt = attackDelta + opt.attackDelta;
+                        const nextDef = defenseDelta + opt.defenseDelta;
+                        setAttackDelta(nextAtt);
+                        setDefenseDelta(nextDef);
+                        applyLiveCoachingImpact(
+                          liveTactic,
+                          liveStarterIds,
+                          nextAtt,
+                          nextDef,
+                          `INTERVAL TALK — ${opt.title.toUpperCase()}: ${opt.quote} (${opt.reaction})`,
+                          liveFormation,
+                          resumeSfx
+                        );
+                        setPeriodBreakPrompt(null);
+                        setPlaying(true);
+                      }}
+                      className={`relative rounded-xl border px-2.5 py-2 text-left transition ${
+                        opt.recommended
+                          ? 'border-emerald-400/75 bg-emerald-950/50 hover:border-emerald-300'
+                          : 'border-sky-400/35 bg-slate-950/90 hover:border-sky-300'
+                      }`}
+                    >
+                      {opt.recommended && (
+                        <span className="absolute -top-2 right-2 rounded-full bg-emerald-400 px-1.5 py-[1px] text-[7.5px] font-black uppercase text-slate-950">
+                          Recommended
+                        </span>
+                      )}
+                      <p className="truncate text-[10.5px] font-extrabold text-white">{opt.title}</p>
+                      <p className="truncate text-[9px] text-slate-300">{opt.subtitle}</p>
+                      <p className="mt-0.5 font-mono-num text-[9px] font-bold text-emerald-300">
+                        {opt.attackDelta > 0 ? `+${opt.attackDelta} ATT` : ''}
+                        {opt.attackDelta > 0 && opt.defenseDelta > 0 ? ' · ' : ''}
+                        {opt.defenseDelta > 0 ? `+${opt.defenseDelta} DEF` : ''}
+                      </p>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <button
-                type="button"
-                data-sfx="none"
-                onClick={() => {
-                  soundEngine.play(
-                    config.id === 'basketball' || config.id === 'ice_hockey'
-                      ? 'arena_buzzer'
-                      : 'referee_whistle'
-                  );
-                  setPeriodBreakPrompt(null);
-                  setPlaying(true);
-                }}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-sky-300"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Resume</span>
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Full-Time Floating Summary & Return / Trophy CTA */}
           {!pauseMenuOpen && isFinished && (

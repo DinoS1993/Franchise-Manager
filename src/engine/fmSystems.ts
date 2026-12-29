@@ -489,6 +489,120 @@ export const TEAM_TALK_OPTIONS: TeamTalkOption[] = [
   },
 ];
 
+export interface PeriodBreakTalkOption {
+  id: 'fire_up' | 'calm_control' | 'protect_lead' | 'push_winner' | 'knockout';
+  title: string;
+  subtitle: string;
+  quote: string;
+  attackDelta: number;
+  defenseDelta: number;
+  reaction: string;
+  recommended?: boolean;
+}
+
+/**
+ * Score-contextual Half-Time / Period-Break locker-room speeches.
+ * `scoreDiff` is (userScore - opponentScore) at the break.
+ */
+export function getPeriodBreakTalkOptions(scoreDiff: number): PeriodBreakTalkOption[] {
+  if (scoreDiff < 0) {
+    return [
+      {
+        id: 'fire_up',
+        title: 'Fire Up Squad',
+        subtitle: 'All-out comeback surge',
+        quote: '“Not good enough yet — raise the tempo and turn this around!”',
+        attackDelta: 5,
+        defenseDelta: 0,
+        reaction: 'Locker room erupts with determination (+5 Attack)!',
+        recommended: true,
+      },
+      {
+        id: 'calm_control',
+        title: 'Calm & Compose',
+        subtitle: 'Balanced reset',
+        quote: '“Keep your heads, trust our patterns, and the equalizer will come.”',
+        attackDelta: 3,
+        defenseDelta: 2,
+        reaction: 'Squad regains poise and focus (+3 Attack, +2 Defense)!',
+      },
+      {
+        id: 'protect_lead',
+        title: 'Tighten & Counter',
+        subtitle: 'Stop the bleeding first',
+        quote: '“Shut the back door first, then punish them on the counter!”',
+        attackDelta: 1,
+        defenseDelta: 4,
+        reaction: 'Defensive unit locks in (+1 Attack, +4 Defense)!',
+      },
+    ];
+  }
+
+  if (scoreDiff > 0) {
+    return [
+      {
+        id: 'protect_lead',
+        title: 'Protect the Lead',
+        subtitle: 'Compact game management',
+        quote: '“Stay disciplined, keep our shape, and give them zero openings.”',
+        attackDelta: 0,
+        defenseDelta: 5,
+        reaction: 'Backline looks impenetrable (+5 Defense)!',
+        recommended: true,
+      },
+      {
+        id: 'calm_control',
+        title: 'Stay Focused',
+        subtitle: 'No complacency',
+        quote: '“Strong half — stay sharp, control the tempo, and finish the job.”',
+        attackDelta: 2,
+        defenseDelta: 3,
+        reaction: 'Squad stays composed and sharp (+2 Attack, +3 Defense)!',
+      },
+      {
+        id: 'knockout',
+        title: 'Go for Knockout',
+        subtitle: 'Kill the match off',
+        quote: '“Do not sit back — put them away right out of the tunnel!”',
+        attackDelta: 5,
+        defenseDelta: 0,
+        reaction: 'Forwards surge with killer instinct (+5 Attack)!',
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'push_winner',
+      title: 'Push for Winner',
+      subtitle: 'Seize momentum',
+      quote: '“This game is right there for us — step up a gear and take it!”',
+      attackDelta: 4,
+      defenseDelta: 1,
+      reaction: 'Squad charges out hunting the winner (+4 Attack, +1 Defense)!',
+      recommended: true,
+    },
+    {
+      id: 'calm_control',
+      title: 'Calm & Control',
+      subtitle: 'Win the tactical battle',
+      quote: '“Patience wins tight matches — dictate the pace and pick your moment.”',
+      attackDelta: 2,
+      defenseDelta: 3,
+      reaction: 'Playmakers settle into rhythm (+2 Attack, +3 Defense)!',
+    },
+    {
+      id: 'protect_lead',
+      title: 'Lock Down First',
+      subtitle: 'Stay solid at the back',
+      quote: '“Keep it tight defensively and force them into mistakes.”',
+      attackDelta: 0,
+      defenseDelta: 5,
+      reaction: 'Defensive shape looks rock-solid (+5 Defense)!',
+    },
+  ];
+}
+
 export function describeSportName(sportId: SportId): string {
   return getSportConfig(sportId).shortName;
 }

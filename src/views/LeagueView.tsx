@@ -28,7 +28,12 @@ import {
   resolveSupporterPulse,
 } from '../engine/clubCulture';
 import { detectCrossSportGrudge } from '../engine/clubDepthPhase2';
-import { ensureDivisionCup, getUserActiveCupMatch } from '../engine/cup';
+import {
+  ensureContinentalCup,
+  ensureDivisionCup,
+  getUserActiveContinentalMatch,
+  getUserActiveCupMatch,
+} from '../engine/cup';
 import { buildOppositionScoutReport } from '../engine/fmSystems';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
 import {
@@ -45,7 +50,7 @@ import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCountdown, formatCurrency } from '../utils/format';
 
-type LeagueSubTab = 'standings' | 'matchday' | 'fixtures' | 'cup' | 'leaders';
+type LeagueSubTab = 'standings' | 'matchday' | 'fixtures' | 'cup' | 'continental' | 'leaders';
 
 const TACTIC_BADGE_STYLE: Record<
   TacticStyle,
@@ -64,6 +69,7 @@ export const LeagueView: React.FC = () => {
     setTactic,
     playMatch,
     playCupMatch,
+    playContinentalMatch,
     advanceSeason,
     openMatchReplay,
   } = useGame();
@@ -110,6 +116,24 @@ export const LeagueView: React.FC = () => {
         allowDrawsOverride: false,
       })
     : null;
+  const continentalCup = ensureContinentalCup(division);
+  const activeContTie = getUserActiveContinentalMatch(division);
+  const contTeamMap = new Map(
+    (continentalCup?.participants ?? division.teams).map((t) => [t.id, t])
+  );
+  const activeContPrediction = activeContTie
+    ? predictMatchProbability({
+        state: franchise,
+        sportId,
+        homeTeam: activeContTie.homeTeam,
+        awayTeam: activeContTie.awayTeam,
+        allowDrawsOverride: false,
+      })
+    : null;
+  const userLeagueRank = Math.max(
+    1,
+    rawStandings.findIndex((row) => row.isUser) + 1
+  );
 
   const previousRoundFixtures =
     division.currentRound > 1
@@ -169,11 +193,15 @@ export const LeagueView: React.FC = () => {
           ? 'Pts'
           : 'Goals';
 
-  const renderCupSlot = (m: CupMatch) => {
-    const h = m.homeTeamId ? teamMap.get(m.homeTeamId) : null;
-    const a = m.awayTeamId ? teamMap.get(m.awayTeamId) : null;
+  const renderCupSlot = (
+    m: CupMatch,
+    lookupMap: Map<string, LeagueTeam> = teamMap,
+    activeMatchId: string | undefined = activeCupTie?.match.id
+  ) => {
+    const h = m.homeTeamId ? lookupMap.get(m.homeTeamId) : null;
+    const a = m.awayTeamId ? lookupMap.get(m.awayTeamId) : null;
     const involvesUser = Boolean(h?.isUser || a?.isUser);
-    const isNextUserTie = activeCupTie?.match.id === m.id;
+    const isNextUserTie = activeMatchId === m.id;
 
     return (
       <div
@@ -249,6 +277,13 @@ export const LeagueView: React.FC = () => {
                 id: 'cup',
                 label: activeCupTie ? `Cup (${activeCupTie.match.stage === 'quarterfinal' ? 'QF' : activeCupTie.match.stage === 'semifinal' ? 'SF' : 'Final'})` : 'Cup',
                 icon: Crown,
+              },
+              {
+                id: 'continental',
+                label: activeContTie
+                  ? `Cont (${activeContTie.match.stage === 'quarterfinal' ? 'QF' : activeContTie.match.stage === 'semifinal' ? 'SF' : 'Final'})`
+                  : 'Continental',
+                icon: Globe2,
               },
               { id: 'leaders', label: 'Leaders', icon: Star },
             ] as const).map((t) => {
@@ -793,17 +828,150 @@ export const LeagueView: React.FC = () => {
           <div className="fm-scroll-pane mt-2 grid min-h-0 flex-1 grid-cols-3 items-start gap-3 pr-1">
             <div className="space-y-1.5">
               <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300">Quarterfinals</p>
-              {cup.matches.filter((m) => m.stage === 'quarterfinal').sort((a, b) => a.slot - b.slot).map(renderCupSlot)}
+              {cup.matches.filter((m) => m.stage === 'quarterfinal').sort((a, b) => a.slot - b.slot).map((m) => renderCupSlot(m))}
             </div>
             <div className="space-y-3">
               <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300">Semifinals</p>
-              {cup.matches.filter((m) => m.stage === 'semifinal').sort((a, b) => a.slot - b.slot).map(renderCupSlot)}
+              {cup.matches.filter((m) => m.stage === 'semifinal').sort((a, b) => a.slot - b.slot).map((m) => renderCupSlot(m))}
             </div>
             <div className="space-y-2">
               <p className="text-[9px] font-bold uppercase tracking-wider text-amber-400">Championship Final</p>
-              {cup.matches.filter((m) => m.stage === 'final').map(renderCupSlot)}
+              {cup.matches.filter((m) => m.stage === 'final').map((m) => renderCupSlot(m))}
             </div>
           </div>
+        </section>
+      )}
+
+      {/* TAB 4B: CONTINENTAL CHAMPIONS CUP (Top-2 League / Cup Winner Qualification) */}
+      {subTab === 'continental' && (
+        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl p-3">
+          {continentalCup ? (
+            <>
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <div>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-sky-300">
+                    Season {continentalCup.season} Elite International Knockout · 2.6× Prize Pool
+                  </p>
+                  <h3 className="font-display text-lg font-extrabold uppercase text-white">
+                    {continentalCup.name}
+                  </h3>
+                </div>
+
+                {activeContTie && activeContPrediction && (
+                  <div className="hidden max-w-xs flex-1 px-2 md:block">
+                    <MatchOddsBar
+                      prediction={activeContPrediction}
+                      compact
+                      showEdges={false}
+                      userLabel="Advance"
+                      oppLabel="Out"
+                    />
+                  </div>
+                )}
+
+                {activeContTie ? (
+                  <button
+                    type="button"
+                    onClick={() => playContinentalMatch(sportId)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 px-3.5 py-1.5 text-xs font-extrabold uppercase text-slate-950 hover:brightness-110"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>
+                      Play{' '}
+                      {activeContTie.match.stage === 'quarterfinal'
+                        ? 'QF'
+                        : activeContTie.match.stage === 'semifinal'
+                          ? 'SF'
+                          : 'Continental Final'}
+                    </span>
+                  </button>
+                ) : continentalCup.championName ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200">
+                    <Globe2 className="h-4 w-4 text-sky-300" />
+                    <span>Champion: {continentalCup.championName}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="fm-scroll-pane mt-2 grid min-h-0 flex-1 grid-cols-3 items-start gap-3 pr-1">
+                <div className="space-y-1.5">
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300">
+                    Quarterfinals
+                  </p>
+                  {continentalCup.matches
+                    .filter((m) => m.stage === 'quarterfinal')
+                    .sort((a, b) => a.slot - b.slot)
+                    .map((m) => renderCupSlot(m, contTeamMap, activeContTie?.match.id))}
+                </div>
+                <div className="space-y-3">
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300">
+                    Semifinals
+                  </p>
+                  {continentalCup.matches
+                    .filter((m) => m.stage === 'semifinal')
+                    .sort((a, b) => a.slot - b.slot)
+                    .map((m) => renderCupSlot(m, contTeamMap, activeContTie?.match.id))}
+                </div>
+                <div className="space-y-2">
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-sky-300">
+                    Continental Final
+                  </p>
+                  {continentalCup.matches
+                    .filter((m) => m.stage === 'final')
+                    .map((m) => renderCupSlot(m, contTeamMap, activeContTie?.match.id))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-400/40 bg-sky-500/15 text-sky-300">
+                <Globe2 className="h-6 w-6" />
+              </div>
+              <div className="max-w-md space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-sky-300">
+                  Continental Qualification Tracker
+                </p>
+                <h3 className="font-display text-xl font-extrabold uppercase text-white">
+                  {config.shortName} Continental Champions Cup
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Face 7 elite international clubs for 2.6× knockout cash prizes, +140 Prestige, and a Continental Trophy.
+                </p>
+              </div>
+              <div className="grid w-full max-w-md grid-cols-2 gap-2 text-left text-xs">
+                <div
+                  className={`rounded-xl border p-2.5 ${
+                    userLeagueRank <= 2
+                      ? 'border-emerald-400/60 bg-emerald-950/30'
+                      : 'border-slate-700 bg-slate-900/70'
+                  }`}
+                >
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Path 1 · League Finish</p>
+                  <p className="mt-0.5 font-bold text-white">Finish Top 2 in League</p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-emerald-300">
+                    Current Rank: #{userLeagueRank} {userLeagueRank <= 2 ? '· In Zone!' : '· Push for Top 2'}
+                  </p>
+                </div>
+                <div
+                  className={`rounded-xl border p-2.5 ${
+                    division.continentalQualifiedNext
+                      ? 'border-emerald-400/60 bg-emerald-950/30'
+                      : 'border-slate-700 bg-slate-900/70'
+                  }`}
+                >
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Path 2 · Division Cup</p>
+                  <p className="mt-0.5 font-bold text-white">Win {cup.name}</p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-amber-300">
+                    {division.continentalQualifiedNext
+                      ? 'Qualified for Next Season!'
+                      : cup.userEliminated
+                        ? 'Eliminated this season'
+                        : 'Still alive in Cup'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

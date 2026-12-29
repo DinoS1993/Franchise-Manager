@@ -20,6 +20,7 @@ import { createInitialBoard, evaluateBoardObjectives, pushInboxMessage } from '.
 import { simulateAiScoreline } from './league';
 import { consumeMatchEnergy, recordQuestProgress } from './retention';
 import { clamp, createId, createRng, type Rng } from './rng';
+import { applyPostMatchAvailability } from './tactics';
 
 function hashSeed(input: string): number {
   let h = 2166136261;
@@ -250,24 +251,199 @@ function resolveRemainingAiStages(
   return { matches: working, championTeamId, championName };
 }
 
-export function commitCupMatchResult(
+const CONTINENTAL_CLUB_POOL: {
+  name: string;
+  shortCode: string;
+  primaryColor: string;
+  tactic: 'attacking' | 'balanced' | 'defensive';
+}[] = [
+  { name: 'Nordic Crown SC', shortCode: 'NCR', primaryColor: '#0284C7', tactic: 'balanced' },
+  { name: 'Iberia Sol CF', shortCode: 'IBS', primaryColor: '#EA580C', tactic: 'attacking' },
+  { name: 'Alpine Valor AC', shortCode: 'ALV', primaryColor: '#DC2626', tactic: 'defensive' },
+  { name: 'Adriatic Star BC', shortCode: 'ADS', primaryColor: '#2563EB', tactic: 'attacking' },
+  { name: 'Danube Royal Club', shortCode: 'DRC', primaryColor: '#7C3AED', tactic: 'balanced' },
+  { name: 'Baltic Union SK', shortCode: 'BUS', primaryColor: '#059669', tactic: 'defensive' },
+  { name: 'Rhine Athletic SV', shortCode: 'RAS', primaryColor: '#D97706', tactic: 'attacking' },
+  { name: 'Aegean Crest AO', shortCode: 'AGC', primaryColor: '#0891B2', tactic: 'balanced' },
+  { name: 'Apennine Forge AS', shortCode: 'APF', primaryColor: '#991B1B', tactic: 'defensive' },
+  { name: 'Vistula Knights KS', shortCode: 'VKS', primaryColor: '#4F46E5', tactic: 'balanced' },
+  { name: 'Atlantic Peak FC', shortCode: 'ATP', primaryColor: '#0D9488', tactic: 'attacking' },
+  { name: 'Bohemia Gold SK', shortCode: 'BGS', primaryColor: '#CA8A04', tactic: 'balanced' },
+];
+
+export function isContinentalQualified(division: SportDivisionState): boolean {
+  return Boolean(division.continentalQualified || division.divisionTier >= 2);
+}
+
+export function createContinentalCup(
+  division: SportDivisionState,
+  rng?: Rng
+): DivisionCupState {
+  const localRng = rng ?? createRng(hashSeed(`cont_${division.sportId}_s${division.season}`));
+  const config = getSportConfig(division.sportId);
+  const userTeam = division.teams.find((t) => t.isUser) ?? division.teams[0];
+
+  const pool = [...CONTINENTAL_CLUB_POOL];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = localRng.int(0, i);
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  const rivals: LeagueTeam[] = pool.slice(0, 7).map((tpl, idx) => ({
+    id: `cont_${division.sportId}_s${division.season}_t${idx}`,
+    name: tpl.name,
+    shortCode: tpl.shortCode,
+    isUser: false,
+    rating: clamp(userTeam.rating + localRng.int(2, 6), 58, 96),
+    tactic: tpl.tactic,
+    primaryColor: tpl.primaryColor,
+  }));
+
+  const participants = [userTeam, ...rivals];
+  const qfMatches: CupMatch[] = [0, 1, 2, 3].map((slot) => ({
+    id: `cont_${division.sportId}_s${division.season}_qf${slot}`,
+    stage: 'quarterfinal',
+    slot,
+    homeTeamId: participants[slot * 2].id,
+    awayTeamId: participants[slot * 2 + 1].id,
+    played: false,
+  }));
+
+  const sfMatches: CupMatch[] = [0, 1].map((slot) => ({
+    id: `cont_${division.sportId}_s${division.season}_sf${slot}`,
+    stage: 'semifinal',
+    slot,
+    homeTeamId: null,
+    awayTeamId: null,
+    played: false,
+  }));
+
+  const finalMatch: CupMatch = {
+    id: `cont_${division.sportId}_s${division.season}_final`,
+    stage: 'final',
+    slot: 0,
+    homeTeamId: null,
+    awayTeamId: null,
+    played: false,
+  };
+
+  return {
+    season: division.season,
+    name: `${config.shortName} Continental Champions Cup`,
+    stage: 'quarterfinal',
+    matches: [...qfMatches, ...sfMatches, finalMatch],
+    userEliminated: false,
+    rewardClaimed: false,
+    isContinental: true,
+    participants,
+  };
+}
+
+export function ensureContinentalCup(division: SportDivisionState): DivisionCupState | null {
+  if (!isContinentalQualified(division)) return null;
+  if (division.continentalCup && division.continentalCup.season === division.season) {
+    return division.continentalCup;
+  }
+  return createContinentalCup(division);
+}
+
+export function getUserActiveContinentalMatch(division: SportDivisionState): {
+  cup: DivisionCupState;
+  match: CupMatch;
+  homeTeam: LeagueTeam;
+  awayTeam: LeagueTeam;
+} | null {
+  const cup = ensureContinentalCup(division);
+  if (!cup || cup.stage === 'complete' || cup.userEliminated) return null;
+  const participants = cup.participants ?? division.teams;
+  const userTeam = participants.find((t) => t.isUser) ?? division.teams.find((t) => t.isUser);
+  if (!userTeam) return null;
+
+  const match = cup.matches.find(
+    (m) =>
+      m.stage === cup.stage &&
+      !m.played &&
+      (m.homeTeamId === userTeam.id || m.awayTeamId === userTeam.id)
+  );
+  if (!match || !match.homeTeamId || !match.awayTeamId) return null;
+  const homeTeam = participants.find((t) => t.id === match.homeTeamId);
+  const awayTeam = participants.find((t) => t.id === match.awayTeamId);
+  if (!homeTeam || !awayTeam) return null;
+
+  return { cup, match, homeTeam, awayTeam };
+}
+
+export function prepareContinentalCupMatch(
+  state: FranchiseState,
+  sportId: SportId,
+  now: number
+): { ok: boolean; reason?: string; state: FranchiseState; prepared?: PreparedCupMatch } {
+  const division = state.sports[sportId];
+  if (!division) return { ok: false, reason: 'Division not unlocked.', state };
+
+  const active = getUserActiveContinentalMatch(division);
+  if (!active) {
+    return {
+      ok: false,
+      reason: 'Finish Top 2 in your League or win the Division Cup to qualify for the Continental Champions Cup.',
+      state,
+    };
+  }
+
+  const energyCheck = consumeMatchEnergy(state, 1, now);
+  if (!energyCheck.ok) {
+    return { ok: false, reason: energyCheck.reason, state: energyCheck.state };
+  }
+
+  const nextState: FranchiseState = {
+    ...energyCheck.state,
+    sports: {
+      ...energyCheck.state.sports,
+      [sportId]: {
+        ...division,
+        continentalCup: active.cup,
+      },
+    },
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    state: nextState,
+    prepared: {
+      sportId,
+      cupMatchId: active.match.id,
+      stage: active.match.stage,
+      season: division.season,
+      homeTeam: active.homeTeam,
+      awayTeam: active.awayTeam,
+    },
+  };
+}
+
+function commitTournamentMatchInternal(
   state: FranchiseState,
   sportId: SportId,
   cupMatchId: string,
   matchResult: MatchResult,
   now: number,
+  isContinental: boolean,
   seed?: number
 ): FranchiseState {
   const division = state.sports[sportId];
   if (!division) return state;
 
-  const cup = ensureDivisionCup(division);
+  const cup = isContinental ? ensureContinentalCup(division) : ensureDivisionCup(division);
+  if (!cup) return state;
   const targetMatch = cup.matches.find((m) => m.id === cupMatchId);
   if (!targetMatch || targetMatch.played) return state;
 
-  const rng = createRng(seed ? seed + 3571 : undefined);
-  const teamMap = new Map(division.teams.map((t) => [t.id, t]));
-  const userTeam = division.teams.find((t) => t.isUser)!;
+  const rng = createRng(seed ? seed + (isContinental ? 6113 : 3571) : undefined);
+  const participants = cup.participants ?? division.teams;
+  const teamMap = new Map(participants.map((t) => [t.id, t]));
+  const userTeam = participants.find((t) => t.isUser) ?? division.teams.find((t) => t.isUser)!;
 
   // Guarantee a knockout winner even if a caller passed a drawn score
   let finalHome = matchResult.homeScore;
@@ -315,7 +491,7 @@ export function commitCupMatchResult(
     if (userWon) {
       nextStage = 'semifinal';
     } else {
-      const done = resolveRemainingAiStages(sportId, division.teams, nextMatches, 'semifinal', rng);
+      const done = resolveRemainingAiStages(sportId, participants, nextMatches, 'semifinal', rng);
       nextMatches = done.matches;
       championTeamId = done.championTeamId;
       championName = done.championName;
@@ -326,7 +502,7 @@ export function commitCupMatchResult(
     if (userWon) {
       nextStage = 'final';
     } else {
-      const done = resolveRemainingAiStages(sportId, division.teams, nextMatches, 'final', rng);
+      const done = resolveRemainingAiStages(sportId, participants, nextMatches, 'final', rng);
       nextMatches = done.matches;
       championTeamId = done.championTeamId;
       championName = done.championName;
@@ -350,27 +526,46 @@ export function commitCupMatchResult(
     rewardClaimed: nextStage === 'complete',
   };
 
-  // Rewards & Trophy Room
+  // Rewards & Trophy Room (Continental Champions Cup pays ~2.5x–3x domestic cup!)
   const tierMult = 1 + (division.divisionTier - 1) * 0.25;
+  const contMult = isContinental ? 2.6 : 1;
   const cupPrize =
     userWon && targetMatch.stage === 'final'
-      ? Math.round((320_000 * tierMult) / 5000) * 5000
+      ? Math.round((320_000 * tierMult * contMult) / 5000) * 5000
       : userWon && targetMatch.stage === 'semifinal'
-        ? Math.round((110_000 * tierMult) / 5000) * 5000
+        ? Math.round((110_000 * tierMult * contMult) / 5000) * 5000
         : userWon
-          ? Math.round((60_000 * tierMult) / 5000) * 5000
+          ? Math.round((60_000 * tierMult * contMult) / 5000) * 5000
           : 0;
-  const cupPrestige =
-    userWon && targetMatch.stage === 'final' ? 45 : userWon ? 12 : 2;
-  const passXp = userWon && targetMatch.stage === 'final' ? 140 : 65;
+  const cupPrestige = isContinental
+    ? userWon && targetMatch.stage === 'final'
+      ? 140
+      : userWon
+        ? 35
+        : 6
+    : userWon && targetMatch.stage === 'final'
+      ? 45
+      : userWon
+        ? 12
+        : 2;
+  const passXp = isContinental
+    ? userWon && targetMatch.stage === 'final'
+      ? 240
+      : 100
+    : userWon && targetMatch.stage === 'final'
+      ? 140
+      : 65;
 
   let nextTrophies = state.trophies ?? [];
   const config = getSportConfig(sportId);
+  const wonDomesticFinal = !isContinental && userWon && targetMatch.stage === 'final';
   if (userWon && targetMatch.stage === 'final') {
     nextTrophies = [
       {
         id: createId('trp', rng),
-        title: `${config.shortName} Cup Winner`,
+        title: isContinental
+          ? `${config.shortName} Continental Champions Cup`
+          : `${config.shortName} Cup Winner`,
         sportId,
         kind: 'cup',
         tier: division.divisionTier,
@@ -381,8 +576,10 @@ export function commitCupMatchResult(
     ];
   }
 
-  // Update stamina, morale, and athlete seasonStats from matchResult.playerRatings
+  // Update stamina, morale, athlete seasonStats, and multi-match injuries/suspensions
   const directiveFx = getActiveDirectiveEffects(state, sportId);
+  const medLabLvl = state.facilities.medical_lab?.level ?? 1;
+  const medCoachLvl = state.staff?.medical_coach?.level ?? 0;
   const ratingMap = new Map(
     (matchResult.playerRatings ?? []).map((r) => [r.athleteId, r])
   );
@@ -410,6 +607,15 @@ export function commitCupMatchResult(
     };
   });
 
+  const avail = applyPostMatchAvailability(
+    nextRoster,
+    division.starterIds,
+    matchResult,
+    medLabLvl,
+    medCoachLvl,
+    rng
+  );
+
   const board = state.board ?? createInitialBoard();
   const nextBoard = {
     ...board,
@@ -429,8 +635,8 @@ export function commitCupMatchResult(
   const doctrineFx = getDoctrineEffects(state.doctrine);
   const nextUnitSync = advanceDivisionUnitSync(division, doctrineFx.unitSyncGrowthMul);
   const oppTeam = matchResult.userIsHome
-    ? division.teams.find((t) => t.name === matchResult.awayTeamName)
-    : division.teams.find((t) => t.name === matchResult.homeTeamName);
+    ? participants.find((t) => t.name === matchResult.awayTeamName)
+    : participants.find((t) => t.name === matchResult.homeTeamName);
   const oppName = matchResult.userIsHome ? matchResult.awayTeamName : matchResult.homeTeamName;
   const nextRivalryLedger = recordRivalryMatch(state, {
     opponentName: oppName,
@@ -456,8 +662,13 @@ export function commitCupMatchResult(
         ...division,
         cohesion: clamp((division.cohesion ?? 68) + directiveFx.extraCohesionGain, 30, 100),
         unitSync: nextUnitSync,
-        roster: nextRoster,
-        cup: nextCup,
+        roster: avail.roster,
+        starterIds: avail.starterIds,
+        cup: isContinental ? division.cup : nextCup,
+        continentalCup: isContinental ? nextCup : division.continentalCup,
+        continentalQualifiedNext: wonDomesticFinal
+          ? true
+          : division.continentalQualifiedNext,
         lastMatchResult: matchResult,
       },
     },
@@ -470,13 +681,18 @@ export function commitCupMatchResult(
       ? 'Quarterfinal'
       : targetMatch.stage === 'semifinal'
         ? 'Semifinal'
-        : 'Cup Final';
+        : isContinental
+          ? 'Continental Final'
+          : 'Cup Final';
 
   const surgeNote = pulseRes.triggeredSurge
     ? ' · 24h Society Surge triggered across all other club divisions!'
     : '';
+  const qualNote = wonDomesticFinal
+    ? ' · Continental Champions Cup qualification secured for next season!'
+    : '';
 
-  const withInbox = pushInboxMessage(committed, {
+  let withInbox = pushInboxMessage(committed, {
     category: 'match',
     sender: `${cup.name} Committee`,
     subject:
@@ -484,10 +700,42 @@ export function commitCupMatchResult(
         ? `CHAMPIONS! ${state.club.name} lift the ${cup.name}!`
         : `${cup.name} ${stageLabel}: ${matchResult.homeTeamName} ${finalHome}–${finalAway} ${matchResult.awayTeamName}`,
     body: userWon
-      ? `Advancing in the ${cup.name}! Cup bonus: €${cupPrize.toLocaleString()} · +${cupPrestige} Prestige${surgeNote}`
+      ? `Advancing in the ${cup.name}! Prize bonus: €${cupPrize.toLocaleString()} · +${cupPrestige} Prestige${qualNote}${surgeNote}`
       : `Knocked out of the ${cup.name}. ${championName ?? 'A rival club'} went on to lift the trophy.`,
     timestamp: now,
   });
 
+  for (const alertBody of avail.alerts.slice(0, 2)) {
+    withInbox = pushInboxMessage(withInbox, {
+      category: 'match',
+      sender: `${config.shortName} Medical & Discipline`,
+      subject: alertBody.startsWith('Medical') ? 'Squad Injury Report' : 'Disciplinary Suspension',
+      body: alertBody,
+      timestamp: now,
+    });
+  }
+
   return evaluateBoardObjectives(addSeasonPassXp(recordQuestProgress(withInbox, 'match', 1), passXp));
+}
+
+export function commitCupMatchResult(
+  state: FranchiseState,
+  sportId: SportId,
+  cupMatchId: string,
+  matchResult: MatchResult,
+  now: number,
+  seed?: number
+): FranchiseState {
+  return commitTournamentMatchInternal(state, sportId, cupMatchId, matchResult, now, false, seed);
+}
+
+export function commitContinentalCupMatchResult(
+  state: FranchiseState,
+  sportId: SportId,
+  cupMatchId: string,
+  matchResult: MatchResult,
+  now: number,
+  seed?: number
+): FranchiseState {
+  return commitTournamentMatchInternal(state, sportId, cupMatchId, matchResult, now, true, seed);
 }

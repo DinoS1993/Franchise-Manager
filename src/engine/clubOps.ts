@@ -23,6 +23,7 @@ import {
   buildCounterTacticsForOpponent,
   deriveOpponentTacticsForTeam,
   deriveSmartTeamTactics,
+  isAthleteUnavailable,
   pickDefaultAbilityForPosition,
 } from './tactics';
 
@@ -568,7 +569,16 @@ export function applySupplyToAthlete(
 
   supplies[supply] -= 1;
   const nextRoster = div.roster.map((a) => {
-    if (supply === 'medicalKits' || athleteId === 'all') {
+    if (supply === 'medicalKits' && (athleteId === 'all' || a.id === athleteId)) {
+      return {
+        ...a,
+        injuredMatches: 0,
+        injuryLabel: undefined,
+        condition: clamp((a.condition ?? 85) + 14, 20, 100),
+        morale: clamp(a.morale + 10, 30, 100),
+      };
+    }
+    if (athleteId === 'all') {
       return {
         ...a,
         condition: clamp((a.condition ?? 85) + 14, 20, 100),
@@ -896,7 +906,9 @@ export function applyCoachAutoManagePrep(
   if (!div || !div.detailedTactics?.autoManage) return state;
 
   const config = getSportConfig(sportId);
-  const available = div.roster.filter((a) => !a.onLoan);
+  const fullyAvailable = div.roster.filter((a) => !isAthleteUnavailable(a));
+  const nonLoaned = div.roster.filter((a) => !a.onLoan);
+  const available = fullyAvailable.length >= config.starterCount ? fullyAvailable : nonLoaned;
   if (available.length < config.starterCount) return state;
 
   // Score each player by Form-adjusted OVR + Condition weight so tired players rotate cleanly

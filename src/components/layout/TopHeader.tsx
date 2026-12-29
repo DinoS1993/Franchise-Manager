@@ -50,6 +50,7 @@ import {
   buildTrophyCeremonyPayload,
 } from '../cinematics/cinematicTypes';
 import { LanguageSwitcher } from '../shared/LanguageSwitcher';
+import { AccountAuthModal } from '../shared/AccountAuthModal';
 
 const AUDIO_PREVIEW_CUES: { id: SoundEffectId; label: string }[] = [
   { id: 'referee_whistle', label: 'Referee' },
@@ -73,7 +74,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
     saving,
     user,
     resetClub,
-    signInGoogle,
     toggleDevFastMode,
     triggerRewardedAd,
     triggerCinematic,
@@ -81,6 +81,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   } = useGame();
   const { t, tt } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
     soundEngine.getSettings()
   );
@@ -738,19 +739,23 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                   </p>
                   <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
                     {storageMode === 'firebase'
-                      ? t('header.syncedTo', { uid: user?.uid.slice(0, 8) ?? '' })
+                      ? user && !user.isAnonymous
+                        ? `Signed in: ${user.displayName || user.email || user.uid.slice(0, 8)}`
+                        : t('header.syncedTo', { uid: user?.uid.slice(0, 8) ?? '' })
                       : t('header.localHint')}
                   </p>
-                  {storageMode === 'firebase' && user?.isAnonymous && (
+                  {storageMode === 'firebase' && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        await signInGoogle();
+                      onClick={() => {
                         setMenuOpen(false);
+                        setAuthModalOpen(true);
                       }}
                       className="mt-2 w-full rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
                     >
-                      {t('header.linkGoogle')}
+                      {user?.isAnonymous
+                        ? 'Sign In / Create Cloud Account (Google or Email)'
+                        : 'Manage Cloud Account / Sign Out'}
                     </button>
                   )}
                 </div>
@@ -817,6 +822,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
           </div>
         </div>
       )}
+
+      {authModalOpen && <AccountAuthModal onClose={() => setAuthModalOpen(false)} />}
     </>
   );
 };

@@ -247,6 +247,10 @@ export interface Athlete {
   onLoan?: boolean;
   loanClubName?: string;
   loanReturnSeason?: number;
+  injuredMatches?: number;
+  injuryLabel?: string;
+  suspendedMatches?: number;
+  seasonYellowCards?: number;
 }
 
 export type CrestShapeId = 'classic' | 'hexagon' | 'circle' | 'royal' | 'diamond' | 'vanguard';
@@ -662,6 +666,8 @@ export interface DivisionCupState {
   championName?: string;
   userEliminated: boolean;
   rewardClaimed?: boolean;
+  isContinental?: boolean;
+  participants?: LeagueTeam[];
 }
 
 export interface SeasonAwards {
@@ -706,6 +712,9 @@ export interface SportDivisionState {
   teams: LeagueTeam[];
   fixtures: Fixture[];
   cup?: DivisionCupState;
+  continentalCup?: DivisionCupState;
+  continentalQualified?: boolean;
+  continentalQualifiedNext?: boolean;
   lastMatchResult: MatchResult | null;
   pendingSeasonSummary: SeasonSummary | null;
   history: SeasonSummary[];

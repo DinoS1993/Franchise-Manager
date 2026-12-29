@@ -51,6 +51,7 @@ import {
   getFormationPreset,
   getSwapRecommendations,
   isAthleteNaturalForSlot,
+  isAthleteUnavailable,
   SPECIAL_ABILITY_META,
   SPORT_FORMATIONS,
   SPORT_SUB_RULES,
@@ -164,10 +165,12 @@ export const RosterView: React.FC = () => {
   const handleSwapClick = (athleteId: string) => {
     const clicked = division.roster.find((a) => a.id === athleteId);
     if (!clicked || clicked.onLoan) return;
+    const clickedIsStarter = division.starterIds.includes(athleteId);
+    if (!clickedIsStarter && isAthleteUnavailable(clicked)) return;
     if (!activeSwapSourceId) return setSwapSourceId(athleteId);
     if (activeSwapSourceId === athleteId) return setSwapSourceId(null);
     const aStart = division.starterIds.includes(activeSwapSourceId);
-    const bStart = division.starterIds.includes(athleteId);
+    const bStart = clickedIsStarter;
     // Bench <-> Bench switches selection; Starter <-> Bench or Starter <-> Starter performs an exact-slot swap
     if (!aStart && !bStart) return setSwapSourceId(athleteId);
     swapPlayers(sportId, activeSwapSourceId, athleteId);
@@ -192,7 +195,9 @@ export const RosterView: React.FC = () => {
     slotIdx?: number
   ) => {
     const isSwapSource = activeSwapSourceId === athlete.id;
+    const benchUnavailable = !isStarter && isAthleteUnavailable(athlete);
     const isEligibleTarget =
+      !benchUnavailable &&
       activeSwapSourceId !== null &&
       activeSwapSourceId !== athlete.id &&
       (isStarter || division.starterIds.includes(activeSwapSourceId));
@@ -213,6 +218,8 @@ export const RosterView: React.FC = () => {
     const cond = getEffectiveCondition(athlete);
     const rarity = getAthleteRarity(athlete.overall);
     const form = computeAthleteForm(athlete);
+    const injuredMatches = athlete.injuredMatches ?? 0;
+    const suspendedMatches = athlete.suspendedMatches ?? 0;
 
     return (
       <div
@@ -274,6 +281,22 @@ export const RosterView: React.FC = () => {
                     }`}
                   >
                     {slotLabel}
+                  </span>
+                )}
+                {injuredMatches > 0 && (
+                  <span
+                    title={`${athlete.injuryLabel ?? 'Injury'} — out ${injuredMatches} match${injuredMatches > 1 ? 'es' : ''}. Use a Medical Kit to heal immediately.`}
+                    className="rounded border border-rose-400/50 bg-rose-500/25 px-1 py-0.5 font-mono-num text-[9px] font-black text-rose-200"
+                  >
+                    INJ {injuredMatches}M
+                  </span>
+                )}
+                {suspendedMatches > 0 && (
+                  <span
+                    title={`Suspended for ${suspendedMatches} match${suspendedMatches > 1 ? 'es' : ''} (disciplinary ban)`}
+                    className="rounded border border-amber-400/50 bg-amber-500/25 px-1 py-0.5 font-mono-num text-[9px] font-black text-amber-200"
+                  >
+                    SUS {suspendedMatches}M
                   </span>
                 )}
                 <p className="truncate text-sm font-bold text-white">{athlete.name}</p>
@@ -395,30 +418,58 @@ export const RosterView: React.FC = () => {
                   </button>
                 )}
 
+                {injuredMatches > 0 && (
+                  <button
+                    type="button"
+                    disabled={supplies.medicalKits <= 0}
+                    onClick={() => useSupply(sportId, athlete.id, 'medicalKits')}
+                    title={
+                      supplies.medicalKits > 0
+                        ? `Use 1 Medical Kit to heal ${athlete.injuryLabel ?? 'injury'} instantly`
+                        : 'No Medical Kits available'
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                      supplies.medicalKits > 0
+                        ? 'border border-rose-400/60 bg-rose-500/25 text-rose-100 hover:bg-rose-500/35'
+                        : 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
+                    }`}
+                  >
+                    <HeartPulse className="h-3 w-3" />
+                    <span>Heal</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
+                  disabled={benchUnavailable}
                   onClick={() => handleSwapClick(athlete.id)}
                   className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
-                    isSwapSource
-                      ? 'bg-amber-400 text-slate-950'
-                      : isRecommendedBest
-                        ? 'bg-emerald-400 text-slate-950'
-                        : isRecommendedNatural
-                          ? 'bg-emerald-500/80 text-slate-950'
-                          : isEligibleTarget
-                            ? 'bg-sky-500 text-slate-950'
-                            : 'border border-slate-700 bg-slate-900 text-slate-300'
+                    benchUnavailable
+                      ? 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
+                      : isSwapSource
+                        ? 'bg-amber-400 text-slate-950'
+                        : isRecommendedBest
+                          ? 'bg-emerald-400 text-slate-950'
+                          : isRecommendedNatural
+                            ? 'bg-emerald-500/80 text-slate-950'
+                            : isEligibleTarget
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'border border-slate-700 bg-slate-900 text-slate-300'
                   }`}
                 >
                   <ArrowLeftRight className="h-3 w-3" />
                   <span>
-                    {isRecommendedBest
-                      ? 'Best'
-                      : isRecommendedNatural
-                        ? 'Fit'
-                        : isEligibleTarget
-                          ? 'Here'
-                          : 'Swap'}
+                    {benchUnavailable
+                      ? injuredMatches > 0
+                        ? 'Injured'
+                        : 'Banned'
+                      : isRecommendedBest
+                        ? 'Best'
+                        : isRecommendedNatural
+                          ? 'Fit'
+                          : isEligibleTarget
+                            ? 'Here'
+                            : 'Swap'}
                   </span>
                 </button>
               </>
@@ -705,9 +756,12 @@ export const RosterView: React.FC = () => {
                   </button>
                 )}
                 {bench.map((b) => {
+                  const isUnavailable = isAthleteUnavailable(b);
+                  const injM = b.injuredMatches ?? 0;
+                  const susM = b.suspendedMatches ?? 0;
                   const isBenchSelected = activeSwapSourceId === b.id;
                   const canSwapIn = Boolean(
-                    !b.onLoan && activeSwapSourceId && division.starterIds.includes(activeSwapSourceId)
+                    !isUnavailable && activeSwapSourceId && division.starterIds.includes(activeSwapSourceId)
                   );
                   const isBestBench = canSwapIn && swapRecs.bestBenchId === b.id;
                   const isNaturalBench = canSwapIn && naturalBenchSet.has(b.id);
@@ -717,20 +771,28 @@ export const RosterView: React.FC = () => {
                     <button
                       key={b.id}
                       type="button"
-                      disabled={Boolean(b.onLoan)}
+                      disabled={isUnavailable}
                       onClick={() => handleSwapClick(b.id)}
                       title={
                         b.onLoan
                           ? `${b.name} is currently out on loan (recall in Bench tab to use)`
-                          : isBestBench
-                            ? `Best natural replacement (${b.position})${benchOvrDelta > 0 ? ` (+${benchOvrDelta} OVR)` : ''}`
-                            : isNaturalBench
-                              ? `Natural position fit (${b.position}) for selected pitch slot`
-                              : `Tap to select ${b.name} (${b.position}) — natural pitch slots will highlight in green`
+                          : injM > 0
+                            ? `${b.name} is injured (${b.injuryLabel ?? 'Injury'}, out ${injM} match${injM > 1 ? 'es' : ''}) — heal in Bench tab with a Medical Kit`
+                            : susM > 0
+                              ? `${b.name} is suspended for ${susM} match${susM > 1 ? 'es' : ''}`
+                              : isBestBench
+                                ? `Best natural replacement (${b.position})${benchOvrDelta > 0 ? ` (+${benchOvrDelta} OVR)` : ''}`
+                                : isNaturalBench
+                                  ? `Natural position fit (${b.position}) for selected pitch slot`
+                                  : `Tap to select ${b.name} (${b.position}) — natural pitch slots will highlight in green`
                       }
                       className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition ${
-                        b.onLoan
-                          ? 'cursor-not-allowed border-slate-700/60 bg-slate-900/60 text-slate-500 opacity-60'
+                        isUnavailable
+                          ? injM > 0
+                            ? 'cursor-not-allowed border-rose-500/45 bg-rose-950/35 text-rose-200/75 opacity-75'
+                            : susM > 0
+                              ? 'cursor-not-allowed border-amber-500/45 bg-amber-950/35 text-amber-200/75 opacity-75'
+                              : 'cursor-not-allowed border-slate-700/60 bg-slate-900/60 text-slate-500 opacity-60'
                           : isBenchSelected
                             ? 'border-amber-300 bg-amber-500/30 text-white'
                             : isBestBench
@@ -745,12 +807,16 @@ export const RosterView: React.FC = () => {
                       <span className="font-mono-num font-black text-white">{b.overall}</span>
                       <span
                         className={`rounded px-1 text-[9px] font-extrabold ${
-                          isBestBench || isNaturalBench
-                            ? 'bg-emerald-400/30 text-emerald-100'
-                            : 'bg-sky-400/25 text-sky-200'
+                          injM > 0
+                            ? 'bg-rose-500/35 text-rose-100'
+                            : susM > 0
+                              ? 'bg-amber-500/35 text-amber-100'
+                              : isBestBench || isNaturalBench
+                                ? 'bg-emerald-400/30 text-emerald-100'
+                                : 'bg-sky-400/25 text-sky-200'
                         }`}
                       >
-                        {b.onLoan ? 'LOAN' : b.position}
+                        {b.onLoan ? 'LOAN' : injM > 0 ? `INJ ${injM}M` : susM > 0 ? `SUS ${susM}M` : b.position}
                       </span>
                       <span className="font-bold text-white">
                         {b.name.split(' ').slice(-1)[0] ?? b.name}

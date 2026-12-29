@@ -794,6 +794,10 @@ export function startNextSeason(
     };
     return {
       ...a,
+      injuredMatches: 0,
+      injuryLabel: undefined,
+      suspendedMatches: 0,
+      seasonYellowCards: 0,
       seasonStats: undefined,
       careerStats: {
         ...prevCareer,
@@ -813,6 +817,9 @@ export function startNextSeason(
   const nextTeams = createLeagueTeams(sportId, state.club, nextTier, userRating, rng, onlineGhosts);
   const nextFixtures = generateDoubleRoundRobinSchedule(nextTeams, rng);
 
+  const qualifiedContinental =
+    summary.userRank <= 2 || Boolean(division.continentalQualifiedNext) || nextTier >= 2;
+
   const nextDivision: SportDivisionState = {
     ...division,
     season: division.season + 1,
@@ -826,6 +833,9 @@ export function startNextSeason(
     teams: nextTeams,
     fixtures: nextFixtures,
     cup: undefined,
+    continentalCup: undefined,
+    continentalQualified: qualifiedContinental,
+    continentalQualifiedNext: false,
     lastMatchResult: null,
     pendingSeasonSummary: null,
     history: [summary, ...division.history].slice(0, 12),
