@@ -24,8 +24,10 @@ import {
   compileSceneSafe,
   createStudioEnvironment,
   getGraphicsQuality,
+  getPerfDebugEnabled,
   makeContactShadow,
   markSharedAsset,
+  subscribePerfDebug,
   yieldToMainFrame,
 } from '../../three/renderCore';
 import {
@@ -37,7 +39,7 @@ import {
 import { createWaterPoloPool3D, type WaterPool3DHandle, type WaterRippleSource } from '../../three/waterPool3D';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
 
-export type CameraMode = 'broadcast' | 'tactical' | 'endzone';
+export type CameraMode = 'broadcast' | 'tactical' | 'endzone' | 'close';
 
 // Session-wide parsed GLTF cache so /models/*.glb files load ONCE and clone instantaneously every match
 const sharedGltfLoader = new GLTFLoader();
@@ -142,6 +144,7 @@ interface Match3DSceneProps {
   latestEvent: MatchEvent | null;
   isPlaying: boolean;
   playbackSpeed?: number;
+  onLowFpsDetected?: () => void;
 }
 
 interface VenueDimensions {
@@ -1050,15 +1053,28 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   latestEvent,
   isPlaying,
   playbackSpeed = 1,
+  onLowFpsDetected,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const wipeOverlayRef = useRef<HTMLDivElement | null>(null);
+  const perfReadoutRef = useRef<HTMLDivElement | null>(null);
   const [modelUrl, setModelUrl] = useState<string>('/models/athlete.glb');
   const [glbStatus, setGlbStatus] = useState<'checking' | 'loaded' | 'fallback'>('checking');
   const [arenaReady, setArenaReady] = useState<boolean>(false);
   const [loadedAnims, setLoadedAnims] = useState<string[]>([]);
   const [totalClipCount, setTotalClipCount] = useState<number>(0);
+  const [perfDebugEnabled, setPerfDebugEnabled] = useState<boolean>(() => getPerfDebugEnabled());
+  const [perfToggles, setPerfToggles] = useState({
+    crowd: true,
+    arena: true,
+    players: true,
+    fx: true,
+    lowDpr: false,
+  });
+
+  useEffect(() => subscribePerfDebug(setPerfDebugEnabled), []);
+
   const stateRef = useRef({
     userTactic,
     activeShout,
@@ -1078,6 +1094,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     clockLabel,
     eventPulseAt: 0,
     lastEventId: '',
+    onLowFpsDetected,
+    perfDebugEnabled,
+    perfToggles,
   });
 
   stateRef.current.userTactic = userTactic;
@@ -1097,6 +1116,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   stateRef.current.homeScore = homeScore;
   stateRef.current.awayScore = awayScore;
   stateRef.current.clockLabel = clockLabel;
+  stateRef.current.onLowFpsDetected = onLowFpsDetected;
+  stateRef.current.perfDebugEnabled = perfDebugEnabled;
+  stateRef.current.perfToggles = perfToggles;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
     stateRef.current.lastEventId = latestEvent.id;
     stateRef.current.latestEvent = latestEvent;
@@ -1133,8 +1155,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       antialias: !isMobileGpu,
       powerPreference: 'high-performance',
     });
-    // Keep mobile pixelRatio lean (<= 1.1 on phones, <= 1.5 on desktop) for smooth 60 FPS on mobile WebGL
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.1 : 1.5));
+    // Mobile DPR capped at 1.0 (Performance) / 1.35 (High); Desktop capped at 1.5
+    const baseDpr = Math.min(
+      window.devicePixelRatio || 1,
+      isMobileGpu ? (getGraphicsQuality() === 'high' ? 1.35 : 1.0) : 1.5
+    );
+    let appliedLowDpr = stateRef.current.perfToggles.lowDpr;
+    renderer.setPixelRatio(appliedLowDpr ? 0.85 : baseDpr);
     renderer.setSize(width, height);
     // Desktop High mode can use realtime player shadow map; mobile stays 100% zero-cost radial contact shadows
     const enableFloorShadows = !isMobileGpu && getGraphicsQuality() === 'high';
@@ -3941,6 +3968,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
     };
 
+    let perfFrames = 0;
+    let perfSampleStart = performance.now();
+    let lowFpsConsecutiveSec = 0;
+    let lowFpsNotified = false;
+    let lastAppliedPlayers = true;
+    let lastAppliedFx = true;
+
     const animate = (timeMs: number) => {
       rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, Math.max(0.001, (timeMs - prevFrameMs) / 1000));
@@ -5300,7 +5334,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       // Smooth velocity-damped broadcast camera tracking (clamped pan speed prevents camera whip on fast passes!)
       const camAlpha = 1 - Math.exp(-3.4 * dt);
       const lookAlpha = 1 - Math.exp(-4.6 * dt);
-      const zoomDiv = Math.max(0.8, Math.min(1.85, cur.cameraZoom * cur.gestureZoom));
+      const zoomDiv = Math.max(0.55, Math.min(1.85, cur.cameraZoom * cur.gestureZoom));
       const camCfg = arenaSpec.camera;
       const liveCamPlay = activePlay;
       const celebrateScorer =
@@ -5328,11 +5362,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       if (cur.cameraMode === 'tactical') {
         camTarget.set(
-          camFocusX * 0.2,
-          camCfg.tacticalY / zoomDiv,
-          camCfg.tacticalZ / zoomDiv
+          camFocusX * 0.16,
+          (camCfg.tacticalY * 1.12) / zoomDiv,
+          (camCfg.tacticalZ * 1.12) / zoomDiv
         );
-        desiredLook.set(camFocusX * 0.22, 0.85, camFocusZ * 0.14);
+        desiredLook.set(camFocusX * 0.18, 0.8, camFocusZ * 0.12);
       } else if (cur.cameraMode === 'endzone') {
         camTarget.set(
           -(halfLen + camCfg.endzoneOffsetX / zoomDiv),
@@ -5340,6 +5374,18 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           camFocusZ * 0.42
         );
         desiredLook.set(camFocusX * 0.34, 1.05, camFocusZ * 0.35);
+      } else if (cur.cameraMode === 'close') {
+        const closeFollowX = Math.min(0.92, camCfg.broadcastFollowX + 0.16);
+        camTarget.set(
+          camFocusX * closeFollowX,
+          (camCfg.broadcastY * 0.64) / zoomDiv,
+          (camCfg.broadcastZ * 0.66) / zoomDiv + camFocusZ * camCfg.broadcastFollowZ * 0.45
+        );
+        desiredLook.set(
+          camFocusX * Math.min(0.94, closeFollowX + 0.04),
+          1.15,
+          camFocusZ * Math.min(0.9, camCfg.broadcastFollowZ + 0.12)
+        );
       } else {
         const isShotWindow = Boolean(
           liveCamPlay &&
@@ -5385,7 +5431,72 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         customArena.updateFrame(dt, camera, cur.cameraMode);
       }
 
+      // Apply live PERF debug isolation switches (zero overhead when untouched)
+      const pt = cur.perfToggles;
+      if (realCrowd3D.group.visible !== pt.crowd) {
+        realCrowd3D.group.visible = pt.crowd;
+      }
+      if (customArena) {
+        if (customArena.root.visible !== pt.arena) customArena.root.visible = pt.arena;
+      } else if (legacyVenueGroup.visible !== pt.arena) {
+        legacyVenueGroup.visible = pt.arena;
+      }
+      if (pt.players !== lastAppliedPlayers) {
+        lastAppliedPlayers = pt.players;
+        for (const p of allPlayers) {
+          p.root.visible = pt.players;
+        }
+      }
+      if (pt.fx !== lastAppliedFx) {
+        lastAppliedFx = pt.fx;
+        ballTrailLine.visible = pt.fx;
+        impactRing.visible = pt.fx;
+        goalFlash.visible = pt.fx;
+        if (ballContactShadow) ballContactShadow.visible = pt.fx;
+        renderer.shadowMap.enabled = pt.fx && enableFloorShadows;
+      }
+      if (!pt.fx) {
+        carrierRing.visible = false;
+      }
+      if (pt.lowDpr !== appliedLowDpr) {
+        appliedLowDpr = pt.lowDpr;
+        renderer.setPixelRatio(appliedLowDpr ? 0.85 : baseDpr);
+        renderer.setSize(
+          Math.max(240, container.clientWidth),
+          Math.max(180, container.clientHeight)
+        );
+      }
+
       renderer.render(scene, camera);
+
+      // Rolling 500ms FPS / GPU stats sampler & mobile low-FPS helper
+      perfFrames += 1;
+      const nowPerf = performance.now();
+      const perfElapsed = nowPerf - perfSampleStart;
+      if (perfElapsed >= 500) {
+        const fps = Math.round((perfFrames * 1000) / perfElapsed);
+        if (cur.perfDebugEnabled && perfReadoutRef.current) {
+          const draws = renderer.info.render.calls;
+          const trisK = (renderer.info.render.triangles / 1000).toFixed(1);
+          const dprVal = renderer.getPixelRatio().toFixed(2);
+          perfReadoutRef.current.textContent = `${fps} FPS · ${draws} DC · ${trisK}k Tri · ${dprVal}x`;
+        }
+        if (isMobileGpu && !lowFpsNotified && cur.isPlaying && !cur.isFinished) {
+          if (fps < 20) {
+            lowFpsConsecutiveSec += perfElapsed / 1000;
+            if (lowFpsConsecutiveSec >= 5) {
+              lowFpsNotified = true;
+              cur.onLowFpsDetected?.();
+            }
+          } else {
+            lowFpsConsecutiveSec = 0;
+          }
+        } else {
+          lowFpsConsecutiveSec = 0;
+        }
+        perfFrames = 0;
+        perfSampleStart = nowPerf;
+      }
     };
 
     let lastBuzzerPeriod = stateRef.current.latestEvent?.period ?? 1;
@@ -5394,11 +5505,11 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
 
-    // Interactive mouse-wheel & two-finger pinch zoom directly on the 3D pitch/court
+    // Interactive mouse-wheel & two-finger pinch zoom directly on the 3D pitch/court (0.55x wide -> 1.85x close)
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = e.deltaY > 0 ? -0.08 : 0.08;
-      const next = Math.max(0.8, Math.min(1.8, stateRef.current.gestureZoom + delta));
+      const next = Math.max(0.55, Math.min(1.85, stateRef.current.gestureZoom + delta));
       stateRef.current.gestureZoom = next;
     };
     let lastPinchDist = 0;
@@ -5417,7 +5528,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         const dist = Math.hypot(dx, dy);
         const ratio = dist / lastPinchDist;
         lastPinchDist = dist;
-        const next = Math.max(0.8, Math.min(1.8, stateRef.current.gestureZoom * ratio));
+        const next = Math.max(0.55, Math.min(1.85, stateRef.current.gestureZoom * ratio));
         stateRef.current.gestureZoom = next;
       }
     };
@@ -5490,7 +5601,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-lg bg-[#060C1A]">
+    <div className="relative h-full w-full overflow-hidden bg-[#060C1A]">
       <div ref={containerRef} className="h-full w-full" />
       <div
         ref={wipeOverlayRef}
@@ -5514,29 +5625,59 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         onChange={handlePickGlb}
         className="hidden"
       />
-      {glbStatus === 'fallback' ? (
-        <div className="absolute bottom-2 left-2 z-10 flex items-center gap-2 rounded-lg border border-sky-400/40 bg-[#070d1b]/92 px-2.5 py-1 text-[10px] font-semibold text-slate-200">
-          <span>PBR 3D Engine</span>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="rounded bg-sky-400 px-2 py-0.5 font-extrabold text-slate-950 hover:bg-sky-300"
-          >
-            Load .glb
-          </button>
+      {perfDebugEnabled && (
+        <div className="absolute left-2 top-12 z-30 flex flex-wrap items-center gap-1 rounded-lg border border-emerald-400/40 bg-[#0a1222]/92 px-2 py-1 text-[9.5px] font-mono-num text-emerald-200 shadow-xl">
+          <div ref={perfReadoutRef} className="mr-1 font-bold text-emerald-300">
+            -- FPS · -- DC · -- Tri · --x
+          </div>
+          {([
+            { key: 'crowd', label: 'Crowd' },
+            { key: 'arena', label: 'Arena' },
+            { key: 'players', label: 'Players' },
+            { key: 'fx', label: 'FX' },
+            { key: 'lowDpr', label: 'Low DPR' },
+          ] as const).map((item) => {
+            const isOn = perfToggles[item.key];
+            const highlight = item.key === 'lowDpr' ? isOn : !isOn;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() =>
+                  setPerfToggles((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
+                }
+                className={`rounded px-1.5 py-0.5 font-sans text-[9px] font-extrabold uppercase tracking-wider transition ${
+                  highlight
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+          {glbStatus === 'loaded' ? (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title={`3D Rigged GLB · ${totalClipCount} Clip${totalClipCount === 1 ? '' : 's'} (${loadedAnims.slice(0, 6).join(' · ') || 'Active'}) — Click to swap model`}
+              className="rounded border border-emerald-400/45 bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[9px] font-bold uppercase tracking-wider text-emerald-300 hover:text-white"
+            >
+              GLB Ready
+            </button>
+          ) : glbStatus === 'fallback' ? (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded bg-sky-400 px-1.5 py-0.5 font-sans text-[9px] font-extrabold text-slate-950 hover:bg-sky-300"
+            >
+              Load .glb
+            </button>
+          ) : null}
         </div>
-      ) : glbStatus === 'loaded' ? (
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          title={`3D Rigged GLB · ${totalClipCount} Clip${totalClipCount === 1 ? '' : 's'} (${loadedAnims.slice(0, 6).join(' · ') || 'Active'}) — Click to swap model`}
-          className="absolute right-2 top-2 z-10 rounded-md border border-emerald-400/40 bg-[#070d1b]/88 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-300 hover:border-sky-400 hover:text-white"
-        >
-          3D GLB Ready
-        </button>
-      ) : null}
+      )}
       {sportId === 'tennis' && (
-        <div className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-md border border-lime-400/40 bg-[#070d1b]/90 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-lime-300">
+        <div className="pointer-events-none absolute right-2 top-12 z-10 rounded-md border border-lime-400/40 bg-[#0a1222]/90 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-lime-300">
           {(latestEvent?.period ?? 1) >= 5
             ? 'Rubber 5 · Deciding Doubles (2v2)'
             : `Rubber ${Math.min(4, latestEvent?.period ?? 1)} · Singles (1v1)`}

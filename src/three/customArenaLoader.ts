@@ -328,7 +328,7 @@ export interface CustomArenaHandle {
   updateFrame: (
     dt: number,
     camera?: THREE.PerspectiveCamera,
-    cameraMode?: 'broadcast' | 'tactical' | 'endzone'
+    cameraMode?: 'broadcast' | 'tactical' | 'endzone' | 'close'
   ) => void;
   /** Feeds live swimmer & ball splash ripples into the embedded interactive GLSL Water Polo pool */
   updateWaterRipples: (timeSec: number, dt: number, ripples?: WaterRippleSource[]) => void;
@@ -1330,6 +1330,13 @@ export async function loadCustomArena(
     disposeArena(root);
     return null;
   }
+
+  // Freeze static stadium/arena transforms so Three.js skips redundant per-frame matrix recomputation on mobile
+  root.updateMatrixWorld(true);
+  model.traverse((obj) => {
+    obj.updateMatrix();
+    obj.matrixAutoUpdate = false;
+  });
 
   const tmpCamToCourt = new THREE.Vector3();
   const tmpCamToJumbo = new THREE.Vector3();

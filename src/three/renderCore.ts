@@ -9,6 +9,8 @@ export type GraphicsQuality = 'performance' | 'high';
 
 const QUALITY_STORAGE_KEY = 'fm_graphics_quality_v1';
 const QUALITY_CHANGE_EVENT = 'fm-graphics-quality-change';
+const PERF_DEBUG_STORAGE_KEY = 'fm_perf_debug_v1';
+const PERF_DEBUG_CHANGE_EVENT = 'fm-perf-debug-change';
 
 /**
  * Resolves a public asset path using Vite's BASE_URL so paths work identically in
@@ -60,6 +62,38 @@ export function subscribeGraphicsQuality(cb: (quality: GraphicsQuality) => void)
   };
   window.addEventListener(QUALITY_CHANGE_EVENT, handler);
   return () => window.removeEventListener(QUALITY_CHANGE_EVENT, handler);
+}
+
+/**
+ * Persisted toggle for the live 3D Match PERF debug strip (FPS, Draw Calls,
+ * Triangles, DPR, and 5 instant GPU isolation switches). Defaults to OFF.
+ */
+export function getPerfDebugEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(PERF_DEBUG_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setPerfDebugEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(PERF_DEBUG_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<boolean>(PERF_DEBUG_CHANGE_EVENT, { detail: enabled }));
+  }
+}
+
+export function subscribePerfDebug(cb: (enabled: boolean) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: Event) => {
+    cb(Boolean((e as CustomEvent<boolean>).detail));
+  };
+  window.addEventListener(PERF_DEBUG_CHANGE_EVENT, handler);
+  return () => window.removeEventListener(PERF_DEBUG_CHANGE_EVENT, handler);
 }
 
 /**

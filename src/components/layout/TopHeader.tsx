@@ -33,8 +33,11 @@ import {
 } from '../../services/soundEngine';
 import {
   getGraphicsQuality,
+  getPerfDebugEnabled,
   setGraphicsQuality,
+  setPerfDebugEnabled,
   subscribeGraphicsQuality,
+  subscribePerfDebug,
   type GraphicsQuality,
 } from '../../three/renderCore';
 import type { FacilityId, SportId } from '../../types/game';
@@ -81,6 +84,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   const [graphicsQuality, setLocalGraphicsQuality] = useState<GraphicsQuality>(() =>
     getGraphicsQuality()
   );
+  const [perfDebug, setLocalPerfDebug] = useState<boolean>(() => getPerfDebugEnabled());
   const [showcaseSport, setShowcaseSport] = useState<SportId>('football');
   const [showcaseFacility, setShowcaseFacility] = useState<FacilityId>('stadium');
   const [showcaseFacilityLevel, setShowcaseFacilityLevel] = useState<number>(2);
@@ -88,9 +92,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   useEffect(() => {
     const unsubAudio = soundEngine.subscribe(setAudioSettings);
     const unsubGfx = subscribeGraphicsQuality(setLocalGraphicsQuality);
+    const unsubPerf = subscribePerfDebug(setLocalPerfDebug);
     return () => {
       unsubAudio();
       unsubGfx();
+      unsubPerf();
     };
   }, []);
 
@@ -507,6 +513,36 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                     }`}
                   >
                     {graphicsQuality === 'high' ? 'High' : 'Performance'}
+                  </button>
+                </div>
+
+                {/* 3D Match PERF Debug Strip (FPS, Draw Calls, Tris, DPR + 5 GPU isolation switches) */}
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-slate-950/75 p-3">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-100">
+                      <Gauge className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>3D Match PERF Strip</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {perfDebug
+                        ? 'ON: Live FPS, Draws, Tris, DPR & GPU isolation toggles'
+                        : 'OFF: Clean broadcast HUD (hides dev badges)'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !perfDebug;
+                      setLocalPerfDebug(next);
+                      setPerfDebugEnabled(next);
+                    }}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      perfDebug
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400/50 hover:text-white'
+                    }`}
+                  >
+                    {perfDebug ? 'PERF ON' : 'OFF'}
                   </button>
                 </div>
 
