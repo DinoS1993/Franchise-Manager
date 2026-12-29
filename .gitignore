@@ -14,3 +14,5 @@ trailer_assets/audio/*.mp3
 trailer_assets/audio/*.wav
 trailer_assets/audio/sfx/*
 trailer_assets/output/*
+__pycache__/
+*.pyc
