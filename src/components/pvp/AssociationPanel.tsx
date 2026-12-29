@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Coins,
   Copy,
   Crown,
@@ -62,6 +63,7 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [rightTab, setRightTab] = useState<'chests' | 'roster'>('chests');
+  const [sportMenuOpen, setSportMenuOpen] = useState(false);
 
   const groupLadder = useMemo(
     () => (association ? buildAssociationGroupLadder(association) : []),
@@ -310,19 +312,61 @@ export const AssociationPanel: React.FC<AssociationPanelProps> = ({
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2">
-            <select
-              value={activeSportId}
-              onChange={(e) => onSelectSport(e.target.value as SportId)}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-bold text-white outline-none"
-              aria-label="Select sport for Association match"
-            >
-              {franchise.unlockedSports.map((sid) => (
-                <option key={sid} value={sid}>
-                  {getSportConfig(sid).shortName}
-                </option>
-              ))}
-            </select>
+          <div className="relative flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSportMenuOpen((v) => !v)}
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:border-sky-400"
+                aria-label="Select sport for Association match"
+                aria-expanded={sportMenuOpen}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: getSportConfig(activeSportId).accentColor }}
+                />
+                <span>{getSportConfig(activeSportId).shortName}</span>
+                <ChevronDown className={`h-3 w-3 text-slate-400 transition-transform ${sportMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {sportMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setSportMenuOpen(false)}
+                  />
+                  <div className="absolute left-0 top-full z-40 mt-1 min-w-[150px] rounded-xl border border-sky-400/45 bg-[#0a1222] p-1 shadow-2xl">
+                    {franchise.unlockedSports.map((sid) => {
+                      const cfg = getSportConfig(sid);
+                      const active = sid === activeSportId;
+                      return (
+                        <button
+                          key={sid}
+                          type="button"
+                          onClick={() => {
+                            onSelectSport(sid);
+                            setSportMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold transition ${
+                            active
+                              ? 'bg-sky-500/20 text-sky-200'
+                              : 'text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: cfg.accentColor }}
+                            />
+                            <span>{cfg.shortName}</span>
+                          </span>
+                          {active && <Check className="h-3 w-3 text-sky-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
 
             <button
               type="button"

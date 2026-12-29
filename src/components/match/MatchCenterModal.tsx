@@ -133,6 +133,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   };
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
   const [camMenuOpen, setCamMenuOpen] = useState(false);
+  const [formationMenuOpen, setFormationMenuOpen] = useState(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [rightDrawer, setRightDrawer] = useState<'commentary' | 'stats' | null>(null);
   const [shoutsOpen, setShoutsOpen] = useState<boolean>(
@@ -201,6 +202,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
         setPauseMenuOpen(false);
         return true;
       }
+      if (formationMenuOpen) {
+        setFormationMenuOpen(false);
+        return true;
+      }
       if (camMenuOpen) {
         setCamMenuOpen(false);
         return true;
@@ -215,7 +220,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       }
       return false;
     });
-  }, [pauseMenuOpen, camMenuOpen, subsOpen, rightDrawer]);
+  }, [pauseMenuOpen, formationMenuOpen, camMenuOpen, subsOpen, rightDrawer]);
 
   const isFinished = visibleCount >= match.events.length;
   const visibleEvents = useMemo(
@@ -1518,8 +1523,77 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             </div>
           )}
 
+          {/* In-Game Tactical Formation Picker Modal (Replaces native Android <select> dialog) */}
+          {!pauseMenuOpen && formationMenuOpen && !isFinished && !isReplay && (
+            <div className="pointer-events-auto max-h-[78vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-sky-400/55 bg-[#0a1222] p-3 shadow-[0_18px_48px_rgba(2,6,23,0.92)]">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                <div className="min-w-0">
+                  <p className="font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
+                    {config.shortName} · Tactical Formation
+                  </p>
+                  <p className="text-[10px] text-slate-300">
+                    Switch shape live — updates on-pitch positioning &amp; match simulation immediately.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFormationMenuOpen(false)}
+                  aria-label="Close formation picker"
+                  className="rounded-lg border border-slate-700 bg-slate-900 p-1 text-slate-300 hover:border-sky-400 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {formations.map((f) => {
+                  const isActive = f.id === liveFormation;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        handleFormationSwitch(f.id);
+                        setFormationMenuOpen(false);
+                      }}
+                      className={`rounded-xl border p-2.5 text-left transition ${
+                        isActive
+                          ? 'border-sky-400 bg-sky-500/20 ring-1 ring-sky-400/50'
+                          : 'border-slate-800 bg-slate-950/90 hover:border-sky-400/60 hover:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-extrabold text-white">
+                          {f.name}
+                        </span>
+                        {isActive && (
+                          <span className="shrink-0 rounded bg-sky-400 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-slate-950">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-slate-300">
+                        {f.description}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono-num text-[9px] font-bold">
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-200">
+                          ATT {f.attackMod >= 0 ? `+${f.attackMod}` : f.attackMod}
+                        </span>
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
+                          DEF {f.defenseMod >= 0 ? `+${f.defenseMod}` : f.defenseMod}
+                        </span>
+                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
+                          CTRL {f.controlMod >= 0 ? `+${f.controlMod}` : f.controlMod}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Pre-Match Locker Room Team Talk + Kick Off Floating Card (Opaque solid surface — zero bleed-through) */}
-          {!pauseMenuOpen && !teamTalkDone && !isReplay && !isFinished && !playing && (
+          {!pauseMenuOpen && !formationMenuOpen && !teamTalkDone && !isReplay && !isFinished && !playing && (
             <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-400/60 bg-[#0a1222] p-2.5 shadow-[0_16px_44px_rgba(2,6,23,0.92)]">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -1575,7 +1649,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
           )}
 
           {/* Half-Time / Period-Break Auto-Pause Floating Pill */}
-          {!pauseMenuOpen && periodBreakPrompt && !isFinished && !playing && (
+          {!pauseMenuOpen && !formationMenuOpen && periodBreakPrompt && !isFinished && !playing && (
             <div className="pointer-events-auto flex w-full max-w-lg items-center justify-between gap-2 rounded-2xl border border-sky-400/70 bg-[#0a1222]/94 px-3.5 py-2 shadow-2xl">
               <div className="min-w-0">
                 <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
@@ -1837,18 +1911,28 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                 {formations.length > 1 && (
                   <>
                     <div className="mx-0.5 h-4 w-px bg-slate-700/80" />
-                    <select
-                      value={liveFormation}
-                      onChange={(e) => handleFormationSwitch(e.target.value)}
-                      className="max-w-[96px] cursor-pointer truncate rounded-md bg-slate-900/90 px-1.5 py-1 text-[10px] font-bold text-sky-300 outline-none sm:max-w-[126px]"
-                      aria-label="Live formation selector"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCamMenuOpen(false);
+                        setPauseMenuOpen(false);
+                        setFormationMenuOpen((v) => !v);
+                      }}
+                      className={`inline-flex min-h-[28px] max-w-[110px] items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition sm:max-w-[140px] ${
+                        formationMenuOpen
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'bg-slate-900/90 text-sky-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                      aria-label="Open live formation selector"
+                      aria-expanded={formationMenuOpen}
                     >
-                      {formations.map((f) => (
-                        <option key={f.id} value={f.id} className="bg-slate-950 text-slate-100">
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
+                      <span className="truncate">{activeFormationLabel}</span>
+                      <ChevronDown
+                        className={`h-3 w-3 shrink-0 transition-transform ${
+                          formationMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
                   </>
                 )}
                 <div className="mx-0.5 h-4 w-px bg-slate-700/80" />
