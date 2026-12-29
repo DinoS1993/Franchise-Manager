@@ -7,3 +7,10 @@ dist
 .DS_Store
 .firebase
 blender_previews/
+trailer_assets/clips/*.mp4
+trailer_assets/clips/*.mov
+trailer_assets/clips/*.webm
+trailer_assets/audio/*.mp3
+trailer_assets/audio/*.wav
+trailer_assets/audio/sfx/*
+trailer_assets/output/*

@@ -1,0 +1,1570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Franchise Manager — Official 39s 60fps Trailer Engine</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #020617; overflow: hidden; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  const W = 1920;
+  const H = 1080;
+  const TOTAL_DURATION = 39.0;
+  const CLUB_NAME = 'AC VALEN';
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // Trademark-clean repository artwork only (ZERO legacy screenshots or third-party stadium boards)
+  const IMAGE_URLS = {
+    stadium_neutral: '/repo/public/assets/venues/stadium.jpg',
+    ceremony_football: '/repo/public/assets/venues/ceremony_football.jpg',
+    ceremony_basketball: '/repo/public/assets/venues/ceremony_basketball.jpg',
+    ceremony_waterpolo: '/repo/public/assets/venues/ceremony_waterpolo.jpg',
+    ceremony_hockey: '/repo/public/assets/venues/ceremony_hockey.jpg',
+    ceremony_tennis: '/repo/public/assets/venues/ceremony_tennis.jpg',
+    ceremony_indoor: '/repo/public/assets/venues/ceremony_indoor_court.jpg',
+    ceremony_legend: '/repo/public/assets/venues/ceremony_legend.jpg',
+    stands_football: '/repo/public/assets/venues/stands_football.jpg',
+    campus1: '/repo/public/assets/campus_stage1.jpg',
+    campus1b: '/repo/public/assets/campus_stage1b.jpg',
+    campus2a: '/repo/public/assets/campus_stage2a.jpg',
+    campus2: '/repo/public/assets/campus_stage2.jpg',
+    campus_aerial: '/repo/public/assets/campus_aerial.jpg',
+    campus4: '/repo/public/assets/campus_stage4.jpg',
+    trophy_legend: '/repo/public/assets/trophies/trophy_legend.jpg',
+    trophy_fb: '/repo/public/assets/trophies/trophy_football.jpg',
+  };
+
+  // Real moving gameplay clip slots in trailer_assets/clips/
+  const CLIP_SLOTS = {
+    cold_open: '/trailer_assets/clips/01_cold_open_goal.mp4',
+    montage_0: '/trailer_assets/clips/02_multisport_montage_01_football.mp4',
+    montage_1: '/trailer_assets/clips/02_multisport_montage_02_basketball.mp4',
+    montage_2: '/trailer_assets/clips/02_multisport_montage_03_volleyball.mp4',
+    montage_3: '/trailer_assets/clips/02_multisport_montage_04_waterpolo.mp4',
+    montage_4: '/trailer_assets/clips/02_multisport_montage_05_tennis.mp4',
+    montage_5: '/trailer_assets/clips/02_multisport_montage_06_hockey_handball.mp4',
+    ui_showcase: '/trailer_assets/clips/03_ui_showcase.mp4',
+    signing_reveal: '/trailer_assets/clips/04_signing_reveal.mp4',
+    trophy_lift: '/trailer_assets/clips/05_trophy_lift.mp4',
+  };
+
+  const IMGS = {};
+  const VIDEOS = {};
+  let activeManifest = { clips: {}, audio: {} };
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t, 0, 1)));
+  const easeInOut = (t) => {
+    const u = clamp(t, 0, 1);
+    return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+  };
+
+  const PARTICLES = Array.from({ length: 84 }, (_, i) => ({
+    x: (i * 197.3) % W,
+    y: (i * 131.7) % H,
+    r: 2 + (i % 5) * 1.4,
+    vx: ((i % 7) - 3) * 24,
+    vy: -32 - (i % 6) * 20,
+    color: i % 3 === 0 ? '#FBBF24' : i % 3 === 1 ? '#38BDF8' : '#F8FAFC',
+    phase: i * 0.71,
+  }));
+
+  const FIREWORKS = [
+    { cx: 360, cy: 260, start: 0.25, color: '#FBBF24' },
+    { cx: 1560, cy: 230, start: 0.75, color: '#38BDF8' },
+    { cx: 960, cy: 190, start: 1.35, color: '#FDE047' },
+    { cx: 520, cy: 310, start: 1.95, color: '#34D399' },
+    { cx: 1410, cy: 290, start: 2.45, color: '#FBBF24' },
+    { cx: 960, cy: 240, start: 2.85, color: '#38BDF8' },
+  ];
+
+  async function loadAllAssets() {
+    try {
+      const resp = await fetch('/manifest.json');
+      if (resp.ok) activeManifest = await resp.json();
+    } catch {
+      // ignore
+    }
+
+    await Promise.all(
+      Object.entries(IMAGE_URLS).map(([key, url]) => new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => { IMGS[key] = img; resolve(); };
+        img.onerror = () => resolve();
+        img.src = url;
+      }))
+    );
+
+    // Load any real MP4 clips present in trailer_assets/clips/
+    const availableClips = activeManifest.clips || {};
+    await Promise.all(
+      Object.entries(CLIP_SLOTS).map(([slotKey, url]) => new Promise((resolve) => {
+        if (!availableClips[slotKey]) {
+          resolve();
+          return;
+        }
+        const vid = document.createElement('video');
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.preload = 'auto';
+        vid.crossOrigin = 'anonymous';
+        const done = () => resolve();
+        vid.onloadeddata = () => {
+          VIDEOS[slotKey] = vid;
+          done();
+        };
+        vid.onerror = done;
+        vid.src = url;
+        vid.load();
+      }))
+    );
+  }
+
+  function seekVideo(vid, targetSec) {
+    return new Promise((resolve) => {
+      if (!vid || !Number.isFinite(vid.duration) || vid.duration <= 0) {
+        resolve();
+        return;
+      }
+      const clamped = clamp(targetSec % Math.max(0.1, vid.duration - 0.04), 0, Math.max(0, vid.duration - 0.04));
+      if (Math.abs(vid.currentTime - clamped) < 0.008) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        vid.removeEventListener('seeked', finish);
+        resolve();
+      };
+      vid.addEventListener('seeked', finish, { once: true });
+      vid.currentTime = clamped;
+      setTimeout(finish, 120);
+    });
+  }
+
+  function drawMediaCover(media, zoom = 1.0, panX = 0, panY = 0, alpha = 1.0) {
+    if (!media) return;
+    const mw = media.videoWidth || media.width;
+    const mh = media.videoHeight || media.height;
+    if (!mw || !mh) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const mediaAspect = mw / mh;
+    const canAspect = W / H;
+    let dw, dh;
+    if (mediaAspect > canAspect) {
+      dh = H * zoom;
+      dw = dh * mediaAspect;
+    } else {
+      dw = W * zoom;
+      dh = dw / mediaAspect;
+    }
+    const dx = (W - dw) / 2 + panX;
+    const dy = (H - dh) / 2 + panY;
+    ctx.drawImage(media, dx, dy, dw, dh);
+    ctx.restore();
+  }
+
+  function drawRoundedRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawVignette(topAlpha = 0.45, botAlpha = 0.78) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, `rgba(2,6,23,${topAlpha})`);
+    g.addColorStop(0.45, 'rgba(2,6,23,0.12)');
+    g.addColorStop(1, `rgba(2,6,23,${botAlpha})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawParticles(t, goldOnly = false, alpha = 0.75) {
+    ctx.save();
+    for (const p of PARTICLES) {
+      const px = ((p.x + p.vx * t) % W + W) % W;
+      const py = ((p.y + p.vy * t) % H + H) % H;
+      const pulse = 0.45 + 0.55 * Math.sin(t * 3.8 + p.phase);
+      ctx.globalAlpha = alpha * (0.35 + 0.65 * pulse);
+      ctx.fillStyle = goldOnly ? '#FBBF24' : p.color;
+      ctx.beginPath();
+      ctx.arc(px, py, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPill(x, y, text, bg = 'rgba(10,18,34,0.9)', border = '#38BDF8', fg = '#F8FAFC', fontSize = 24) {
+    ctx.save();
+    ctx.font = `900 ${fontSize}px "DejaVu Sans", sans-serif`;
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 40;
+    const ph = fontSize + 24;
+    drawRoundedRect(x, y, pw, ph, ph / 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, x + 20, y + ph / 2 + 1);
+    ctx.restore();
+    return pw;
+  }
+
+  // Clean shield + gold star + chevron crest (ZERO "FM" letters)
+  function drawCleanCrest(cx, cy, scale = 1.0, glow = 1.0) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.shadowColor = 'rgba(56,189,248,0.65)';
+    ctx.shadowBlur = 32 * glow;
+
+    ctx.beginPath();
+    ctx.moveTo(0, -86);
+    ctx.lineTo(74, -56);
+    ctx.lineTo(66, 26);
+    ctx.quadraticCurveTo(54, 72, 0, 96);
+    ctx.quadraticCurveTo(-54, 72, -66, 26);
+    ctx.lineTo(-74, -56);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(-70, -80, 70, 90);
+    grad.addColorStop(0, '#0284C7');
+    grad.addColorStop(0.5, '#0F172A');
+    grad.addColorStop(1, '#1E3A8A');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#FBBF24';
+    ctx.stroke();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(251,191,36,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(-90, 20);
+    ctx.lineTo(90, -60);
+    ctx.lineTo(90, -25);
+    ctx.lineTo(-90, 55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rad = i % 2 === 0 ? 30 : 13;
+      const sx = Math.cos(a) * rad;
+      const sy = Math.sin(a) * rad - 4;
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-22, 38);
+    ctx.lineTo(0, 51);
+    ctx.lineTo(22, 38);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-14, 58);
+    ctx.lineTo(14, 58);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Kinetic bold 3-6 word headline overlay (mobile-legible!)
+  function drawKineticHeadline(text, localT, y = 890, accent = '#FBBF24', size = 86) {
+    const enter = easeOutExpo(localT / 0.42);
+    const scale = lerp(1.14, 1.0, enter);
+    ctx.save();
+    ctx.globalAlpha = clamp(enter * 1.25, 0, 1);
+    ctx.translate(W / 2, y + (1 - enter) * 28);
+    ctx.scale(scale, scale);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${size}px "DejaVu Sans", sans-serif`;
+    ctx.shadowColor = 'rgba(2, 6, 23, 0.95)';
+    ctx.shadowBlur = 28;
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+    ctx.strokeText(text, 0, 0);
+
+    const g = ctx.createLinearGradient(0, -size * 0.55, 0, size * 0.55);
+    g.addColorStop(0, '#FFFFFF');
+    g.addColorStop(0.68, '#F1F5F9');
+    g.addColorStop(1, accent);
+    ctx.fillStyle = g;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // Clean Pass-2 Floating Broadcast Corner HUD overlay (rendered on fallback 3D action clips)
+  function drawFloatingMatchHud(homeScore, awayScore, clock, oppName, formatTag, accent = '#38BDF8') {
+    // Top-left compact scorebug
+    ctx.save();
+    drawRoundedRect(38, 30, 565, 58, 16);
+    ctx.fillStyle = 'rgba(10, 18, 34, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.stroke();
+
+    drawRoundedRect(54, 43, 8, 32, 4);
+    ctx.fillStyle = '#0EA5E9';
+    ctx.fill();
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = '900 22px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(CLUB_NAME, 72, 59);
+
+    drawRoundedRect(210, 40, formatTag ? 140 : 94, 38, 10);
+    ctx.fillStyle = '#0F172A';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = '900 24px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FCD34D';
+    ctx.fillText(
+      formatTag ? `${formatTag} ${homeScore}-${awayScore}` : `${homeScore} - ${awayScore}`,
+      210 + (formatTag ? 70 : 47),
+      60
+    );
+
+    const oppX = formatTag ? 364 : 318;
+    ctx.textAlign = 'left';
+    ctx.font = '900 21px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(oppName, oppX, 59);
+
+    drawRoundedRect(490, 43, 8, 32, 4);
+    ctx.fillStyle = '#EF4444';
+    ctx.fill();
+
+    drawRoundedRect(514, 42, 74, 34, 8);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = '800 18px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#BAE6FD';
+    ctx.fillText(clock, 551, 59);
+
+    // Top-right clean compact pills (3D | 2D, Cam, Speed, Pause) — ZERO dev badges
+    const pills = [
+      { x: 1472, w: 94, txt: '3D | 2D', col: accent },
+      { x: 1576, w: 148, txt: 'Cam: TV ▾', col: '#94A3B8' },
+      { x: 1734, w: 86, txt: '1x ▾', col: '#94A3B8' },
+      { x: 1830, w: 52, txt: '❚❚', col: '#94A3B8' },
+    ];
+    for (const p of pills) {
+      drawRoundedRect(p.x, 34, p.w, 46, 14);
+      ctx.fillStyle = 'rgba(10, 18, 34, 0.90)';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = p.col;
+      ctx.stroke();
+      ctx.font = '800 18px "DejaVu Sans", sans-serif';
+      ctx.fillStyle = '#F8FAFC';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.txt, p.x + p.w / 2, 58);
+    }
+    ctx.restore();
+  }
+
+  // Animated 3D-perspective broadcast action fallback (used ONLY when a clip slot isn't populated yet)
+  function drawAnimated3DActionFallback(sportCfg, localT, duration) {
+    const p = clamp(localT / duration, 0, 1);
+    const zoom = lerp(1.06, 1.24, easeOutCubic(p));
+    const panX = lerp(-40, 55, p);
+    drawMediaCover(IMGS[sportCfg.bg], zoom, panX, lerp(15, -18, p), 1.0);
+
+    // Subtle atmospheric floodlight sheen
+    ctx.save();
+    const beam = ctx.createRadialGradient(W * 0.5, H * 0.1, 60, W * 0.5, H * 0.45, 980);
+    beam.addColorStop(0, sportCfg.glow);
+    beam.addColorStop(1, 'rgba(2,6,23,0.48)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // Perspective broadcast playing surface overlay in lower half
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(260, 520);
+    ctx.lineTo(1660, 520);
+    ctx.lineTo(1920, 1080);
+    ctx.lineTo(0, 1080);
+    ctx.closePath();
+    const fg = ctx.createLinearGradient(0, 520, 0, 1080);
+    fg.addColorStop(0, sportCfg.surfaceTop);
+    fg.addColorStop(1, sportCfg.surfaceBot);
+    ctx.fillStyle = fg;
+    ctx.fill();
+
+    // Crisp court/pitch lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(960, 520);
+    ctx.lineTo(960, 1080);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(960, 740, 145, 58, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Moving 3D-style athletes with contact oval shadows + single active highlight ring on ball carrier
+    const players = [
+      { bx: 580, by: 710, vx: 170, vy: -20, home: true, active: true },
+      { bx: 780, by: 640, vx: 140, vy: 35, home: true, active: false },
+      { bx: 450, by: 820, vx: 120, vy: -30, home: true, active: false },
+      { bx: 1090, by: 670, vx: -85, vy: 28, home: false, active: false },
+      { bx: 1240, by: 760, vx: -60, vy: -18, home: false, active: false },
+      { bx: 1460, by: 660, vx: -20, vy: 45, home: false, active: false },
+    ];
+
+    players.forEach((pl, i) => {
+      const px = pl.bx + pl.vx * p;
+      const py = pl.by + pl.vy * p + Math.sin(localT * 11 + i * 1.4) * 3;
+      const scale = lerp(0.86, 1.18, clamp((py - 520) / 560, 0, 1));
+
+      ctx.save();
+      // Subtle translucent dark oval ground shadow
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(px, py + 4 * scale, 22 * scale, 9 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Active player glowing highlight ring ONLY on carrier
+      if (pl.active) {
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 4;
+        ctx.shadowColor = '#FACC15';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.ellipse(px, py + 4 * scale, 34 * scale, 13 * scale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // Athlete silhouette (torso + head + legs stride)
+      const stride = Math.sin(localT * 13 + i * 2) * 8 * scale;
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 6 * scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px - 6 * scale, py - 24 * scale);
+      ctx.lineTo(px - 8 * scale + stride, py);
+      ctx.moveTo(px + 6 * scale, py - 24 * scale);
+      ctx.lineTo(px + 8 * scale - stride, py);
+      ctx.stroke();
+
+      drawRoundedRect(px - 12 * scale, py - 58 * scale, 24 * scale, 36 * scale, 8 * scale);
+      ctx.fillStyle = pl.home ? '#0EA5E9' : '#EF4444';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = pl.home ? '#FBBF24' : '#FCA5A5';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px, py - 69 * scale, 10 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#F1C27D';
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Ball/puck parabolic shot arc with glowing speed trail + ground shadow
+    const shotU = easeOutCubic(clamp((p - 0.14) / 0.72, 0, 1));
+    const sx = 635, sy = 695;
+    const ex = 1525, ey = 580;
+    const arcH = sportCfg.arcH;
+    const bx = lerp(sx, ex, shotU);
+    const groundY = lerp(sy, ey + 75, shotU);
+    const by = lerp(sy, ey, shotU) - Math.sin(shotU * Math.PI) * arcH;
+
+    // Speed trail
+    ctx.save();
+    ctx.strokeStyle = sportCfg.trailColor;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = sportCfg.trailColor;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    for (let s = 0; s <= 16; s++) {
+      const u = clamp(shotU - (16 - s) * 0.018, 0, 1);
+      const tx = lerp(sx, ex, u);
+      const ty = lerp(sy, ey, u) - Math.sin(u * Math.PI) * arcH;
+      if (s === 0) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
+    }
+    ctx.stroke();
+
+    // Ball ground contact shadow
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(2,6,23,0.48)';
+    ctx.beginPath();
+    ctx.ellipse(bx, groundY, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ball itself
+    ctx.beginPath();
+    ctx.arc(bx, by, sportCfg.ballR, 0, Math.PI * 2);
+    ctx.fillStyle = sportCfg.ballColor;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#0F172A';
+    ctx.stroke();
+
+    // Score flash burst on arrival
+    if (p > 0.78) {
+      const burst = (p - 0.78) / 0.22;
+      ctx.globalAlpha = 1 - burst;
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 24 + burst * 95, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    drawVignette(0.28, 0.72);
+    drawFloatingMatchHud(
+      sportCfg.hScore,
+      sportCfg.aScore,
+      sportCfg.clock,
+      sportCfg.opp,
+      sportCfg.formatTag,
+      sportCfg.accent
+    );
+  }
+
+  // ==================== 6 HIGH-RETENTION ACTS (39.0s) ====================
+
+  // ACT 1 (0:00 - 0:03): COLD OPEN — INSTANT ACTION HOOK (NO FADE-IN!)
+  function renderColdOpen(t, lt) {
+    if (VIDEOS.cold_open) {
+      drawMediaCover(VIDEOS.cold_open, 1.0, 0, 0, 1.0);
+      drawVignette(0.18, 0.65);
+    } else {
+      drawAnimated3DActionFallback(
+        {
+          bg: 'stands_football',
+          glow: 'rgba(56, 189, 248, 0.24)',
+          surfaceTop: 'rgba(6, 78, 59, 0.84)',
+          surfaceBot: 'rgba(4, 52, 40, 0.94)',
+          arcH: 155,
+          trailColor: '#FACC15',
+          ballColor: '#FFFFFF',
+          ballR: 13,
+          hScore: 2,
+          aScore: 1,
+          clock: "88'",
+          opp: 'NOVA FC',
+          formatTag: '',
+          accent: '#38BDF8',
+        },
+        lt,
+        3.0
+      );
+    }
+    drawParticles(t, false, 0.55);
+    drawKineticHeadline('ONE CLUB. SEVEN SPORTS.', lt - 0.15, 920, '#FBBF24', 94);
+  }
+
+  // ACT 2 (0:03 - 0:11): MULTI-SPORT ACTION MONTAGE (6 beat-synced 1.333s cuts)
+  const MONTAGE_SPORTS = [
+    {
+      slot: 'montage_0', label: 'FOOTBALL', bg: 'ceremony_football', accent: '#22C55E',
+      glow: 'rgba(34,197,94,0.22)', surfaceTop: 'rgba(6,95,70,0.82)', surfaceBot: 'rgba(4,58,44,0.92)',
+      arcH: 130, trailColor: '#38BDF8', ballColor: '#FFFFFF', ballR: 13,
+      hScore: 3, aScore: 1, clock: "74'", opp: 'RIVAL SC', formatTag: '',
+    },
+    {
+      slot: 'montage_1', label: 'BASKETBALL', bg: 'ceremony_basketball', accent: '#F97316',
+      glow: 'rgba(249,115,22,0.25)', surfaceTop: 'rgba(146,64,14,0.80)', surfaceBot: 'rgba(92,40,12,0.92)',
+      arcH: 190, trailColor: '#FB923C', ballColor: '#F97316', ballR: 14,
+      hScore: 88, aScore: 84, clock: 'Q4 01:12', opp: 'METRO BC', formatTag: '',
+    },
+    {
+      slot: 'montage_2', label: 'VOLLEYBALL', bg: 'ceremony_indoor', accent: '#A855F7',
+      glow: 'rgba(168,85,247,0.24)', surfaceTop: 'rgba(180,83,9,0.78)', surfaceBot: 'rgba(30,64,175,0.88)',
+      arcH: 165, trailColor: '#FDE047', ballColor: '#FEF08A', ballR: 13,
+      hScore: 2, aScore: 1, clock: 'S4 23-21', opp: 'APEX VC', formatTag: 'SETS',
+    },
+    {
+      slot: 'montage_3', label: 'WATER POLO', bg: 'ceremony_waterpolo', accent: '#06B6D4',
+      glow: 'rgba(6,182,212,0.28)', surfaceTop: 'rgba(8,145,178,0.82)', surfaceBot: 'rgba(12,74,110,0.92)',
+      arcH: 120, trailColor: '#22D3EE', ballColor: '#FACC15', ballR: 13,
+      hScore: 11, aScore: 9, clock: 'Q4 02:40', opp: 'COAST WP', formatTag: '',
+    },
+    {
+      slot: 'montage_4', label: 'TENNIS', bg: 'ceremony_tennis', accent: '#84CC16',
+      glow: 'rgba(132,204,22,0.22)', surfaceTop: 'rgba(29,78,216,0.82)', surfaceBot: 'rgba(21,128,61,0.90)',
+      arcH: 110, trailColor: '#BEF264', ballColor: '#D9F99D', ballR: 10,
+      hScore: 3, aScore: 2, clock: 'R5 6-4', opp: 'VALE TC', formatTag: 'TIE',
+    },
+    {
+      slot: 'montage_5', label: 'ICE HOCKEY', bg: 'ceremony_hockey', accent: '#38BDF8',
+      glow: 'rgba(56,189,248,0.28)', surfaceTop: 'rgba(203,213,225,0.82)', surfaceBot: 'rgba(148,163,184,0.90)',
+      arcH: 38, trailColor: '#38BDF8', ballColor: '#0F172A', ballR: 11,
+      hScore: 4, aScore: 2, clock: 'P3 04:18', opp: 'NORTH HC', formatTag: '',
+    },
+  ];
+
+  function renderMontage(t, lt) {
+    const segDur = 8.0 / MONTAGE_SPORTS.length; // 1.333s each
+    const idx = Math.min(MONTAGE_SPORTS.length - 1, Math.floor(lt / segDur));
+    const segT = lt - idx * segDur;
+    const item = MONTAGE_SPORTS[idx];
+
+    if (VIDEOS[item.slot]) {
+      drawMediaCover(VIDEOS[item.slot], 1.0, 0, 0, 1.0);
+      drawVignette(0.18, 0.55);
+    } else {
+      drawAnimated3DActionFallback(item, segT, segDur);
+    }
+
+    // Minimal bottom-left pill: "7 SPORTS · 8 DIVISIONS" + current sport badge
+    drawPill(48, 960, '7 SPORTS · 8 DIVISIONS', 'rgba(10,18,34,0.92)', '#FBBF24', '#F8FAFC', 28);
+    drawPill(490, 960, item.label, 'rgba(10,18,34,0.92)', item.accent, item.accent, 28);
+
+    // Crisp 2-frame beat flash on cut boundaries
+    if (segT < 0.08) {
+      ctx.fillStyle = `rgba(255,255,255,${(1 - segT / 0.08) * 0.42})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  // ACT 3 (0:11 - 0:18): TACTICS & MANAGEMENT (4.2s Tactical Morph -> 2.8s New Left-Rail UI)
+  function renderTacticsAndUi(t, lt) {
+    if (lt < 4.2) {
+      // Phase A: Animated 4-3-3 High Press -> 5-3-2 Counter formation shift
+      drawMediaCover(IMGS.stadium_neutral, 1.12, -lt * 10, 0, 0.30);
+      drawVignette(0.70, 0.90);
+
+      // Sleek centered tactical pitch board
+      const bx = 210, by = 140, bw = 1500, bh = 640;
+      ctx.save();
+      drawRoundedRect(bx, by, bw, bh, 32);
+      const pg = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+      pg.addColorStop(0, '#064E3B');
+      pg.addColorStop(0.5, '#065F46');
+      pg.addColorStop(1, '#064E3B');
+      ctx.fillStyle = pg;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#38BDF8';
+      ctx.stroke();
+
+      // Pitch markings
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bx + bw / 2, by);
+      ctx.lineTo(bx + bw / 2, by + bh);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(bx + bw / 2, by + bh / 2, 92, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Animated formation morph (4-3-3 -> 5-3-2 Counter)
+      const morph = easeInOut(clamp((lt - 1.35) / 1.15, 0, 1));
+      const formA = [
+        [310, 460],
+        [520, 235], [520, 385], [520, 535], [520, 685],
+        [810, 290], [810, 460], [810, 630],
+        [1180, 250], [1260, 460], [1180, 670],
+      ];
+      const formB = [
+        [310, 460],
+        [480, 210], [455, 335], [445, 460], [455, 585], [480, 710],
+        [770, 315], [745, 460], [770, 605],
+        [1240, 365], [1240, 555],
+      ];
+
+      // Counter-attack lane arrows
+      ctx.strokeStyle = '#FBBF24';
+      ctx.lineWidth = 6;
+      ctx.setLineDash([18, 12]);
+      ctx.lineDashOffset = -t * 90;
+      ctx.beginPath();
+      ctx.moveTo(760, 460);
+      ctx.quadraticCurveTo(1060, 290, 1470, 410);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(760, 460);
+      ctx.quadraticCurveTo(1060, 620, 1470, 510);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      formA.forEach((a, i) => {
+        const b = formB[i];
+        const px = lerp(a[0], b[0], morph) + Math.sin(t * 3 + i) * 4;
+        const py = lerp(a[1], b[1], morph) + Math.cos(t * 2.5 + i) * 4;
+        ctx.beginPath();
+        ctx.arc(px, py, 26, 0, Math.PI * 2);
+        ctx.fillStyle = i === 0 ? '#FBBF24' : '#0EA5E9';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.stroke();
+      });
+
+      const activeTag = morph < 0.5 ? '4-3-3 HIGH PRESS' : '5-3-2 DIRECT COUNTER';
+      drawPill(bx + 36, by + 28, activeTag, 'rgba(10,18,34,0.92)', '#FBBF24', '#FDE047', 26);
+      if (morph >= 0.45) {
+        drawPill(bx + 1090, by + 28, 'COUNTER EDGE +4.2%', 'rgba(16,185,129,0.28)', '#34D399', '#A7F3D0', 24);
+      }
+      ctx.restore();
+
+      drawKineticHeadline('PRO TACTICAL ENGINE', lt, 920, '#38BDF8', 88);
+    } else {
+      // Phase B (4.2s - 7.0s): Smooth Left-Rail Lobby & Squad Tactics UI Showcase
+      const uiT = lt - 4.2;
+      if (VIDEOS.ui_showcase) {
+        drawMediaCover(VIDEOS.ui_showcase, 1.0, 0, 0, 1.0);
+        drawVignette(0.18, 0.58);
+      } else {
+        drawLeftRailUiFallback(t, uiT);
+      }
+      drawKineticHeadline('OUT-COACH RIVALS', uiT, 955, '#FBBF24', 86);
+    }
+  }
+
+  // Clean animated showcase of the updated Pass-1 Left-Rail Landscape UI (fallback if 03_ui_showcase.mp4 not present)
+  function drawLeftRailUiFallback(t, uiT) {
+    ctx.fillStyle = '#070C18';
+    ctx.fillRect(0, 0, W, H);
+    const camZoom = lerp(1.0, 1.045, easeOutCubic(uiT / 2.8));
+
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(camZoom, camZoom);
+    ctx.translate(-W / 2, -H / 2);
+
+    // Left vertical navigation rail (Pass 1 design!)
+    ctx.fillStyle = '#0A1224';
+    ctx.fillRect(0, 0, 128, H);
+    ctx.strokeStyle = 'rgba(56,189,248,0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(128, 0);
+    ctx.lineTo(128, H);
+    ctx.stroke();
+
+    drawCleanCrest(64, 68, 0.42, 0.5);
+    const navItems = ['LOBBY', 'CAMPUS', 'SQUAD', 'MARKET', 'LEAGUE', 'PVP', 'SHOP'];
+    navItems.forEach((lbl, i) => {
+      const ny = 155 + i * 112;
+      const active = (uiT < 1.4 && i === 0) || (uiT >= 1.4 && i === 2);
+      drawRoundedRect(18, ny, 92, 82, 18);
+      ctx.fillStyle = active ? 'rgba(14,165,233,0.28)' : 'rgba(15,23,42,0.55)';
+      ctx.fill();
+      if (active) {
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      ctx.font = '800 15px "DejaVu Sans", sans-serif';
+      ctx.fillStyle = active ? '#FFFFFF' : '#94A3B8';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, 64, ny + 44);
+    });
+
+    // Top slim resource bar to the right of rail
+    ctx.fillStyle = '#0C1528';
+    ctx.fillRect(128, 0, W - 128, 86);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = '900 28px "DejaVu Sans", sans-serif';
+    ctx.fillText(CLUB_NAME, 168, 44);
+    drawPill(410, 20, 'T3 CONTENDER', 'rgba(56,189,248,0.2)', '#38BDF8', '#BAE6FD', 18);
+    drawPill(1180, 20, '⚡ 12/12', 'rgba(15,23,42,0.9)', '#34D399', '#6EE7B7', 18);
+    drawPill(1375, 20, '€14.8M', 'rgba(15,23,42,0.9)', '#FBBF24', '#FDE047', 18);
+    drawPill(1570, 20, '★ 480', 'rgba(15,23,42,0.9)', '#38BDF8', '#E0F2FE', 18);
+
+    // 70% Left Hero Card (Clean Stadium Backdrop + AC Valen)
+    drawRoundedRect(166, 122, 1140, 490, 28);
+    ctx.save();
+    ctx.clip();
+    drawMediaCover(IMGS.stadium_neutral, 1.05, 0, 0, 0.85);
+    const hg = ctx.createLinearGradient(166, 122, 166, 612);
+    hg.addColorStop(0, 'rgba(7,12,24,0.35)');
+    hg.addColorStop(1, 'rgba(7,12,24,0.92)');
+    ctx.fillStyle = hg;
+    ctx.fillRect(166, 122, 1140, 490);
+    ctx.restore();
+    drawRoundedRect(166, 122, 1140, 490, 28);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(56,189,248,0.45)';
+    ctx.stroke();
+
+    drawCleanCrest(268, 250, 0.72, 0.8);
+    ctx.textAlign = 'left';
+    ctx.font = '900 58px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(CLUB_NAME, 370, 220);
+    drawPill(370, 272, 'OVR 78 · #1 LEAGUE', 'rgba(16,185,129,0.28)', '#34D399', '#A7F3D0', 22);
+    drawPill(730, 272, 'ATT +6 · DEF +4', 'rgba(56,189,248,0.22)', '#38BDF8', '#E0F2FE', 22);
+
+    // Next Match Preview Card
+    drawRoundedRect(166, 636, 1140, 178, 24);
+    ctx.fillStyle = '#0F1A30';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(148,163,184,0.25)';
+    ctx.stroke();
+    ctx.font = '800 22px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillText('NEXT FIXTURE · ROUND 14', 206, 682);
+    ctx.font = '900 36px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(`${CLUB_NAME} (78)  vs  VALE UNITED (75)`, 206, 738);
+    drawPill(1070, 696, 'MATCH READY', 'rgba(16,185,129,0.25)', '#34D399', '#6EE7B7', 20);
+
+    // Right 30% Action Column (PLAY MATCH + ONLINE PVP + 3D SCRIMMAGE)
+    drawRoundedRect(1338, 122, 542, 242, 26);
+    const playG = ctx.createLinearGradient(1338, 122, 1880, 364);
+    playG.addColorStop(0, '#EA580C');
+    playG.addColorStop(1, '#F59E0B');
+    ctx.fillStyle = playG;
+    ctx.fill();
+    ctx.font = '900 44px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('PLAY MATCH ▶', 1378, 220);
+    ctx.font = '700 22px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FEF3C7';
+    ctx.fillText('FOOTBALL · LIVE 3D BROADCAST', 1378, 282);
+
+    drawRoundedRect(1338, 392, 542, 200, 26);
+    const pvpG = ctx.createLinearGradient(1338, 392, 1880, 592);
+    pvpG.addColorStop(0, '#1D4ED8');
+    pvpG.addColorStop(1, '#0284C7');
+    ctx.fillStyle = pvpG;
+    ctx.fill();
+    ctx.font = '900 34px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('ONLINE PVP ARENA', 1378, 472);
+    ctx.font = '700 21px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#BAE6FD';
+    ctx.fillText('RANKED LADDER · ELO 1420', 1378, 526);
+
+    drawRoundedRect(1338, 620, 542, 194, 24);
+    ctx.fillStyle = '#0F1A30';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#34D399';
+    ctx.stroke();
+    ctx.font = '900 28px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#6EE7B7';
+    ctx.fillText('FREE 3D SCRIMMAGE', 1378, 695);
+    ctx.font = '600 20px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillText('TEST FORMATIONS & TACTICS', 1378, 745);
+
+    ctx.restore();
+    drawVignette(0.12, 0.65);
+  }
+
+  // ACT 4 (0:18 - 0:26): SIGNATURE 6-STAGE CAMPUS EVOLUTION
+  const CAMPUS_STAGES = [
+    { key: 'campus1', label: 'STAGE 1 · LOCAL PITCH' },
+    { key: 'campus1b', label: 'STAGE 2 · TRAINING HUB' },
+    { key: 'campus2a', label: 'STAGE 3 · CHAMPIONSHIP AQUATIC CENTER' },
+    { key: 'campus2', label: 'STAGE 4 · MAJOR OPEN COURTS' },
+    { key: 'campus_aerial', label: 'STAGE 5 · CONTINENTAL COMPLEX' },
+    { key: 'campus4', label: 'STAGE 6 · GLOBAL SPORTS EMPIRE' },
+  ];
+
+  function renderCampus(t, lt) {
+    const segDur = 8.0 / CAMPUS_STAGES.length;
+    const idx = Math.min(CAMPUS_STAGES.length - 1, Math.floor(lt / segDur));
+    const segT = lt - idx * segDur;
+    const st = CAMPUS_STAGES[idx];
+    const nextSt = CAMPUS_STAGES[Math.min(CAMPUS_STAGES.length - 1, idx + 1)];
+    const zoom = 1.04 + (lt / 8.0) * 0.11;
+
+    drawMediaCover(IMGS[st.key], zoom, 0, 0, 1.0);
+    if (segT > segDur - 0.45 && idx < CAMPUS_STAGES.length - 1) {
+      const f = (segT - (segDur - 0.45)) / 0.45;
+      drawMediaCover(IMGS[nextSt.key], zoom, 0, 0, f);
+    }
+    drawVignette(0.35, 0.78);
+    drawParticles(t, true, 0.55);
+
+    drawKineticHeadline('BUILD YOUR EMPIRE', lt, 130, '#FBBF24', 92);
+
+    // Clean sleek stage bar at bottom
+    const prog = clamp(lt / 7.6, 0, 1);
+    drawRoundedRect(120, 916, 1680, 108, 22);
+    ctx.fillStyle = 'rgba(10, 18, 34, 0.90)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 32px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#FDE047';
+    ctx.fillText(st.label, 158, 954);
+
+    drawRoundedRect(158, 988, 1604, 14, 7);
+    ctx.fillStyle = '#1E293B';
+    ctx.fill();
+    const g = ctx.createLinearGradient(158, 0, 1762, 0);
+    g.addColorStop(0, '#38BDF8');
+    g.addColorStop(0.5, '#34D399');
+    g.addColorStop(1, '#FBBF24');
+    drawRoundedRect(158, 988, 1604 * prog, 14, 7);
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+
+  // ACT 5 (0:26 - 0:33): EMOTIONAL CLIMAX (3.5s Signing Reveal -> 3.5s Trophy Lift + Fireworks)
+  function renderClimax(t, lt) {
+    if (lt < 3.5) {
+      // Star Signing Reveal Walkout
+      if (VIDEOS.signing_reveal) {
+        drawMediaCover(VIDEOS.signing_reveal, 1.0, 0, 0, 1.0);
+        drawVignette(0.22, 0.65);
+      } else {
+        drawMediaCover(IMGS.ceremony_football, 1.06 + lt * 0.04, 0, -lt * 8, 1.0);
+        drawVignette(0.35, 0.78);
+
+        // Scrolling glowing AC VALEN stadium LED ribbon
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 132, 199, 0.88)';
+        ctx.fillRect(0, 560, W, 62);
+        ctx.font = '900 34px "DejaVu Sans", sans-serif';
+        ctx.fillStyle = '#FDE047';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const scrollX = -((lt * 320) % 520);
+        for (let rx = scrollX; rx < W + 520; rx += 520) {
+          ctx.fillText(`★  ${CLUB_NAME}  ·  NEW SIGNING  `, rx, 592);
+        }
+        ctx.restore();
+
+        // Sweeping arena spotlights + dramatic star reveal card
+        const pop = easeOutExpo(lt / 0.65);
+        ctx.save();
+        const beamL = ctx.createLinearGradient(200, 0, 960, 820);
+        beamL.addColorStop(0, 'rgba(56,189,248,0.34)');
+        beamL.addColorStop(1, 'rgba(56,189,248,0)');
+        ctx.fillStyle = beamL;
+        ctx.beginPath();
+        ctx.moveTo(120 + Math.sin(lt * 2.4) * 140, 0);
+        ctx.lineTo(440 + Math.sin(lt * 2.4) * 140, 0);
+        ctx.lineTo(1180, 920);
+        ctx.lineTo(740, 920);
+        ctx.closePath();
+        ctx.fill();
+
+        // Star Signing Hero Emblem Card
+        ctx.translate(W / 2, 430);
+        ctx.scale(lerp(0.75, 1.0, pop), lerp(0.75, 1.0, pop));
+        drawRoundedRect(-240, -190, 480, 380, 30);
+        const cg = ctx.createLinearGradient(-240, -190, 240, 190);
+        cg.addColorStop(0, 'rgba(15, 23, 42, 0.96)');
+        cg.addColorStop(1, 'rgba(30, 58, 138, 0.94)');
+        ctx.fillStyle = cg;
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#FBBF24';
+        ctx.stroke();
+
+        drawCleanCrest(0, -68, 0.62, 1.1);
+        ctx.textAlign = 'center';
+        ctx.font = '900 46px "DejaVu Sans", sans-serif';
+        ctx.fillStyle = '#FDE047';
+        ctx.fillText('OVR 91 · STAR', 0, 54);
+        ctx.font = '900 32px "DejaVu Sans", sans-serif';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(CLUB_NAME, 0, 114);
+        ctx.restore();
+      }
+      drawParticles(t, true, 0.85);
+    } else {
+      // Championship Trophy Lift + Fireworks!
+      const tl = lt - 3.5;
+      if (VIDEOS.trophy_lift) {
+        drawMediaCover(VIDEOS.trophy_lift, 1.0, 0, 0, 1.0);
+        drawVignette(0.20, 0.65);
+      } else {
+        drawMediaCover(IMGS.ceremony_legend, 1.06 + tl * 0.045, 0, -tl * 10, 1.0);
+        drawVignette(0.32, 0.75);
+
+        // Live animated fireworks bursts!
+        for (const fw of FIREWORKS) {
+          const age = tl - fw.start;
+          if (age < 0 || age > 1.35) continue;
+          const u = age / 1.35;
+          const rays = 24;
+          ctx.save();
+          ctx.globalAlpha = (1 - u) * 0.95;
+          for (let r = 0; r < rays; r++) {
+            const ang = (r / rays) * Math.PI * 2;
+            const dist = easeOutCubic(u) * 210;
+            const fx = fw.cx + Math.cos(ang) * dist;
+            const fy = fw.cy + Math.sin(ang) * dist + u * u * 55;
+            ctx.fillStyle = r % 2 === 0 ? fw.color : '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(fx, fy, lerp(5.5, 1.5, u), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Gleaming Championship Trophy centerpiece
+        const lift = easeOutExpo(tl / 0.55);
+        const tImg = IMGS.trophy_legend || IMGS.trophy_fb;
+        if (tImg) {
+          ctx.save();
+          ctx.translate(W / 2, lerp(580, 445, lift));
+          ctx.shadowColor = 'rgba(251, 191, 36, 0.85)';
+          ctx.shadowBlur = 45;
+          drawRoundedRect(-175, -175, 350, 350, 34);
+          ctx.save();
+          ctx.clip();
+          ctx.drawImage(tImg, -175, -175, 350, 350);
+          ctx.restore();
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = '#FBBF24';
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      drawParticles(t, true, 0.95);
+      // Hard-cut flash at 3.5s
+      if (tl < 0.12) {
+        ctx.fillStyle = `rgba(255,255,255,${(1 - tl / 0.12) * 0.65})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    drawKineticHeadline('SIGN LEGENDS. LIFT TROPHIES.', lt, 920, '#FBBF24', 86);
+  }
+
+  // ACT 6 (0:33 - 0:39): BRAND OUTRO (Dual Export Mode: PLAY_STORE | YOUTUBE)
+  function renderOutro(t, lt, ctaMode) {
+    // Clean dark neutral stadium background (ZERO UEFA starball boards!)
+    drawMediaCover(IMGS.stadium_neutral, 1.05 + lt * 0.028, 0, 0, 0.82);
+    drawVignette(0.55, 0.88);
+    drawParticles(t, true, 0.92);
+
+    // Sweeping hero light beam
+    ctx.save();
+    const beamX = lerp(-350, W + 350, easeInOut(lt / 6.0));
+    const beam = ctx.createLinearGradient(beamX - 260, 0, beamX + 260, H);
+    beam.addColorStop(0, 'rgba(56,189,248,0)');
+    beam.addColorStop(0.5, 'rgba(56,189,248,0.16)');
+    beam.addColorStop(1, 'rgba(251,191,36,0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    const enter = easeOutExpo(lt / 0.65);
+    drawCleanCrest(W / 2, 248, 0.78 + 0.36 * enter, 1.25);
+
+    ctx.save();
+    ctx.globalAlpha = enter;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(251,191,36,0.55)';
+    ctx.shadowBlur = 32;
+
+    const tg = ctx.createLinearGradient(0, 400, 0, 540);
+    tg.addColorStop(0, '#FFFFFF');
+    tg.addColorStop(0.58, '#FEF08A');
+    tg.addColorStop(1, '#F59E0B');
+    ctx.fillStyle = tg;
+    ctx.font = '900 118px "DejaVu Sans", sans-serif';
+    ctx.fillText('FRANCHISE MANAGER', W / 2, 470);
+
+    ctx.shadowBlur = 14;
+    ctx.font = '800 34px "DejaVu Sans", sans-serif';
+    ctx.fillStyle = '#BAE6FD';
+    ctx.fillText('100% PLAYABLE FREE  ·  NO PAYWALLS', W / 2, 576);
+
+    // CTA Badge (Dual Export Mode)
+    const ctaIn = easeOutCubic((lt - 0.35) / 0.5);
+    const pulse = 1 + 0.025 * Math.sin(lt * 5.2);
+    ctx.save();
+    ctx.globalAlpha = ctaIn;
+    ctx.translate(W / 2, 738);
+    ctx.scale(pulse, pulse);
+
+    if (ctaMode === 'PLAY_STORE') {
+      // Clean Google Play style badge pill
+      drawRoundedRect(-390, -56, 780, 112, 28);
+      ctx.fillStyle = '#090D16';
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#38BDF8';
+      ctx.stroke();
+
+      // 4-color Play triangle icon
+      ctx.save();
+      ctx.translate(-322, 0);
+      ctx.beginPath();
+      ctx.moveTo(-22, -30);
+      ctx.lineTo(30, 0);
+      ctx.lineTo(-22, 30);
+      ctx.closePath();
+      const gp = ctx.createLinearGradient(-22, -30, 30, 30);
+      gp.addColorStop(0, '#38BDF8');
+      gp.addColorStop(0.45, '#34D399');
+      gp.addColorStop(0.75, '#FBBF24');
+      gp.addColorStop(1, '#F43F5E');
+      ctx.fillStyle = gp;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 20px "DejaVu Sans", sans-serif';
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillText('GET IT ON GOOGLE PLAY', -266, -18);
+      ctx.font = '900 38px "DejaVu Sans", sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('PLAY FREE ON ANDROID', -266, 20);
+    } else {
+      // YouTube CTA pill
+      drawRoundedRect(-485, -52, 970, 104, 52);
+      const cg = ctx.createLinearGradient(-485, 0, 485, 0);
+      cg.addColorStop(0, '#0EA5E9');
+      cg.addColorStop(0.5, '#38BDF8');
+      cg.addColorStop(1, '#FBBF24');
+      ctx.fillStyle = cg;
+      ctx.fill();
+      ctx.font = '900 32px "DejaVu Sans", sans-serif';
+      ctx.fillStyle = '#020617';
+      ctx.textAlign = 'center';
+      ctx.fillText('FOLLOW DEVELOPMENT  ·  CLOSED BETA SOON', 0, 2);
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function renderFrameSync(t, ctaMode) {
+    ctx.fillStyle = '#020617';
+    ctx.fillRect(0, 0, W, H);
+
+    if (t < 3.0) renderColdOpen(t, t);
+    else if (t < 11.0) renderMontage(t, t - 3.0);
+    else if (t < 18.0) renderTacticsAndUi(t, t - 11.0);
+    else if (t < 26.0) renderCampus(t, t - 18.0);
+    else if (t < 33.0) renderClimax(t, t - 26.0);
+    else renderOutro(t, t - 33.0, ctaMode);
+
+    // Clean impact flash on major act transitions (NO fade-in at 0:00 — instant cold open!)
+    for (const cut of [3.0, 11.0, 18.0, 26.0, 33.0]) {
+      const dist = Math.abs(t - cut);
+      if (dist < 0.14) {
+        const a = (1 - dist / 0.14) * 0.52;
+        ctx.fillStyle = cut === 26.0 || cut === 33.0 ? `rgba(255,255,255,${a * 0.7})` : `rgba(2,6,23,${a})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    // Smooth fade out last 0.65s
+    if (t > TOTAL_DURATION - 0.65) {
+      ctx.fillStyle = `rgba(2,6,23,${clamp((t - (TOTAL_DURATION - 0.65)) / 0.65, 0, 1)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  // ==================== MULTI-MOVEMENT CINEMATIC AUDIO & SFX MIXER ====================
+  async function tryDecodeAudio(audioCtx, url) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return await audioCtx.decodeAudioData(buf);
+    } catch {
+      return null;
+    }
+  }
+
+  async function renderAudioTrackBase64() {
+    const sampleRate = 48000;
+    const totalSamples = Math.ceil(TOTAL_DURATION * sampleRate);
+    const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
+
+    const master = offline.createGain();
+    master.gain.setValueAtTime(0.92, 0);
+    master.connect(offline.destination);
+
+    // Shared stereo noise buffer for crisp percussion, whooshes, crowd roar & fireworks
+    const noiseLen = sampleRate * 4;
+    const noiseBuf = offline.createBuffer(2, noiseLen, sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = noiseBuf.getChannelData(ch);
+      let seed = ch === 0 ? 1337 : 7331;
+      for (let i = 0; i < noiseLen; i++) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        data[i] = (seed / 0xffffffff) * 2 - 1;
+      }
+    }
+
+    // 1. BGM Track: use trailer_assets/audio/bgm.mp3 if present; else dynamic multi-movement cinematic score
+    const audioInfo = activeManifest.audio || {};
+    const bgmBuffer = audioInfo.bgm ? await tryDecodeAudio(offline, '/trailer_assets/audio/bgm.mp3') : null;
+
+    if (bgmBuffer) {
+      const src = offline.createBufferSource();
+      src.buffer = bgmBuffer;
+      const g = offline.createGain();
+      g.gain.setValueAtTime(0.05, 0);
+      g.gain.linearRampToValueAtTime(0.72, 0.28);
+      g.gain.setValueAtTime(0.66, 18.0);
+      g.gain.linearRampToValueAtTime(0.82, 26.0);
+      g.gain.setValueAtTime(0.92, 26.2); // Climax swell at 0:26
+      g.gain.setValueAtTime(0.72, 33.2);
+      g.gain.linearRampToValueAtTime(0.001, TOTAL_DURATION);
+      src.connect(g);
+      g.connect(master);
+      src.start(0);
+    } else {
+      // Multi-movement sports trailer arrangement (distinct energy shifts per act — NOT a flat 4-bar synth loop!)
+      const musicBus = offline.createGain();
+      musicBus.gain.setValueAtTime(0.74, 0);
+      musicBus.connect(master);
+
+      const bpm = 128;
+      const beat = 60 / bpm; // 0.46875s
+
+      const hitKick = (at, vol = 0.65, pitchHi = 150) => {
+        const osc = offline.createOscillator();
+        const g = offline.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(pitchHi, at);
+        osc.frequency.exponentialRampToValueAtTime(36, at + 0.14);
+        g.gain.setValueAtTime(vol, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + 0.28);
+        osc.connect(g); g.connect(musicBus);
+        osc.start(at); osc.stop(at + 0.30);
+      };
+
+      const hitClap = (at, vol = 0.26) => {
+        const src = offline.createBufferSource();
+        src.buffer = noiseBuf;
+        const bp = offline.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1750, at);
+        bp.Q.setValueAtTime(1.4, at);
+        const g = offline.createGain();
+        g.gain.setValueAtTime(vol, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + 0.14);
+        src.connect(bp); bp.connect(g); g.connect(musicBus);
+        src.start(at); src.stop(at + 0.16);
+      };
+
+      const hitSubPulse = (at, freq, dur, vol = 0.26) => {
+        const osc = offline.createOscillator();
+        const lp = offline.createBiquadFilter();
+        const g = offline.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, at);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(380, at);
+        lp.frequency.exponentialRampToValueAtTime(110, at + dur);
+        g.gain.setValueAtTime(vol, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+        osc.connect(lp); lp.connect(g); g.connect(musicBus);
+        osc.start(at); osc.stop(at + dur + 0.02);
+      };
+
+      const playBrassChord = (at, freqs, dur, vol = 0.11, attack = 0.08) => {
+        freqs.forEach((f, idx) => {
+          const osc = offline.createOscillator();
+          const lp = offline.createBiquadFilter();
+          const pan = offline.createStereoPanner();
+          const g = offline.createGain();
+          osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(f, at);
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(900, at);
+          lp.frequency.linearRampToValueAtTime(2200, at + Math.min(dur * 0.5, 0.8));
+          pan.pan.setValueAtTime((idx - 1.5) * 0.35, at);
+          g.gain.setValueAtTime(0.001, at);
+          g.gain.linearRampToValueAtTime(vol, at + attack);
+          g.gain.setValueAtTime(vol * 0.88, at + Math.max(attack, dur - 0.25));
+          g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+          osc.connect(lp); lp.connect(pan); pan.connect(g); g.connect(musicBus);
+          osc.start(at); osc.stop(at + dur + 0.05);
+        });
+      };
+
+      // Movement 1 (0:00 - 0:03): Cold Open Stomp Pulse
+      [0.0, 0.94, 1.88, 2.34, 2.81].forEach((at) => hitKick(at, 0.62, 165));
+      playBrassChord(0.05, [146.83, 220.0, 293.66, 440.0], 2.85, 0.10, 0.04);
+
+      // Movement 2 (0:03 - 0:11): High-Energy Montage Groove
+      const montageChords = [
+        { b: 73.42, c: [146.83, 220.0, 293.66, 349.23] }, // Dm
+        { b: 58.27, c: [116.54, 174.61, 233.08, 293.66] }, // Bb
+        { b: 87.31, c: [174.61, 220.0, 261.63, 349.23] }, // F
+        { b: 65.41, c: [130.81, 196.0, 261.63, 329.63] }, // C
+      ];
+      for (let i = 0; i < 17; i++) {
+        const at = 3.0 + i * beat;
+        if (at >= 11.0) break;
+        const ch = montageChords[Math.floor(i / 4) % 4];
+        hitKick(at, 0.56);
+        if (i % 2 === 1) hitClap(at, 0.25);
+        hitSubPulse(at, ch.b, beat * 0.45, 0.24);
+        hitSubPulse(at + beat * 0.5, ch.b * 2, beat * 0.35, 0.14);
+        if (i % 4 === 0) playBrassChord(at, ch.c, beat * 3.8, 0.095, 0.05);
+      }
+
+      // Movement 3 (0:11 - 0:18): Tight Tactical Pulse (minimalist breakdown)
+      for (let i = 0; i < 15; i++) {
+        const at = 11.0 + i * beat;
+        if (at >= 18.0) break;
+        const freq = i < 8 ? 73.42 : 82.41;
+        hitSubPulse(at, freq, beat * 0.32, 0.22);
+        if (i % 2 === 0) hitKick(at, 0.46, 125);
+        if (i >= 11) hitClap(at + beat * 0.5, 0.22);
+      }
+
+      // Movement 4 (0:18 - 0:26): Rising Empire Orchestral Build + Accelerating Snare Roll
+      playBrassChord(18.0, [146.83, 220.0, 293.66, 349.23], 3.8, 0.11, 0.55);
+      playBrassChord(21.9, [130.81, 196.0, 261.63, 392.00], 3.9, 0.14, 0.45);
+      for (let i = 0; i < 16; i++) {
+        const at = 18.0 + i * beat;
+        if (at >= 25.8) break;
+        hitKick(at, 0.45 + i * 0.015);
+        if (at >= 23.0) {
+          hitClap(at, 0.18 + (at - 23.0) * 0.06);
+          hitClap(at + beat * 0.5, 0.16 + (at - 23.0) * 0.06);
+        }
+      }
+
+      // Movement 5 (0:26 - 0:33): Emotional Stadium Climax Anthem
+      playBrassChord(26.0, [146.83, 293.66, 440.0, 587.33], 3.4, 0.16, 0.08);
+      playBrassChord(29.5, [174.61, 261.63, 349.23, 523.25], 3.4, 0.18, 0.06);
+      for (let i = 0; i < 15; i++) {
+        const at = 26.0 + i * beat;
+        if (at >= 32.9) break;
+        hitKick(at, 0.66, 160);
+        if (i % 2 === 1) hitClap(at, 0.30);
+        hitSubPulse(at, at < 29.5 ? 73.42 : 87.31, beat * 0.85, 0.25);
+      }
+
+      // Movement 6 (0:33 - 0:39): Clean Hero Outro Resolution & Tail-Out
+      playBrassChord(33.05, [146.83, 220.0, 293.66, 369.99, 587.33], 5.6, 0.13, 0.12);
+      musicBus.gain.setValueAtTime(0.74, 36.8);
+      musicBus.gain.linearRampToValueAtTime(0.001, TOTAL_DURATION);
+    }
+
+    // 2. Key Timestamped SFX Accents (use trailer_assets/audio/sfx/*.wav if present, else clean synth SFX)
+    const triggerCustomOrSynth = async (slotKey, url, at, gainVal, synthFn) => {
+      const sfxBuf = audioInfo[slotKey] ? await tryDecodeAudio(offline, url) : null;
+      if (sfxBuf) {
+        const src = offline.createBufferSource();
+        src.buffer = sfxBuf;
+        const g = offline.createGain();
+        g.gain.setValueAtTime(gainVal, at);
+        src.connect(g);
+        g.connect(master);
+        src.start(at);
+      } else {
+        synthFn(at);
+      }
+    };
+
+    // 0:00 — Referee Whistle + Impact Hit on Cold Open
+    await triggerCustomOrSynth('sfx_whistle', '/trailer_assets/audio/sfx/whistle_hit.wav', 0.02, 0.78, (at) => {
+      // Crisp referee pea-whistle chirp
+      const osc = offline.createOscillator();
+      const lfo = offline.createOscillator();
+      const lfoGain = offline.createGain();
+      const g = offline.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2850, at);
+      osc.frequency.linearRampToValueAtTime(3020, at + 0.18);
+      lfo.frequency.setValueAtTime(34, at);
+      lfoGain.gain.setValueAtTime(85, at);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      g.gain.setValueAtTime(0.001, at);
+      g.gain.linearRampToValueAtTime(0.16, at + 0.03);
+      g.gain.setValueAtTime(0.14, at + 0.26);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.36);
+      osc.connect(g); g.connect(master);
+      osc.start(at); lfo.start(at);
+      osc.stop(at + 0.38); lfo.stop(at + 0.38);
+
+      // Sub impact punch
+      const sub = offline.createOscillator();
+      const sg = offline.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(115, at);
+      sub.frequency.exponentialRampToValueAtTime(34, at + 0.35);
+      sg.gain.setValueAtTime(0.75, at);
+      sg.gain.exponentialRampToValueAtTime(0.001, at + 0.48);
+      sub.connect(sg); sg.connect(master);
+      sub.start(at); sub.stop(at + 0.50);
+    });
+
+    // 0:18 — Rising Whoosh into Campus Timelapse
+    await triggerCustomOrSynth('sfx_whoosh', '/trailer_assets/audio/sfx/whoosh.wav', 16.8, 0.75, (at) => {
+      const src = offline.createBufferSource();
+      src.buffer = noiseBuf;
+      const bp = offline.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(2.6, at);
+      bp.frequency.setValueAtTime(220, at);
+      bp.frequency.exponentialRampToValueAtTime(3200, at + 1.2);
+      const g = offline.createGain();
+      g.gain.setValueAtTime(0.001, at);
+      g.gain.linearRampToValueAtTime(0.32, at + 1.18);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 1.45);
+      src.connect(bp); bp.connect(g); g.connect(master);
+      src.start(at); src.stop(at + 1.5);
+    });
+
+    // 0:26–0:32.8 — Stadium Crowd Roar Swell + Fireworks Crackle
+    await triggerCustomOrSynth('sfx_crowd', '/trailer_assets/audio/sfx/crowd_fireworks.wav', 25.8, 0.75, (at) => {
+      const roar = offline.createBufferSource();
+      roar.buffer = noiseBuf;
+      roar.loop = true;
+      const bp = offline.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(620, at);
+      bp.frequency.linearRampToValueAtTime(1150, at + 4.0);
+      bp.Q.setValueAtTime(0.85, at);
+      const g = offline.createGain();
+      g.gain.setValueAtTime(0.001, at);
+      g.gain.linearRampToValueAtTime(0.28, at + 1.2);
+      g.gain.setValueAtTime(0.34, at + 4.2);
+      g.gain.linearRampToValueAtTime(0.001, at + 7.2);
+      roar.connect(bp); bp.connect(g); g.connect(master);
+      roar.start(at); roar.stop(at + 7.3);
+
+      // Fireworks pop + crackle bursts during Trophy Lift (29.7s - 32.5s)
+      [29.75, 30.25, 30.85, 31.45, 31.95, 32.35].forEach((ft) => {
+        const pop = offline.createBufferSource();
+        pop.buffer = noiseBuf;
+        const hp = offline.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2400, ft);
+        const fg = offline.createGain();
+        fg.gain.setValueAtTime(0.26, ft);
+        fg.gain.exponentialRampToValueAtTime(0.001, ft + 0.34);
+        pop.connect(hp); hp.connect(fg); fg.connect(master);
+        pop.start(ft); pop.stop(ft + 0.36);
+      });
+    });
+
+    // 0:33 — Clean Sub-Bass Impact Hit on Final Logo Reveal
+    await triggerCustomOrSynth('sfx_impact', '/trailer_assets/audio/sfx/logo_impact.wav', 33.0, 0.85, (at) => {
+      const sub = offline.createOscillator();
+      const sg = offline.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(110, at);
+      sub.frequency.exponentialRampToValueAtTime(30, at + 0.55);
+      sg.gain.setValueAtTime(0.88, at);
+      sg.gain.exponentialRampToValueAtTime(0.001, at + 1.45);
+      sub.connect(sg); sg.connect(master);
+      sub.start(at); sub.stop(at + 1.5);
+    });
+
+    const rendered = await offline.startRendering();
+    const left = rendered.getChannelData(0);
+    const right = rendered.getChannelData(1);
+
+    // Pack interleaved 16-bit PCM WAV bytes for lossless handoff to Python PyAV loudnorm (-14 LUFS) + AAC 192k
+    const numSamples = rendered.length;
+    const pcm = new Int16Array(numSamples * 2);
+    for (let i = 0; i < numSamples; i++) {
+      const l = clamp(left[i], -1, 1);
+      const r = clamp(right[i], -1, 1);
+      pcm[i * 2] = l < 0 ? l * 0x8000 : l * 0x7fff;
+      pcm[i * 2 + 1] = r < 0 ? r * 0x8000 : r * 0x7fff;
+    }
+
+    const bytes = new Uint8Array(pcm.buffer);
+    const chunks = [];
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + step)));
+    }
+    return {
+      sampleRate,
+      channels: 2,
+      numSamples,
+      pcmBase64: btoa(chunks.join('')),
+    };
+  }
+
+  // Deterministic Playwright Bridge API
+  window.__initTrailerEngine = async () => {
+    await loadAllAssets();
+    return {
+      totalDuration: TOTAL_DURATION,
+      loadedImages: Object.keys(IMGS),
+      loadedVideos: Object.keys(VIDEOS),
+    };
+  };
+
+  window.__renderAudioPcm = async () => {
+    return await renderAudioTrackBase64();
+  };
+
+  window.__renderFrameJpeg = async (t, ctaMode = 'PLAY_STORE') => {
+    // Seek active video clip if populated for this timestamp
+    if (t < 3.0 && VIDEOS.cold_open) {
+      await seekVideo(VIDEOS.cold_open, t);
+    } else if (t >= 3.0 && t < 11.0) {
+      const lt = t - 3.0;
+      const segDur = 8.0 / MONTAGE_SPORTS.length;
+      const idx = Math.min(MONTAGE_SPORTS.length - 1, Math.floor(lt / segDur));
+      const vid = VIDEOS[MONTAGE_SPORTS[idx].slot];
+      if (vid) await seekVideo(vid, lt - idx * segDur);
+    } else if (t >= 15.2 && t < 18.0 && VIDEOS.ui_showcase) {
+      await seekVideo(VIDEOS.ui_showcase, t - 15.2);
+    } else if (t >= 26.0 && t < 29.5 && VIDEOS.signing_reveal) {
+      await seekVideo(VIDEOS.signing_reveal, t - 26.0);
+    } else if (t >= 29.5 && t < 33.0 && VIDEOS.trophy_lift) {
+      await seekVideo(VIDEOS.trophy_lift, t - 29.5);
+    }
+
+    renderFrameSync(t, ctaMode);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+    return dataUrl.slice(dataUrl.indexOf(',') + 1);
+  };
+})();
+</script>
+</body>
+</html>
