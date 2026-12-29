@@ -4,11 +4,13 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Bot,
+  ChevronRight,
   Clock,
   Crown,
   Dumbbell,
   Flame,
   HeartPulse,
+  Info,
   Play,
   Shield,
   Sparkles,
@@ -91,6 +93,7 @@ export const RosterView: React.FC = () => {
   const [tacticsPaneTab, setTacticsPaneTab] = useState<'formation' | 'instructions' | 'roles'>('formation');
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
   const [dossierAthleteId, setDossierAthleteId] = useState<string | null>(null);
+  const [ruleInfoOpen, setRuleInfoOpen] = useState<boolean>(false);
   const [mentorId, setMentorId] = useState<string>('');
   const [menteeId, setMenteeId] = useState<string>('');
 
@@ -334,7 +337,7 @@ export const RosterView: React.FC = () => {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="shrink-0">
           <SportPills
             unlockedSports={franchise.unlockedSports}
             activeSportId={sportId}
@@ -342,35 +345,38 @@ export const RosterView: React.FC = () => {
               setActiveSport(id);
               setSwapSourceId(null);
               setDossierAthleteId(null);
+              setRuleInfoOpen(false);
             }}
           />
         </div>
 
-        {/* 5 Clean Zero-Scroll Squad Sub-Pages */}
-        <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-0.5 text-[11px]">
-          {([
-            { id: 'tactics', label: 'Tactics', icon: Swords },
-            { id: 'training', label: 'Training', icon: Dumbbell },
-            { id: 'camps', label: 'Camps & Mentors', icon: Flame },
-            { id: 'starters', label: `Starters (${starters.length})`, icon: Users },
-            { id: 'bench', label: `Bench (${bench.length})`, icon: ArrowLeftRight },
-          ] as const).map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-sfx="tab"
-                onClick={() => setSubTab(tab.id)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
-                  subTab === tab.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        {/* 5 Clean Zero-Scroll Squad Sub-Pages (horizontally scrollable so SportPills stay visible on every tab) */}
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center justify-end overflow-x-auto">
+          <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-900/90 p-0.5 text-[10.5px]">
+            {([
+              { id: 'tactics', label: 'Tactics', icon: Swords },
+              { id: 'training', label: 'Training', icon: Dumbbell },
+              { id: 'camps', label: 'Camps & Mentors', icon: Flame },
+              { id: 'starters', label: `Starters (${starters.length})`, icon: Users },
+              { id: 'bench', label: `Bench (${bench.length})`, icon: ArrowLeftRight },
+            ] as const).map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-sfx="tab"
+                  onClick={() => setSubTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 font-bold transition ${
+                    subTab === tab.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -378,18 +384,45 @@ export const RosterView: React.FC = () => {
       {subTab === 'tactics' && (
         <div className="grid min-h-0 flex-1 grid-cols-[1.32fr_1fr] gap-2.5 overflow-hidden">
           <section className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-1.5">
-              <div className="min-w-0">
+            <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <h2 className="truncate font-display text-base font-extrabold uppercase text-white">
                   {`${config.shortName} · ${activeFormation.name}`}
                 </h2>
-                <p className="truncate text-[10px] text-sky-300">{subRules.ruleSummary}</p>
+                <button
+                  type="button"
+                  onClick={() => setRuleInfoOpen((v) => !v)}
+                  title={subRules.ruleSummary}
+                  aria-label="Substitution & match rules"
+                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                    ruleInfoOpen
+                      ? 'border-sky-400 bg-sky-500 text-slate-950'
+                      : 'border-sky-400/40 bg-sky-500/15 text-sky-300 hover:border-sky-300 hover:text-white'
+                  }`}
+                >
+                  <Info className="h-3 w-3" />
+                </button>
               </div>
               <div className="flex shrink-0 items-center gap-1 font-mono-num text-[10px]">
                 <span className="rounded bg-slate-900 px-1.5 py-0.5 font-bold text-sky-300">{`OVR ${avgStarterOvr}`}</span>
                 <span className="rounded bg-slate-900 px-1.5 py-0.5 font-bold text-emerald-300">{`Cond ${avgCondition}%`}</span>
                 <span className="rounded bg-slate-900 px-1.5 py-0.5 font-bold text-amber-300">{`Coh ${division.cohesion ?? 68}%`}</span>
               </div>
+              {ruleInfoOpen && (
+                <div className="absolute left-3 top-full z-30 mt-1 max-w-xs rounded-xl border border-sky-400/50 bg-[#0a1222] px-3 py-2 text-[11px] leading-snug text-sky-100 shadow-2xl">
+                  <div className="flex items-start justify-between gap-2">
+                    <p>{subRules.ruleSummary}</p>
+                    <button
+                      type="button"
+                      onClick={() => setRuleInfoOpen(false)}
+                      className="shrink-0 text-slate-400 hover:text-white"
+                      aria-label="Close rule info"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Two-Layer Control: 1-Tap Assistant Coach Presets (Manual Controls Stay 100% Intact) */}
@@ -523,9 +556,9 @@ export const RosterView: React.FC = () => {
               })}
             </div>
 
-            {/* High-Contrast Bench Quick-Swap Strip */}
-            <div className="shrink-0 border-t border-sky-400/25 bg-[#0A1428] px-2.5 py-1.5">
-              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {/* High-Contrast Bench Quick-Swap Strip with right-edge scroll cue */}
+            <div className="relative shrink-0 border-t border-sky-400/25 bg-[#0A1428] py-1.5 pl-2.5 pr-6">
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-4">
                 <span className="shrink-0 text-[10px] font-black uppercase tracking-wide text-sky-200">
                   Bench ({bench.length}):
                 </span>
@@ -565,6 +598,11 @@ export const RosterView: React.FC = () => {
                   );
                 })}
               </div>
+              {bench.length > 3 && (
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-[#0A1428] via-[#0A1428]/90 to-transparent pl-5 pr-1">
+                  <ChevronRight className="h-3.5 w-3.5 text-sky-300/90" />
+                </div>
+              )}
             </div>
           </section>
 

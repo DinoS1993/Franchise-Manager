@@ -148,6 +148,7 @@ interface Match3DSceneProps {
   isPlaying: boolean;
   playbackSpeed?: number;
   onLowFpsDetected?: () => void;
+  suppressLoadingOverlay?: boolean;
 }
 
 interface VenueDimensions {
@@ -1057,6 +1058,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   isPlaying,
   playbackSpeed = 1,
   onLowFpsDetected,
+  suppressLoadingOverlay = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -5612,7 +5614,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       >
         <div className="h-1 w-40 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-sky-400 opacity-85 shadow-[0_0_18px_rgba(56,189,248,0.65)]" />
       </div>
-      {(!arenaReady || glbStatus === 'checking') && (
+      {!suppressLoadingOverlay && (!arenaReady || glbStatus === 'checking') && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#060C1A]">
           <div className="flex items-center gap-2 rounded-lg border border-sky-400/35 bg-slate-950/95 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200 shadow-lg">
             <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
@@ -5676,13 +5678,6 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               Load .glb
             </button>
           ) : null}
-        </div>
-      )}
-      {sportId === 'tennis' && (
-        <div className="pointer-events-none absolute right-2 top-12 z-10 rounded-md border border-lime-400/40 bg-[#0a1222]/90 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-lime-300">
-          {(latestEvent?.period ?? 1) >= 5
-            ? 'Rubber 5 · Deciding Doubles (2v2)'
-            : `Rubber ${Math.min(4, latestEvent?.period ?? 1)} · Singles (1v1)`}
         </div>
       )}
     </div>

@@ -21,16 +21,16 @@ export const MatchOddsBar: React.FC<MatchOddsBarProps> = ({
   const { winPct, drawPct, lossPct, allowDraws, edges } = prediction;
 
   return (
-    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
+    <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
       {/* Percentages Header */}
       <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide">
         <span className="font-mono-num text-emerald-300">
           {`${userLabel} ${winPct}%`}
         </span>
         {allowDraws && drawPct > 0 && (
-          <span className="font-mono-num text-slate-400">{`Draw ${drawPct}%`}</span>
+          <span className="font-mono-num text-slate-300">{`Draw ${drawPct}%`}</span>
         )}
-        <span className="font-mono-num text-rose-300">
+        <span className="font-mono-num text-[#FF6B6B]">
           {`${oppLabel} ${lossPct}%`}
         </span>
       </div>
@@ -38,7 +38,7 @@ export const MatchOddsBar: React.FC<MatchOddsBarProps> = ({
       {/* Segmented Probability Bar */}
       <div
         className={`flex w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-white/10 ${
-          compact ? 'h-1.5' : 'h-2.5'
+          compact ? 'h-1.5' : 'h-2'
         }`}
         aria-label={`Win ${winPct}%, ${allowDraws ? `Draw ${drawPct}%, ` : ''}Loss ${lossPct}%`}
       >
@@ -53,7 +53,7 @@ export const MatchOddsBar: React.FC<MatchOddsBarProps> = ({
           />
         )}
         <div
-          className="bg-gradient-to-r from-rose-500 to-rose-400 transition-all duration-300"
+          className="bg-[#FF6B6B] transition-all duration-300"
           style={{ width: `${lossPct}%` }}
         />
       </div>
@@ -71,16 +71,16 @@ export const MatchOddsBar: React.FC<MatchOddsBarProps> = ({
             return (
               <div
                 key={row.label}
-                className="rounded-lg border border-slate-800/90 bg-slate-950/75 px-2 py-1"
+                className="rounded-lg border border-slate-800/90 bg-slate-950/75 px-2 py-0.5"
               >
-                <p className="text-[9px] font-sans font-bold uppercase text-slate-500">
+                <p className="text-[8.5px] font-sans font-bold uppercase text-slate-400">
                   {row.label}
                 </p>
-                <p className="font-bold">
-                  <span className={ahead ? 'text-emerald-300' : behind ? 'text-rose-300' : 'text-white'}>
+                <p className="font-bold leading-tight">
+                  <span className={ahead ? 'text-emerald-300' : behind ? 'text-[#FF6B6B]' : 'text-white'}>
                     {row.u}
                   </span>
-                  <span className="mx-1 text-slate-600">vs</span>
+                  <span className="mx-1 text-slate-500">vs</span>
                   <span className="text-slate-300">{row.o}</span>
                 </p>
               </div>

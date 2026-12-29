@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crown, Pause, Play, RotateCcw, Sparkles, Trophy, X } from 'lucide-react';
+import { Crown, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { ClubIdentity } from '../../types/game';
 import { soundEngine } from '../../services/soundEngine';
 import { ClubShield } from '../shared/ClubShield';
@@ -31,14 +31,12 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   onClose,
 }) => {
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [paused, setPaused] = useState(false);
   const [runKey, setRunKey] = useState(0);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [assetStatus, setAssetStatus] = useState<string>('');
   const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
   const [devMode, setDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const pausedRef = useRef(paused);
   const elapsedMsRef = useRef(0);
 
   useEffect(() => subscribeDeveloperMode(setDevMode), []);
@@ -48,15 +46,6 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
     setQuality(next);
     setGraphicsQuality(next);
   };
-
-  useEffect(() => {
-    pausedRef.current = paused;
-    const vid = videoRef.current;
-    if (vid) {
-      if (paused) vid.pause();
-      else void vid.play().catch(() => {});
-    }
-  }, [paused]);
 
   // Option 3 Priority 1: Check for an optional HD video in /videos/ before falling back to Realistic GLB 3D
   useEffect(() => {
@@ -112,7 +101,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
       const dt = isFirstTick ? 0 : Math.min(34, Math.max(0, rawDt));
       isFirstTick = false;
 
-      if (!pausedRef.current && elapsedMsRef.current < DURATION_MS) {
+      if (elapsedMsRef.current < DURATION_MS) {
         const nextMs = Math.min(DURATION_MS, elapsedMsRef.current + dt);
         elapsedMsRef.current = nextMs;
         const nextAct: 1 | 2 | 3 = nextMs < 2450 ? 1 : nextMs < 5400 ? 2 : 3;
@@ -129,9 +118,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   }, [runKey]);
 
   const act: 1 | 2 | 3 = elapsedMs < 2450 ? 1 : elapsedMs < 5400 ? 2 : 3;
-  const progressPct = Math.min(100, (elapsedMs / DURATION_MS) * 100);
-  const currentSec = Math.floor(elapsedMs / 1000);
-  const totalSec = Math.floor(DURATION_MS / 1000);
+  const isFinished = elapsedMs >= DURATION_MS;
 
   const actLabel =
     act === 1
@@ -143,7 +130,6 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   const handleReplay = () => {
     elapsedMsRef.current = 0;
     setElapsedMs(0);
-    setPaused(false);
     setRunKey((k) => k + 1);
     const vid = videoRef.current;
     if (vid) {
@@ -176,7 +162,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
           payload={payload}
           club={club}
           elapsedMsRef={elapsedMsRef}
-          paused={paused}
+          paused={false}
           runKey={runKey}
           quality={quality}
           onAssetStatus={setAssetStatus}
@@ -228,7 +214,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
         </div>
       </div>
 
-      {/* Bottom Broadcast Lower-Third Overlay (Compact ticker keeping the 3D stage & squad unobstructed!) */}
+      {/* Bottom Broadcast Lower-Third Overlay (Zero video scrubber during playback; Replay/Continue once finished) */}
       <div className="relative z-10 mt-auto bg-gradient-to-t from-black/92 via-black/55 to-transparent px-3 pb-2 pt-3 sm:px-5 sm:pb-2.5 sm:pt-4 [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:pb-1.5 [@media(max-height:540px)]:pt-2">
         <div className="mx-auto flex max-w-3xl flex-col gap-1.5 [@media(max-height:540px)]:gap-1">
           {/* Sleek TV Lower-Third Championship Banner */}
@@ -281,8 +267,16 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
-              {act === 3 && (
+            {isFinished && (
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleReplay}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/20 [@media(max-height:540px)]:px-2 [@media(max-height:540px)]:py-1"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Replay</span>
+                </button>
                 <button
                   type="button"
                   onClick={onClose}
@@ -291,47 +285,8 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
                   <Sparkles className="h-3 w-3" />
                   <span>Continue</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          {/* Video Timeline & Playback Controls */}
-          <div className="flex items-center gap-2 text-xs text-slate-300">
-            <button
-              type="button"
-              onClick={() => setPaused((p) => !p)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
-              aria-label={paused ? 'Play ceremony' : 'Pause ceremony'}
-            >
-              {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleReplay}
-              className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10.5px] font-bold text-white transition hover:bg-white/20"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-              <span>Replay</span>
-            </button>
-
-            <div className="flex flex-1 items-center gap-2">
-              <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 transition-[width] duration-75"
-                  style={{ width: `${progressPct}%` }}
-                />
-                <span className="absolute top-0 left-[27%] h-full w-0.5 bg-black/60" />
-                <span className="absolute top-0 left-[60%] h-full w-0.5 bg-black/60" />
               </div>
-              <span className="shrink-0 whitespace-nowrap text-right font-mono text-[10.5px] text-slate-300">
-                00:0{currentSec} / 00:0{totalSec}
-              </span>
-            </div>
-
-            <span className="hidden items-center gap-1 text-[10.5px] font-semibold text-amber-300 sm:inline-flex">
-              <Trophy className="h-3 w-3" />
-              <span>Season {payload.season}</span>
-            </span>
+            )}
           </div>
         </div>
       </div>

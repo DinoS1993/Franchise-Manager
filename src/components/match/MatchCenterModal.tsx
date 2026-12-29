@@ -126,6 +126,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   };
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
   const [camMenuOpen, setCamMenuOpen] = useState(false);
+  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [rightDrawer, setRightDrawer] = useState<'commentary' | 'stats' | null>(null);
   const [shoutsOpen, setShoutsOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024
@@ -189,6 +190,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
   // Hardware Back closes floating match menus/drawers before leaving Match Center
   useEffect(() => {
     return registerBackHandler(() => {
+      if (pauseMenuOpen) {
+        setPauseMenuOpen(false);
+        return true;
+      }
       if (camMenuOpen) {
         setCamMenuOpen(false);
         return true;
@@ -203,7 +208,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
       }
       return false;
     });
-  }, [camMenuOpen, subsOpen, rightDrawer]);
+  }, [pauseMenuOpen, camMenuOpen, subsOpen, rightDrawer]);
 
   const isFinished = visibleCount >= match.events.length;
   const visibleEvents = useMemo(
@@ -795,6 +800,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             onLowFpsDetected={() => {
               if (!lowFpsDismissed) setLowFpsToastVisible(true);
             }}
+            suppressLoadingOverlay={!teamTalkDone && !isReplay && !isFinished && !playing}
           />
         )}
       </div>
@@ -815,32 +821,32 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
       {/* Safe-Area-Aware Floating Corner HUD Layer (Zero backdrop-filter over WebGL!) */}
       <div className="safe-pad-all pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-2 sm:p-2.5">
-        {/* TOP ROW: Top-Left Scoreboard + Formation | Top-Right Floating Control Pills */}
-        <div className="flex items-start justify-between gap-2">
-          {/* TOP-LEFT: Compact Broadcast Scorebug + Clock + Active Formation Tag */}
-          <div className="pointer-events-auto flex max-w-[54vw] flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#0a1222]/90 px-2.5 py-1 shadow-xl">
-              <div className="flex items-center gap-1">
+        {/* TOP ROW: Single-row Top-Left Scorebug (+ Tennis Tag) | Single-row Top-Right Floating Pills */}
+        <div className="flex items-start justify-between gap-1.5">
+          {/* TOP-LEFT: Compact Broadcast Scorebug + Clock (+ Tennis Rubber Format Pill) */}
+          <div className="pointer-events-auto flex min-w-0 max-w-[48vw] items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#0a1222]/92 px-2 py-1 shadow-xl">
+              <div className="flex min-w-0 items-center gap-1">
                 <span
                   className="h-3.5 w-1.5 shrink-0 rounded-sm"
                   style={{ backgroundColor: effectiveHomeColor }}
                 />
-                <span className="max-w-[74px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[110px]">
+                <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
                   {match.homeTeamName}
                 </span>
               </div>
-              <div className="flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
+              <div className="flex shrink-0 items-center gap-1 rounded-md bg-slate-900 px-1.5 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
                 {(config.matchFormat === 'sets' || config.matchFormat === 'club_tie') && (
-                  <span className="text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
                     {config.matchFormat === 'sets' ? 'SETS' : 'TIE'}
                   </span>
                 )}
                 <span>
-                  {liveHomeScore} – {liveAwayScore}
+                  {liveHomeScore}–{liveAwayScore}
                 </span>
               </div>
-              <div className="flex items-center gap-1">
-                <span className="max-w-[74px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[110px]">
+              <div className="flex min-w-0 items-center gap-1">
+                <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
                   {match.awayTeamName}
                 </span>
                 <span
@@ -848,7 +854,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   style={{ backgroundColor: effectiveAwayColor }}
                 />
               </div>
-              <span className="ml-0.5 rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
+              <span className="ml-0.5 shrink-0 rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
                 {isFinished ? 'FT' : latestEvent?.clock ?? 'LIVE'}
               </span>
               {match.isDerby && (
@@ -859,41 +865,24 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               )}
             </div>
 
-            {/* Active Tactical Formation Tag (inline switcher while live) */}
-            {formations.length > 1 && !isReplay && !isFinished ? (
-              <div className="relative flex items-center rounded-xl border border-slate-700/80 bg-[#0a1222]/90 px-2 py-1 shadow-lg">
-                <select
-                  value={liveFormation}
-                  onChange={(e) => handleFormationSwitch(e.target.value)}
-                  className="max-w-[110px] cursor-pointer truncate bg-transparent text-[10px] font-bold text-sky-300 outline-none sm:max-w-[140px]"
-                  aria-label="Live formation selector"
-                >
-                  {formations.map((f) => (
-                    <option key={f.id} value={f.id} className="bg-slate-950 text-slate-100">
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="hidden items-center gap-1 rounded-xl border border-slate-700/80 bg-[#0a1222]/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-300 shadow-lg sm:inline-flex">
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: config.accentColor }}
-                />
-                <span>{activeFormationLabel || competitionTag}</span>
-              </div>
+            {/* Tennis Rubber Format Tag neatly anchored beside top-left scorebug (never collides with top-right) */}
+            {config.id === 'tennis' && (
+              <span className="hidden max-w-[138px] shrink-0 truncate rounded-lg border border-lime-400/40 bg-[#0a1222]/92 px-2 py-1 text-[9.5px] font-extrabold uppercase tracking-wider text-lime-300 shadow-lg sm:inline-block">
+                {(latestEvent?.period ?? 1) >= 5
+                  ? 'R5 · Doubles'
+                  : `R${Math.min(4, latestEvent?.period ?? 1)} · Singles`}
+              </span>
             )}
           </div>
 
-          {/* TOP-RIGHT: Floating Control Pills (3D|2D, Cam ▾, Speed ▾, Stats, Subs, Pause, Mute, Close) */}
-          <div className="pointer-events-auto relative flex flex-wrap items-center justify-end gap-1">
+          {/* TOP-RIGHT: Single Unclipped Horizontal Row (3D|2D, Broadcast ▾, 1x ▾, [swap] 5, Stats, Pause) */}
+          <div className="pointer-events-auto relative flex shrink-0 flex-nowrap items-center justify-end gap-1">
             {/* Quick 3D | 2D Switch */}
-            <div className="flex items-center rounded-xl border border-slate-700/80 bg-[#0a1222]/90 p-0.5 shadow-lg">
+            <div className="flex shrink-0 items-center rounded-xl border border-slate-700/80 bg-[#0a1222]/92 p-0.5 shadow-lg">
               <button
                 type="button"
                 onClick={() => setVisualEngine('3d')}
-                className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
+                className={`inline-flex min-h-[28px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] font-extrabold transition ${
                   visualEngine === '3d'
                     ? 'bg-sky-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
@@ -906,7 +895,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               <button
                 type="button"
                 onClick={() => setVisualEngine('broadcast')}
-                className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
+                className={`inline-flex min-h-[28px] items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] font-extrabold transition ${
                   visualEngine === 'broadcast'
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
@@ -918,21 +907,23 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               </button>
             </div>
 
-            {/* Camera Dropdown (Hidden when 2D TV Broadcast is active so 3D-only options never clutter 2D) */}
+            {/* Camera Dropdown (Shortened: "Broadcast ▾", hidden in 2D mode) */}
             {visualEngine === '3d' && (
-              <div className="relative">
+              <div className="relative shrink-0">
                 <button
                   type="button"
-                  onClick={() => setCamMenuOpen((v) => !v)}
+                  onClick={() => {
+                    setPauseMenuOpen(false);
+                    setCamMenuOpen((v) => !v);
+                  }}
                   className={`inline-flex min-h-[32px] items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-bold shadow-lg transition ${
                     camMenuOpen
                       ? 'border-sky-400 bg-sky-500/25 text-sky-100'
-                      : 'border-slate-700/80 bg-[#0a1222]/90 text-slate-200 hover:border-sky-400/60 hover:text-white'
+                      : 'border-slate-700/80 bg-[#0a1222]/92 text-slate-200 hover:border-sky-400/60 hover:text-white'
                   }`}
                   title="Switch 3D Camera Angle or 2D TV Broadcast"
                 >
                   <Camera className="h-3 w-3 text-sky-400" />
-                  <span className="hidden sm:inline">Cam:</span>
                   <span>{currentCameraShortLabel}</span>
                   <ChevronDown className="h-3 w-3 opacity-80" />
                 </button>
@@ -972,146 +963,100 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
               </div>
             )}
 
-            {/* Speed Cycle Pill (0.5x / 1x / 2x / 4x / Key) */}
+            {/* Speed Cycle Pill (Shortened: "1x ▾") */}
             <button
               type="button"
               onClick={cycleSpeed}
               title="Tap to cycle playback pace: 0.5x · 1x · 2x · 4x · Key Highlights Only"
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-xl border px-2 py-1 font-mono-num text-[10px] font-extrabold shadow-lg transition ${
+              className={`inline-flex min-h-[32px] shrink-0 items-center gap-0.5 rounded-xl border px-2 py-1 font-mono-num text-[10px] font-extrabold shadow-lg transition ${
                 highlightsOnly
                   ? 'border-amber-400/75 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700/80 bg-[#0a1222]/90 text-slate-100 hover:border-sky-400/60'
+                  : 'border-slate-700/80 bg-[#0a1222]/92 text-slate-100 hover:border-sky-400/60'
               }`}
             >
-              <span className="hidden font-sans font-bold text-slate-400 sm:inline">Speed:</span>
               <span>{currentSpeedLabel}</span>
               <ChevronDown className="h-3 w-3 opacity-75" />
             </button>
 
-            {/* Stats Drawer Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                setCamMenuOpen(false);
-                if (subsOpen) toggleSubsDrawer(false);
-                setRightDrawer((cur) => (cur === 'stats' ? null : 'stats'));
-              }}
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-bold shadow-lg transition ${
-                rightDrawer === 'stats'
-                  ? 'border-sky-400 bg-sky-500 text-slate-950'
-                  : 'border-slate-700/80 bg-[#0a1222]/90 text-slate-200 hover:border-sky-400/60 hover:text-white'
-              }`}
-              title="Match Stats & Player Ratings"
-            >
-              <BarChart3 className="h-3 w-3" />
-              <span className="hidden md:inline">Stats</span>
-            </button>
-
-            {/* Subs Drawer Toggle */}
+            {/* Subs Drawer Toggle (Compact: [swap icon] 5) */}
             {!isFinished && !isReplay && (
               <button
                 type="button"
                 disabled={!canSubMore || benchPlayers.length === 0}
                 onClick={() => {
                   setCamMenuOpen(false);
+                  setPauseMenuOpen(false);
                   setRightDrawer(null);
                   if (knockedStarterId) setSelectedOutId(knockedStarterId);
                   toggleSubsDrawer();
                 }}
                 title={subRules.ruleSummary}
-                className={`inline-flex min-h-[32px] items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-bold shadow-lg transition disabled:opacity-35 ${
+                className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-bold shadow-lg transition disabled:opacity-35 ${
                   knockedStarterId && canSubMore
                     ? 'animate-pulse border-rose-400 bg-rose-600/90 text-white'
                     : subsOpen
                       ? 'border-sky-400 bg-sky-500 text-slate-950'
-                      : 'border-slate-700/80 bg-[#0a1222]/90 text-slate-200 hover:border-sky-400/60 hover:text-white'
+                      : 'border-slate-700/80 bg-[#0a1222]/92 text-slate-200 hover:border-sky-400/60 hover:text-white'
                 }`}
               >
                 <ArrowLeftRight className="h-3 w-3" />
-                <span>
+                <span className="font-mono-num">
                   {knockedStarterId && canSubMore
-                    ? 'Knock!'
+                    ? '!'
                     : subRules.maxSubs === 0
-                      ? 'Subs 0'
+                      ? '0'
                       : subRules.maxSubs === null
-                        ? 'Subs ∞'
-                        : `Subs ${subsRemaining}`}
+                        ? '∞'
+                        : `${subsRemaining}`}
                 </span>
               </button>
             )}
 
-            {/* Pause / Play */}
+            {/* Stats Drawer Toggle */}
             <button
               type="button"
-              disabled={isFinished}
               onClick={() => {
-                if (!playing) {
-                  setPeriodBreakPrompt(null);
-                  if (!teamTalkDone) setTeamTalkDone(true);
-                }
-                setPlaying((p) => !p);
+                setCamMenuOpen(false);
+                setPauseMenuOpen(false);
+                if (subsOpen) toggleSubsDrawer(false);
+                setRightDrawer((cur) => (cur === 'stats' ? null : 'stats'));
               }}
-              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-xl border border-slate-700/80 bg-[#0a1222]/90 px-2 py-1 text-slate-100 shadow-lg transition hover:border-sky-400 disabled:opacity-40"
-              title={playing ? 'Pause Match' : 'Resume Match'}
-              aria-label={playing ? 'Pause Match' : 'Resume Match'}
+              className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-bold shadow-lg transition ${
+                rightDrawer === 'stats'
+                  ? 'border-sky-400 bg-sky-500 text-slate-950'
+                  : 'border-slate-700/80 bg-[#0a1222]/92 text-slate-200 hover:border-sky-400/60 hover:text-white'
+              }`}
+              title="Match Stats & Player Ratings"
             >
-              {playing && !isFinished ? (
+              <BarChart3 className="h-3 w-3" />
+              <span className="hidden lg:inline">Stats</span>
+            </button>
+
+            {/* Pause Menu Button (Opens Pause Modal with Resume, Audio, Skip, Exit Match) */}
+            <button
+              id="match-pause-btn"
+              type="button"
+              onClick={() => {
+                setCamMenuOpen(false);
+                if (!pauseMenuOpen && playing && !isFinished) {
+                  setPlaying(false);
+                }
+                setPauseMenuOpen((v) => !v);
+              }}
+              className={`inline-flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center gap-1 rounded-xl border px-2 py-1 text-[10px] font-extrabold shadow-lg transition ${
+                pauseMenuOpen
+                  ? 'border-amber-400 bg-amber-400 text-slate-950'
+                  : 'border-slate-700/80 bg-[#0a1222]/92 text-slate-100 hover:border-sky-400'
+              }`}
+              title="Match Menu (Pause · Audio · Exit)"
+              aria-label="Match Menu"
+            >
+              {playing && !isFinished && !pauseMenuOpen ? (
                 <Pause className="h-3.5 w-3.5" />
               ) : (
                 <Play className="h-3.5 w-3.5 fill-current" />
               )}
-            </button>
-
-            {/* Skip to Full-Time (when unlocked) */}
-            {!isFinished && canSkipToEnd && (
-              <button
-                id="skip-match-btn"
-                type="button"
-                onClick={() => {
-                  setVisibleCount(match.events.length);
-                  setPeriodBreakPrompt(null);
-                  setPlaying(false);
-                }}
-                className="inline-flex min-h-[32px] items-center gap-0.5 rounded-xl bg-slate-100 px-2 py-1 text-[10px] font-extrabold text-slate-950 shadow-lg hover:bg-white"
-                title="Skip to Full-Time"
-              >
-                <SkipForward className="h-3 w-3" />
-                <span className="hidden sm:inline">Skip</span>
-              </button>
-            )}
-
-            {/* Mute Audio */}
-            <button
-              type="button"
-              data-sfx="none"
-              onClick={() => {
-                const next = soundEngine.toggleMute();
-                if (!next.muted) soundEngine.play('ui_click');
-              }}
-              className={`inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-xl border px-2 py-1 shadow-lg transition ${
-                audioMuted
-                  ? 'border-rose-500/45 bg-rose-950/90 text-rose-300 hover:text-white'
-                  : 'border-slate-700/80 bg-[#0a1222]/90 text-emerald-300 hover:border-emerald-400/60 hover:text-white'
-              }`}
-              title={audioMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
-              aria-label={audioMuted ? 'Unmute Match Audio' : 'Mute Match Audio'}
-            >
-              {audioMuted ? (
-                <VolumeX className="h-3.5 w-3.5" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5" />
-              )}
-            </button>
-
-            {/* Close Match Center */}
-            <button
-              id="close-match-modal-btn"
-              type="button"
-              onClick={onClose}
-              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-xl border border-slate-700/80 bg-[#0a1222]/90 px-2 py-1 text-slate-300 shadow-lg transition hover:border-rose-400/60 hover:text-white"
-              aria-label="Close Match Center"
-            >
-              <X className="h-4 w-4" />
+              <span className="hidden sm:inline">Pause</span>
             </button>
           </div>
         </div>
@@ -1167,9 +1112,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   <span className="font-mono-num font-extrabold">
                     <span className="text-emerald-300">{liveOdds.winPct}%</span>
                     {liveOdds.allowDraws && liveOdds.drawPct > 0 && (
-                      <span className="text-slate-400"> / {liveOdds.drawPct}%</span>
+                      <span className="text-slate-300"> / {liveOdds.drawPct}%</span>
                     )}
-                    <span className="text-rose-300"> / {liveOdds.lossPct}%</span>
+                    <span className="text-[#FF6B6B]"> / {liveOdds.lossPct}%</span>
                   </span>
                 </div>
                 <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
@@ -1184,7 +1129,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     />
                   )}
                   <div
-                    className="bg-rose-400 transition-all duration-500"
+                    className="bg-[#FF6B6B] transition-all duration-500"
                     style={{ width: `${liveOdds.lossPct}%` }}
                   />
                 </div>
@@ -1435,9 +1380,102 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             </div>
           )}
 
-          {/* Pre-Match Locker Room Team Talk + Kick Off Floating Card */}
-          {!teamTalkDone && !isReplay && !isFinished && !playing && (
-            <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-400/55 bg-[#0a1222]/94 p-2.5 shadow-2xl">
+          {/* Pause Modal (Resume, Audio Toggle, Skip to FT, Exit Match) */}
+          {pauseMenuOpen && (
+            <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-sky-400/50 bg-[#0a1222] p-3.5 shadow-2xl">
+              <div className="mb-2.5 flex items-center justify-between border-b border-slate-800 pb-2">
+                <div className="min-w-0">
+                  <p className="truncate font-display text-sm font-extrabold uppercase tracking-wider text-white">
+                    Match Paused
+                  </p>
+                  <p className="truncate text-[10px] font-semibold text-sky-300">
+                    {competitionTag}{activeFormationLabel ? ` · ${activeFormationLabel}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPauseMenuOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  aria-label="Close pause menu"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {!isFinished && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPauseMenuOpen(false);
+                      setPeriodBreakPrompt(null);
+                      if (!teamTalkDone) setTeamTalkDone(true);
+                      setPlaying(true);
+                    }}
+                    className="col-span-2 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-sky-400"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Resume Match</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-sfx="none"
+                  onClick={() => {
+                    const next = soundEngine.toggleMute();
+                    if (!next.muted) soundEngine.play('ui_click');
+                  }}
+                  className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                    audioMuted
+                      ? 'border-rose-500/45 bg-rose-950/60 text-rose-200 hover:text-white'
+                      : 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-400'
+                  }`}
+                >
+                  {audioMuted ? (
+                    <VolumeX className="h-3.5 w-3.5" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>{audioMuted ? 'Audio Off' : 'Audio On'}</span>
+                </button>
+
+                {!isFinished && canSkipToEnd ? (
+                  <button
+                    id="skip-match-btn"
+                    type="button"
+                    onClick={() => {
+                      setPauseMenuOpen(false);
+                      setVisibleCount(match.events.length);
+                      setPeriodBreakPrompt(null);
+                      setPlaying(false);
+                    }}
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-3 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-500/30"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    <span>Skip to FT</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center justify-center rounded-xl border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-[10px] font-semibold text-slate-400">
+                    {isFinished ? 'Full-Time Reached' : 'Skip unlocks at 50%'}
+                  </div>
+                )}
+
+                <button
+                  id="close-match-modal-btn"
+                  type="button"
+                  onClick={onClose}
+                  className="col-span-2 inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/50 px-3 py-1.5 text-xs font-extrabold text-rose-200 hover:bg-rose-600 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Exit Match</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Pre-Match Locker Room Team Talk + Kick Off Floating Card (Opaque solid surface — zero bleed-through) */}
+          {!pauseMenuOpen && !teamTalkDone && !isReplay && !isFinished && !playing && (
+            <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-400/60 bg-[#0a1222] p-2.5 shadow-[0_16px_44px_rgba(2,6,23,0.92)]">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
@@ -1479,7 +1517,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       );
                       setPlaying(true);
                     }}
-                    className="rounded-xl border border-amber-500/35 bg-slate-950/90 px-2 py-1.5 text-left transition hover:border-amber-400"
+                    className="rounded-xl border border-amber-500/35 bg-slate-950 px-2 py-1.5 text-left transition hover:border-amber-400"
                   >
                     <p className="truncate text-[10.5px] font-bold text-white">{opt.title}</p>
                     <p className="text-[9px] font-semibold text-amber-200/85">
@@ -1492,7 +1530,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           )}
 
           {/* Half-Time / Period-Break Auto-Pause Floating Pill */}
-          {periodBreakPrompt && !isFinished && !playing && (
+          {!pauseMenuOpen && periodBreakPrompt && !isFinished && !playing && (
             <div className="pointer-events-auto flex w-full max-w-lg items-center justify-between gap-2 rounded-2xl border border-sky-400/70 bg-[#0a1222]/94 px-3.5 py-2 shadow-2xl">
               <div className="min-w-0">
                 <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
@@ -1521,7 +1559,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           )}
 
           {/* Full-Time Floating Summary & Return / Trophy CTA */}
-          {isFinished && (
+          {!pauseMenuOpen && isFinished && (
             <div className="pointer-events-auto w-full max-w-lg space-y-2 rounded-2xl border border-sky-400/45 bg-[#0a1222]/95 p-3 shadow-2xl">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1531,7 +1569,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                         ? 'bg-emerald-500/25 text-emerald-300'
                         : userScore === oppScore
                           ? 'bg-amber-500/25 text-amber-300'
-                          : 'bg-rose-500/25 text-rose-300'
+                          : 'bg-rose-500/25 text-[#FF6B6B]'
                     }`}
                   >
                     {outcomeLabel}
@@ -1597,10 +1635,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
           )}
         </div>
 
-        {/* BOTTOM ROW: Bottom-Left Posture & Shouts | Bottom-Center Event Ticker | Bottom-Right Live Odds & Commentary */}
+        {/* BOTTOM ROW: Bottom-Left Posture/Formation/Shouts | Wide Bottom-Center Live Ticker | Bottom-Right Commentary Button */}
         <div className="flex items-end justify-between gap-2 pb-1">
-          {/* BOTTOM-LEFT: Tactical Posture (ATT | BAL | DEF) + Collapsible Shouts */}
-          <div className="pointer-events-auto flex flex-col items-start gap-1">
+          {/* BOTTOM-LEFT: Tactical Posture (ATT | BAL | DEF) + Live Formation Switcher + Collapsible Shouts */}
+          <div className="pointer-events-auto flex shrink-0 flex-col items-start gap-1">
             {shoutsOpen && !isFinished && !isReplay && (
               <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-700/80 bg-[#0a1222]/92 p-1 shadow-xl">
                 <button
@@ -1670,7 +1708,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             )}
 
             {!isFinished && !isReplay && (
-              <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-[#0a1222]/90 p-1 shadow-xl">
+              <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-[#0a1222]/92 p-1 shadow-xl">
                 {([
                   { id: 'attacking', label: 'ATT', icon: Swords },
                   { id: 'balanced', label: 'BAL', icon: Scale },
@@ -1694,6 +1732,23 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                     </button>
                   );
                 })}
+                {formations.length > 1 && (
+                  <>
+                    <div className="mx-0.5 h-4 w-px bg-slate-700/80" />
+                    <select
+                      value={liveFormation}
+                      onChange={(e) => handleFormationSwitch(e.target.value)}
+                      className="max-w-[96px] cursor-pointer truncate rounded-md bg-slate-900/90 px-1.5 py-1 text-[10px] font-bold text-sky-300 outline-none sm:max-w-[126px]"
+                      aria-label="Live formation selector"
+                    >
+                      {formations.map((f) => (
+                        <option key={f.id} value={f.id} className="bg-slate-950 text-slate-100">
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
                 <div className="mx-0.5 h-4 w-px bg-slate-700/80" />
                 <button
                   type="button"
@@ -1714,55 +1769,23 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
             )}
           </div>
 
-          {/* BOTTOM-CENTER: Slim Floating Live Commentary Ticker (when Commentary drawer is collapsed) */}
+          {/* BOTTOM-CENTER: Wide Live Commentary Ticker (reclaims ~140px with WIN ODDS moved inside drawer) */}
           {rightDrawer === null && latestEvent && teamTalkDone && !periodBreakPrompt && !isFinished && (
-            <div className="pointer-events-none hidden max-w-[36vw] items-center gap-1.5 rounded-xl border border-slate-700/75 bg-[#0a1222]/88 px-2.5 py-1.5 text-[10.5px] text-slate-100 shadow-lg md:flex">
+            <div className="pointer-events-none hidden min-w-0 flex-1 max-w-[54vw] items-center gap-1.5 rounded-xl border border-slate-700/75 bg-[#0a1222]/90 px-2.5 py-1.5 text-[10.5px] text-slate-100 shadow-lg sm:flex">
               <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-sky-400">
                 {latestEvent.clock}
               </span>
-              <span className="truncate">{latestEvent.text}</span>
+              <span className="min-w-0 flex-1 truncate">{latestEvent.text}</span>
             </div>
           )}
 
-          {/* BOTTOM-RIGHT: Compact LIVE WIN ODDS Pill + Collapsible Commentary Toggle */}
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            {liveOdds && (
-              <div className="hidden items-center gap-2 rounded-xl border border-slate-700/80 bg-[#0a1222]/90 px-2.5 py-1.5 shadow-xl sm:flex">
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                    <span>Win Odds</span>
-                    <span className="font-mono-num font-extrabold">
-                      <span className="text-emerald-300">{liveOdds.winPct}%</span>
-                      {liveOdds.allowDraws && liveOdds.drawPct > 0 && (
-                        <span className="text-slate-400">/{liveOdds.drawPct}%</span>
-                      )}
-                      <span className="text-rose-300">/{liveOdds.lossPct}%</span>
-                    </span>
-                  </div>
-                  <div className="flex h-1 w-24 overflow-hidden rounded-full bg-slate-900">
-                    <div
-                      className="bg-emerald-400 transition-all duration-500"
-                      style={{ width: `${liveOdds.winPct}%` }}
-                    />
-                    {liveOdds.allowDraws && liveOdds.drawPct > 0 && (
-                      <div
-                        className="bg-slate-500 transition-all duration-500"
-                        style={{ width: `${liveOdds.drawPct}%` }}
-                      />
-                    )}
-                    <div
-                      className="bg-rose-400 transition-all duration-500"
-                      style={{ width: `${liveOdds.lossPct}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
+          {/* BOTTOM-RIGHT: Collapsible Commentary & Win Odds Drawer Toggle */}
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 setCamMenuOpen(false);
+                setPauseMenuOpen(false);
                 if (subsOpen) toggleSubsDrawer(false);
                 setRightDrawer((cur) => (cur === 'commentary' ? null : 'commentary'));
               }}

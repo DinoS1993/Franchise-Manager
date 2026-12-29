@@ -170,13 +170,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                       ? t('header.online')
                       : t('header.demo')}
                 </span>
-                <span className="text-slate-600">•</span>
-                <span
-                  data-i18n-ignore="true"
-                  className="font-mono-num font-bold text-amber-300"
-                >
-                  T{dynasty.current.tier}
-                </span>
               </p>
             </div>
           </div>
@@ -261,9 +254,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                 </span>
               </div>
             </div>
-
-            {/* Instant 26-Language Switcher */}
-            <LanguageSwitcher variant="header" />
 
             {/* Quick Sound Mute / Unmute */}
             <button

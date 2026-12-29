@@ -292,7 +292,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                       </span>
                     </div>
 
-                    <h3 className="mt-1 font-display text-lg font-extrabold uppercase leading-tight text-white sm:text-xl">
+                    <h3 className="mt-1 font-display text-base font-extrabold uppercase leading-snug tracking-wide text-white sm:text-xl">
                       {selectedSlot.spec.officialName}
                     </h3>
 
@@ -398,7 +398,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                 No silverware matches this filter yet. Win a League or Division Cup to fill your cabinet!
               </div>
             ) : (
-              <div className="grid auto-rows-max grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="grid auto-rows-max grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
                 {visibleTrophies.map((slot) => {
                   const isSelected = selectedSlot?.spec.id === slot.spec.id;
                   return (
@@ -410,7 +410,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                         setSelectedTrophyId(slot.spec.id);
                         setInspectOpen(true);
                       }}
-                      className={`mlbb-tile group relative flex flex-col items-center gap-1.5 p-2 text-center transition ${
+                      className={`mlbb-tile group relative flex flex-col items-center gap-1.5 px-2.5 py-2.5 text-center transition ${
                         isSelected
                           ? 'border-amber-300 bg-amber-500/20 ring-1 ring-amber-400/60'
                           : slot.unlocked
@@ -432,7 +432,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                           </span>
                         )}
                       </div>
-                      <p className="line-clamp-2 min-h-[26px] w-full text-[11px] font-bold leading-tight text-white">
+                      <p className="line-clamp-2 min-h-[28px] w-full text-[11px] font-bold leading-snug text-white">
                         {slot.spec.officialName}
                       </p>
                       <span

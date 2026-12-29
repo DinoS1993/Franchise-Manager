@@ -108,7 +108,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
     },
     {
       id: '4-4-2',
-      name: '4-4-2 Classic Counter',
+      name: '4-4-2 Counter',
       description: 'Compact twin banks of four feeding a lethal strike partnership.',
       attackMod: 3,
       defenseMod: 2,
@@ -129,7 +129,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
     },
     {
       id: '3-5-2',
-      name: '3-5-2 Wingback Overload',
+      name: '3-5-2 Wingbacks',
       description: 'Dominates midfield possession with relentless overlapping wingbacks.',
       attackMod: 3,
       defenseMod: -1,
@@ -150,7 +150,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
     },
     {
       id: '5-3-2',
-      name: '5-3-2 Fortress Block',
+      name: '5-3-2 Fortress',
       description: 'Five-man defensive wall built to frustrate elite attacking clubs.',
       attackMod: -2,
       defenseMod: 6,
@@ -174,7 +174,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
   basketball: [
     {
       id: '5-out-pace',
-      name: '5-Out Pace & Space',
+      name: '5-Out Spacing',
       description: 'Maximizes 3-point spacing and driving lanes around the arc.',
       attackMod: 5,
       defenseMod: -1,
@@ -270,7 +270,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
   handball: [
     {
       id: '6-0-wall',
-      name: '6-0 European Wall',
+      name: '6-0 Euro Wall',
       description: 'Classic compact 6-meter line defense with rapid wing breaks.',
       attackMod: 2,
       defenseMod: 5,
@@ -342,7 +342,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
   tennis: [
     {
       id: 'all-court',
-      name: 'All-Court Pressure',
+      name: 'All-Court Press',
       description: 'Balanced baseline consistency with opportunistic net approaches.',
       attackMod: 3,
       defenseMod: 3,
@@ -356,7 +356,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
     },
     {
       id: 'serve-volley',
-      name: 'Serve & Volley Blitz',
+      name: 'Serve & Volley',
       description: 'Attacks the net early to shorten points and pressure returners.',
       attackMod: 5,
       defenseMod: 1,
@@ -388,7 +388,7 @@ export const SPORT_FORMATIONS: Record<SportId, FormationPreset[]> = {
     },
     {
       id: 'neutral-trap',
-      name: '1-3-1 Neutral Trap',
+      name: '1-3-1 Trap',
       description: 'Clamps down the blue line and punishes turnovers on the break.',
       attackMod: 1,
       defenseMod: 5,

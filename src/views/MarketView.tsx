@@ -499,8 +499,10 @@ export const MarketView: React.FC = () => {
                     </div>
                   </div>
                   <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
-                      remMs < 30_000 ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-900 text-amber-300'
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold ${
+                      remMs < 60_000
+                        ? 'animate-pulse border-[#FF6B6B]/65 bg-rose-500/25 text-[#FF6B6B]'
+                        : 'border-amber-500/30 bg-slate-900 text-amber-300'
                     }`}
                   >
                     <Clock className="h-3 w-3" />
