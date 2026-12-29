@@ -57,6 +57,10 @@ import {
   buildOppositionScoutReport,
   createInitialBoard,
 } from '../engine/fmSystems';
+import {
+  getSocietySurgeModifiers,
+  resolveSupporterPulse,
+} from '../engine/clubCulture';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
 import { computeStandings, getDivisionTierMeta } from '../engine/league';
 import { canPlayFreeDrawFrenzy } from '../engine/miniEvent';
@@ -184,6 +188,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const starCaptain = [...activeDivision.roster].sort((a, b) => b.overall - a.overall)[0];
   const frenzyFree = canPlayFreeDrawFrenzy(franchise, now);
+  const pulse = resolveSupporterPulse(franchise, now);
+  const activeSurge = getSocietySurgeModifiers(franchise, franchise.activeSportId, now);
 
   // -------------------------------------------------------------------------
   // ZERO-SCROLL LANDSCAPE CINEMATIC HERO LOBBY
@@ -297,6 +303,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span className="rounded-md border border-amber-400/30 bg-amber-500/15 px-1.5 py-0.5 font-mono-num font-bold text-amber-200">
                         {`+${activeDivision.prep?.attackBonus ?? 2}% ATT · +${activeDivision.prep?.defenseBonus ?? 2}% DEF`}
                       </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${pulse.meta.badgeClass}`}
+                        title={`Club Supporter Pulse (${pulse.state.score}/100) · Powered by Fan Plaza & winning runs`}
+                      >
+                        <Flame className="h-2.5 w-2.5" />
+                        <span>{`Pulse: ${pulse.meta.shortLabel}`}</span>
+                      </span>
+                      {pulse.surgeActive && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-300/65 bg-gradient-to-r from-amber-500/25 to-orange-500/25 px-1.5 py-0.5 font-extrabold text-amber-100"
+                          title={
+                            activeSurge.activeForSport
+                              ? `Cross-Sport Society Surge active from ${activeSurge.sourceSportName}: +${activeSurge.gateBonusPct}% Gate Income & +${pulse.crowdMomentumPct.toFixed(1)}% Home Momentum`
+                              : `Society Surge triggered by ${pulse.surgeSourceName} — boosting gate income & crowd momentum across all other divisions`
+                          }
+                        >
+                          <Zap className="h-2.5 w-2.5 text-amber-300" />
+                          <span>
+                            {activeSurge.activeForSport
+                              ? `Society Surge +${activeSurge.gateBonusPct}% Gate`
+                              : `Surge Live · ${formatCountdown(pulse.surgeRemainingMs)}`}
+                          </span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

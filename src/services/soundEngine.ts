@@ -61,6 +61,8 @@ class SportsSoundEngine {
   private crowdSource: AudioBufferSourceNode | null = null;
   private crowdGain: GainNode | null = null;
   private crowdActive = false;
+  private crowdPulseMultiplier = 1.0;
+  private crowdIsDerby = false;
 
   // Throttle menu click spam slightly (min 35ms between rapid clicks)
   private lastClickMs = 0;
@@ -431,7 +433,16 @@ class SportsSoundEngine {
   // Live Match Ambient Stadium Bed
   // ---------------------------------------------------------------------------
 
-  public startMatchAmbience(isDerby = false): void {
+  public setCrowdPulseMultiplier(multiplier: number): void {
+    this.crowdPulseMultiplier = Math.max(0.85, Math.min(1.5, multiplier));
+    this.syncAmbienceVolume(this.crowdIsDerby);
+  }
+
+  public startMatchAmbience(isDerby = false, pulseMultiplier?: number): void {
+    this.crowdIsDerby = isDerby;
+    if (pulseMultiplier !== undefined) {
+      this.crowdPulseMultiplier = Math.max(0.85, Math.min(1.5, pulseMultiplier));
+    }
     if (this.settings.muted || !this.settings.crowdEnabled) {
       this.stopMatchAmbience();
       return;
@@ -449,11 +460,12 @@ class SportsSoundEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = isDerby ? 680 : 520;
+    filter.frequency.value = isDerby ? 680 : 520 + (this.crowdPulseMultiplier - 1) * 240;
     filter.Q.value = 0.85;
 
     const g = ctx.createGain();
-    const target = this.getEffectiveGain(isDerby ? 0.14 : 0.09);
+    const baseLevel = isDerby ? 0.14 : 0.09;
+    const target = this.getEffectiveGain(Math.min(0.22, baseLevel * this.crowdPulseMultiplier), 'music');
     g.gain.setValueAtTime(0.0001, ctx.currentTime);
     g.gain.linearRampToValueAtTime(Math.max(0.0001, target), ctx.currentTime + 0.6);
 
@@ -465,13 +477,17 @@ class SportsSoundEngine {
     this.crowdActive = true;
   }
 
-  private syncAmbienceVolume(isDerby = false): void {
+  private syncAmbienceVolume(isDerby = this.crowdIsDerby): void {
     if (!this.crowdActive || !this.crowdGain || !this.ctx) return;
     const now = this.ctx.currentTime;
+    const baseLevel = isDerby ? 0.14 : 0.09;
     const target =
       this.settings.muted || !this.settings.crowdEnabled
         ? 0.0001
-        : Math.max(0.0001, this.getEffectiveGain(isDerby ? 0.14 : 0.09, 'music'));
+        : Math.max(
+            0.0001,
+            this.getEffectiveGain(Math.min(0.22, baseLevel * this.crowdPulseMultiplier), 'music')
+          );
     this.crowdGain.gain.cancelScheduledValues(now);
     this.crowdGain.gain.setTargetAtTime(target, now, 0.12);
   }
@@ -904,7 +920,7 @@ class SportsSoundEngine {
         this.playCrowdBurst(ctx, {
           startTime: t,
           duration: 1.85,
-          volume: vol * 0.34,
+          volume: Math.min(0.48, vol * 0.34 * this.crowdPulseMultiplier),
           startFreq: 380,
           peakFreq: 1450,
           endFreq: 620,

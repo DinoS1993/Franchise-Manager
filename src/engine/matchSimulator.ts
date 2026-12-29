@@ -1,6 +1,7 @@
 import { getSportConfig } from '../data/sports';
 import type {
   Athlete,
+  CampusDirectiveId,
   DivisionTactics,
   FocusZone,
   FranchiseState,
@@ -19,6 +20,7 @@ import type {
   TacticStyle,
 } from '../types/game';
 import { calculateMatchFinancials } from './economy';
+import { getActiveDirectiveEffects, getSocietySurgeModifiers } from './clubCulture';
 import { resolveDivisionLeadership, resolveDivisionRival } from './league';
 import { getEffectiveAthleteStats } from './playerDepth';
 import { clamp, createId, createRng, type Rng } from './rng';
@@ -226,6 +228,12 @@ export interface ComputedMatchStrengths {
   specialistActive: boolean;
   isDerby: boolean;
   dilemmaBuffLabel: string | null;
+  societySurgeActive: boolean;
+  societySurgeSourceSport?: SportId;
+  societySurgeGateBonusPct: number;
+  societySurgeLabel: string | null;
+  directiveLabel: string | null;
+  directiveId: CampusDirectiveId | null;
 }
 
 export function computeMatchTeamStrengths(params: {
@@ -237,6 +245,7 @@ export function computeMatchTeamStrengths(params: {
   overrideFormation?: string;
   overrideStarterIds?: string[];
   liveBoost?: { attackDelta: number; defenseDelta: number };
+  now?: number;
 }): ComputedMatchStrengths {
   const {
     state,
@@ -249,6 +258,7 @@ export function computeMatchTeamStrengths(params: {
     liveBoost,
   } = params;
 
+  const evalNow = params.now ?? state.updatedAt ?? Date.now();
   const division = state.sports[sportId]!;
   const userIsHome = homeTeam.isUser;
   const activeStarterIds = overrideStarterIds ?? division.starterIds;
@@ -280,6 +290,14 @@ export function computeMatchTeamStrengths(params: {
   const campAttEdge = secretCampActive ? 0.05 : 0;
   const campDefEdge = secretCampActive ? 0.05 : 0;
   const campCtrlEdge = secretCampActive ? 0.04 : 0;
+
+  // Supporter Pulse, Cross-Sport Society Surge & Weekly Campus HQ Directive
+  const surgeMods = getSocietySurgeModifiers(state, sportId, evalNow);
+  const directiveFx = getActiveDirectiveEffects(state, sportId);
+  const homePulseFactor = userIsHome
+    ? 1 + surgeMods.pulseHomeBonus + surgeMods.homeMomentumBonus
+    : 1.0;
+  const directivePrepFactor = 1 + directiveFx.matchPrepEdge;
 
   // Total Manager + FM modifiers: Training Prep, Staff Tactician, Head Coach, Analyst, Form, Condition & Deep Matchup
   const prep = division.prep;
@@ -345,6 +363,8 @@ export function computeMatchTeamStrengths(params: {
         prepAtt *
         condFactor *
         cohesionFactor *
+        directivePrepFactor *
+        homePulseFactor *
         lowTicketHomeBoost *
         hofAuraFactor *
         netMatchupMul +
@@ -354,12 +374,21 @@ export function computeMatchTeamStrengths(params: {
         prepDef *
         condFactor *
         cohesionFactor *
+        directivePrepFactor *
+        homePulseFactor *
         lowTicketHomeBoost *
         hofAuraFactor *
         netMatchupMul +
       (liveBoost?.defenseDelta ?? 0);
     const control =
-      str.control * prepCtrl * condFactor * cohesionFactor * hofAuraFactor * netMatchupMul;
+      str.control *
+      prepCtrl *
+      condFactor *
+      cohesionFactor *
+      directivePrepFactor *
+      homePulseFactor *
+      hofAuraFactor *
+      netMatchupMul;
     return { ...str, attack, defense, control, overall: (attack + defense + control) / 3 };
   };
 
@@ -421,6 +450,14 @@ export function computeMatchTeamStrengths(params: {
     dilemmaBuffLabel: secretCampActive
       ? 'Secret Camp (+5%)'
       : (dilemmaBuff?.label ?? null),
+    societySurgeActive: surgeMods.activeForSport,
+    societySurgeSourceSport: surgeMods.activeForSport ? state.supporterPulse?.surgeSourceSport : undefined,
+    societySurgeGateBonusPct: surgeMods.gateBonusPct,
+    societySurgeLabel: surgeMods.activeForSport
+      ? `Society Surge (+${surgeMods.gateBonusPct}% Gate${surgeMods.sourceSportName ? ` · ${surgeMods.sourceSportName}` : ''})`
+      : null,
+    directiveLabel: directiveFx.matchPrepEdge > 0 ? directiveFx.label : null,
+    directiveId: directiveFx.directiveId,
   };
 }
 
@@ -458,6 +495,8 @@ export function predictMatchProbability(params: {
     specialistActive,
     isDerby,
     dilemmaBuffLabel,
+    societySurgeLabel,
+    directiveLabel,
   } = computed;
 
   const delta = userStrength.overall - oppStrength.overall;
@@ -494,6 +533,12 @@ export function predictMatchProbability(params: {
   const edges: MatchOddsEdge[] = [];
   if (isDerby) {
     edges.push({ label: 'Heated Derby (+18% Gate)', tone: 'positive' });
+  }
+  if (societySurgeLabel) {
+    edges.push({ label: societySurgeLabel, tone: 'positive' });
+  }
+  if (directiveLabel) {
+    edges.push({ label: directiveLabel, tone: 'positive' });
   }
   if (dilemmaBuffLabel) {
     edges.push({ label: dilemmaBuffLabel, tone: 'positive' });
@@ -738,7 +783,22 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
       ? { ...baseConfig, allowDraws: allowDrawsOverride }
       : baseConfig;
 
-  const { homeStrength, awayStrength, userIsHome, starters, isDerby } = computeMatchTeamStrengths({
+  const {
+    homeStrength,
+    awayStrength,
+    userIsHome,
+    starters,
+    isDerby,
+    avgCond,
+    tacticCounterActive,
+    oppCounterActive,
+    activeDetailed,
+    activeTactic,
+    societySurgeActive,
+    societySurgeSourceSport,
+    societySurgeGateBonusPct,
+    directiveId,
+  } = computeMatchTeamStrengths({
     state,
     sportId,
     homeTeam,
@@ -747,6 +807,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     overrideFormation,
     overrideStarterIds,
     liveBoost,
+    now,
   });
   const activeDerby = isDerby && (mode === 'league' || mode === 'cup');
 
@@ -806,14 +867,20 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
   const baseFinancials = calculateMatchFinancials(state, sportId, userIsHome, outcome, opponent.rating);
   const derbyTicketBonus = activeDerby ? Math.round(baseFinancials.ticketIncome * 0.18) : 0;
   const derbyPrestigeBonus = activeDerby && outcome === 'win' ? 4 : 0;
-  const financials = activeDerby
-    ? {
-        ...baseFinancials,
-        ticketIncome: baseFinancials.ticketIncome + derbyTicketBonus,
-        netProfit: baseFinancials.netProfit + derbyTicketBonus,
-        prestigeDelta: baseFinancials.prestigeDelta + derbyPrestigeBonus,
-      }
-    : baseFinancials;
+  const surgeTicketBonus =
+    societySurgeActive && societySurgeGateBonusPct > 0
+      ? Math.round(baseFinancials.ticketIncome * (societySurgeGateBonusPct / 100))
+      : 0;
+  const totalTicketBonus = derbyTicketBonus + surgeTicketBonus;
+  const financials =
+    totalTicketBonus > 0 || derbyPrestigeBonus > 0
+      ? {
+          ...baseFinancials,
+          ticketIncome: baseFinancials.ticketIncome + totalTicketBonus,
+          netProfit: baseFinancials.netProfit + totalTicketBonus,
+          prestigeDelta: baseFinancials.prestigeDelta + derbyPrestigeBonus,
+        }
+      : baseFinancials;
 
   const unitLabel =
     config.matchFormat === 'sets'
@@ -843,6 +910,8 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     rng
   );
 
+  const usedFormationPreset = getFormationPreset(sportId, activeDetailed.formation);
+
   return {
     id: createId('match', rng),
     sportId,
@@ -865,6 +934,16 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     topPerformers,
     stats: resultCore.stats,
     playerRatings,
+    matchDeskMeta: {
+      avgStarterCondition: Math.round(avgCond),
+      tacticCounterActive,
+      oppCounterActive,
+      usedFormationName: usedFormationPreset.name,
+      usedTactic: activeTactic,
+      societySurgeActive,
+      societySurgeSourceSport,
+      directiveActive: directiveId,
+    },
     financials,
     playedAt: now,
   };

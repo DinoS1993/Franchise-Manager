@@ -18,10 +18,15 @@ import {
   Swords,
   Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { getLineupAverageRating } from '../engine/athlete';
+import {
+  getSocietySurgeModifiers,
+  resolveSupporterPulse,
+} from '../engine/clubCulture';
 import { ensureDivisionCup, getUserActiveCupMatch } from '../engine/cup';
 import { buildOppositionScoutReport } from '../engine/fmSystems';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
@@ -87,6 +92,8 @@ export const LeagueView: React.FC = () => {
   const nextWaitMs = getNextLeagueFixtureWaitMs(franchise, sportId, now);
 
   const oppReport = buildOppositionScoutReport(franchise, sportId);
+  const pulse = resolveSupporterPulse(franchise, now);
+  const activeSurge = getSocietySurgeModifiers(franchise, sportId, now);
   const upcomingRunIn = getUpcomingRunIn(division, 5);
   const cup = ensureDivisionCup(division);
   const activeCupTie = getUserActiveCupMatch(division);
@@ -513,7 +520,7 @@ export const LeagueView: React.FC = () => {
                 <section className="surface-card flex flex-1 flex-col justify-between rounded-2xl border border-sky-500/30 p-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 rounded bg-sky-500/20 px-2 py-0.5 text-[9.5px] font-extrabold uppercase text-sky-300">
                           {oppReport.userIsHome ? <Home className="h-3 w-3" /> : <Plane className="h-3 w-3" />}
                           {oppReport.userIsHome ? 'Home' : 'Away'}
@@ -521,6 +528,20 @@ export const LeagueView: React.FC = () => {
                         <span className="text-[10.5px] font-semibold text-slate-400">
                           {`Round ${division.currentRound} of ${totalRounds}`}
                         </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${pulse.meta.badgeClass}`}
+                        >
+                          <Flame className="h-2.5 w-2.5" />
+                          <span>{pulse.meta.shortLabel}</span>
+                        </span>
+                        {activeSurge.activeForSport && (
+                          <span className="inline-flex items-center gap-1 rounded border border-amber-300/60 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-100">
+                            <Zap className="h-2.5 w-2.5 text-amber-300" />
+                            <span>
+                              {`Society Surge +${activeSurge.gateBonusPct}% Gate${oppReport.userIsHome ? ` · +${pulse.crowdMomentumPct.toFixed(1)}% Crowd` : ''}`}
+                            </span>
+                          </span>
+                        )}
                       </div>
                       <h3 className="mt-0.5 truncate font-display text-lg font-extrabold uppercase leading-tight text-white">
                         {oppReport.userIsHome ? franchise.club.name : oppReport.opponentName}{' '}

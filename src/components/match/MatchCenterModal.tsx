@@ -34,6 +34,7 @@ import {
   computeLiveWinProbability,
   predictMatchProbability,
 } from '../../engine/matchSimulator';
+import { buildMatchDeskAnalysis, resolveSupporterPulse } from '../../engine/clubCulture';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
 import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
 import {
@@ -52,6 +53,7 @@ import { MatchPenaltyOverlay } from './MatchPenaltyOverlay';
 interface MatchCenterModalProps {
   session: ActiveMatchSession;
   onClose: () => void;
+  onNavigateTab?: (tab: 'hq' | 'campus' | 'roster' | 'market' | 'league' | 'pvp' | 'store') => void;
 }
 
 type Speed = 0.5 | 1 | 2 | 4;
@@ -79,7 +81,11 @@ const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMode; label: string; shortLabel:
   { id: 'close', label: 'Close', shortLabel: 'Close' },
 ];
 
-export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onClose }) => {
+export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
+  session,
+  onClose,
+  onNavigateTab,
+}) => {
   const {
     franchise,
     recalculateLiveMatch,
@@ -253,17 +259,22 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
     finalizedRef.current = session.committed;
   }, [session.match, session.mode, session.committed, session.force3D]);
 
-  // Manage live ambient stadium crowd bed during active match playback
+  // Manage live ambient stadium crowd bed during active match playback, scaled by Supporter Pulse
+  const pulseAudioMultiplier = useMemo(() => {
+    if (!franchise) return 1.0;
+    return resolveSupporterPulse(franchise, Date.now()).meta.audioMultiplier;
+  }, [franchise]);
+
   useEffect(() => {
     if (playing && !isFinished) {
-      soundEngine.startMatchAmbience(Boolean(match.isDerby));
+      soundEngine.startMatchAmbience(Boolean(match.isDerby), pulseAudioMultiplier);
     } else {
       soundEngine.stopMatchAmbience();
     }
     return () => {
       soundEngine.stopMatchAmbience();
     };
-  }, [playing, isFinished, match.isDerby]);
+  }, [playing, isFinished, match.isDerby, pulseAudioMultiplier]);
 
   // Play sport-specific match SFX synced to each live event (goals, baskets, cards, injuries, whistles, saves)
   useEffect(() => {
@@ -746,6 +757,26 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
         : session.mode === 'scrimmage'
           ? 'SCRIMMAGE'
           : `S${match.season} R${match.round}`;
+
+  const matchDeskReport = useMemo(() => {
+    if (!isFinished) return null;
+    const fullStatRows = buildSportMatchStatRows(match, 100, true);
+    const shoutsCount = match.events.filter(
+      (ev) => ev.type === 'tactic' && ev.text.includes('TOUCHLINE SHOUT')
+    ).length;
+    const avgStarterCond =
+      activeStarters.length > 0
+        ? Math.round(
+            activeStarters.reduce((s, a) => s + a.condition, 0) / activeStarters.length
+          )
+        : undefined;
+    return buildMatchDeskAnalysis(match, fullStatRows, {
+      subsMade: subsUsed,
+      shoutsUsed: shoutsCount,
+      formationName: activeFormationLabel,
+      avgCondition: avgStarterCond,
+    });
+  }, [isFinished, match, subsUsed, activeFormationLabel, activeStarters]);
 
   return (
     <div
@@ -1560,11 +1591,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
 
           {/* Full-Time Floating Summary & Return / Trophy CTA */}
           {!pauseMenuOpen && isFinished && (
-            <div className="pointer-events-auto w-full max-w-lg space-y-2 rounded-2xl border border-sky-400/45 bg-[#0a1222]/95 p-3 shadow-2xl">
+            <div className="pointer-events-auto max-h-[82vh] w-full max-w-xl space-y-2 overflow-y-auto rounded-2xl border border-sky-400/45 bg-[#0a1222]/96 p-3 shadow-2xl">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className={`rounded-lg px-2.5 py-0.5 font-display text-xs font-extrabold uppercase tracking-wider ${
+                    className={`shrink-0 rounded-lg px-2.5 py-0.5 font-display text-xs font-extrabold uppercase tracking-wider ${
                       userScore > oppScore
                         ? 'bg-emerald-500/25 text-emerald-300'
                         : userScore === oppScore
@@ -1574,14 +1605,14 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   >
                     {outcomeLabel}
                   </span>
-                  <span className="font-mono-num text-sm font-black text-white">
+                  <span className="truncate font-mono-num text-sm font-black text-white">
                     {match.homeTeamName} {liveHomeScore} – {liveAwayScore} {match.awayTeamName}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setRightDrawer((cur) => (cur === 'stats' ? null : 'stats'))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400"
                 >
                   <BarChart3 className="h-3 w-3" />
                   <span>Ratings</span>
@@ -1618,19 +1649,76 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                   <p className="text-[9px] text-slate-400">Prestige</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className={`w-full rounded-xl py-2.5 text-xs font-extrabold transition ${
-                  session.mode === 'cup' && session.cupStage === 'final' && userScore > oppScore
-                    ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.45)] hover:brightness-110'
-                    : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
-                }`}
-              >
-                {session.mode === 'cup' && session.cupStage === 'final' && userScore > oppScore
-                  ? 'Lift the Trophy · Watch Ceremony'
-                  : 'Return to Club HQ'}
-              </button>
+
+              {/* Compact 3-Bullet Match Desk Analysis (Telemetry-Driven, All 7 Sports) */}
+              {matchDeskReport && (
+                <div className="space-y-1.5 rounded-xl border border-slate-800/90 bg-slate-950/90 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                      Match Desk Analysis
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
+                      {config.shortName} Telemetry
+                    </span>
+                  </div>
+                  <ul className="space-y-1">
+                    {matchDeskReport.bullets.map((bullet) => {
+                      const dotClass =
+                        bullet.tone === 'positive'
+                          ? 'bg-emerald-400'
+                          : bullet.tone === 'warning'
+                            ? 'bg-amber-400'
+                            : 'bg-sky-400';
+                      const labelClass =
+                        bullet.tone === 'positive'
+                          ? 'text-emerald-300'
+                          : bullet.tone === 'warning'
+                            ? 'text-amber-300'
+                            : 'text-sky-300';
+                      return (
+                        <li
+                          key={bullet.category}
+                          className="flex items-start gap-1.5 text-[10.5px] leading-snug text-slate-200"
+                        >
+                          <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                          <span>
+                            <strong className={`font-bold ${labelClass}`}>{bullet.category}:</strong>{' '}
+                            {bullet.text}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                {matchDeskReport?.recommendedAction && onNavigateTab && !isReplay && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onNavigateTab('roster');
+                    }}
+                    className="shrink-0 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2.5 text-xs font-extrabold text-amber-200 transition hover:bg-amber-500/25"
+                  >
+                    {matchDeskReport.recommendedAction.label}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`flex-1 rounded-xl py-2.5 text-xs font-extrabold transition ${
+                    session.mode === 'cup' && session.cupStage === 'final' && userScore > oppScore
+                      ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.45)] hover:brightness-110'
+                      : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                  }`}
+                >
+                  {session.mode === 'cup' && session.cupStage === 'final' && userScore > oppScore
+                    ? 'Lift the Trophy · Watch Ceremony'
+                    : 'Return to Club HQ'}
+                </button>
+              </div>
             </div>
           )}
         </div>

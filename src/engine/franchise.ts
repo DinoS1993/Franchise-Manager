@@ -20,6 +20,11 @@ import {
   generateLiveAuctions,
   generateStaffMarket,
 } from './clubOps';
+import {
+  applyMatchToSupporterPulse,
+  createInitialSupporterPulse,
+  getActiveDirectiveEffects,
+} from './clubCulture';
 import { consumeDilemmaMatchBuff, maybeSpawnDilemma } from './dilemmas';
 import { updateClubRecordsFromMatch } from './seasonLifecycle';
 import {
@@ -290,6 +295,14 @@ export function migrateFranchiseState(
     hallOfFame: sanitizedHof,
     legacyMonumentLevel: raw.legacyMonumentLevel ?? 0,
     legendTrophies: raw.legendTrophies ?? 0,
+    supporterPulse:
+      raw.supporterPulse ??
+      createInitialSupporterPulse(
+        now,
+        nextFacilities.commercial_plaza?.level ?? 1,
+        raw.clubRecords?.currentWinStreak ?? 0
+      ),
+    hqDirective: raw.hqDirective ?? null,
     inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
     board: raw.board ?? createInitialBoard(),
     energy: raw.energy ?? createInitialEnergy(now),
@@ -355,6 +368,8 @@ export function createNewFranchise(
     hallOfFame: [],
     legacyMonumentLevel: 0,
     legendTrophies: 0,
+    supporterPulse: createInitialSupporterPulse(now, 1, 0),
+    hqDirective: null,
     inbox: createInitialInbox(club.name, now),
     board: createInitialBoard(),
     energy: createInitialEnergy(now),
@@ -462,7 +477,8 @@ export function trainDivisionAthlete(
   if (!athlete) return { ok: false, reason: 'Athlete not found.', state };
 
   const medLabLvl = state.facilities.medical_lab?.level ?? 1;
-  const res = trainAthlete(athlete, medLabLvl, now, rng);
+  const directiveFx = getActiveDirectiveEffects(state, sportId);
+  const res = trainAthlete(athlete, medLabLvl, now, rng, directiveFx.u21GrowthChanceBonus);
   if (!res.ok || !res.athlete) {
     return { ok: false, reason: res.reason, state };
   }
@@ -690,6 +706,7 @@ export function commitLeagueMatchResult(
   const medCoachLvl = state.staff?.medical_coach?.level ?? 0;
   const fitCoachLvl = state.staff?.fitness_coach?.level ?? 0;
   const coachLvl = Math.max(state.staff?.head_coach?.level ?? 0, state.staff?.tactician?.level ?? 0);
+  const directiveFx = getActiveDirectiveEffects(state, sportId);
   const userScore = matchResult.userIsHome ? matchResult.homeScore : matchResult.awayScore;
   const oppScore = matchResult.userIsHome ? matchResult.awayScore : matchResult.homeScore;
   const teamWon = userScore > oppScore;
@@ -697,7 +714,7 @@ export function commitLeagueMatchResult(
   const outcome: 'win' | 'draw' | 'loss' = teamWon ? 'win' : teamLost ? 'loss' : 'draw';
   const resultMoraleShift = teamWon ? 4 : userScore === oppScore ? 1 : -3;
   const recoveryBoost = Math.floor(medLabLvl * 0.8 + medCoachLvl * 0.7);
-  const medicalCondBonus = Math.min(8, medCoachLvl * 2 + fitCoachLvl);
+  const medicalCondBonus = Math.min(8, medCoachLvl * 2 + fitCoachLvl) + directiveFx.extraConditionRecovery;
 
   const ratingMap = new Map(
     (matchResult.playerRatings ?? []).map((r) => [r.athleteId, r])
@@ -708,7 +725,7 @@ export function commitLeagueMatchResult(
     const played = division.starterIds.includes(a.id) || Boolean(pr);
     const baseDrain = a.specialAbility === 'iron_lungs' ? -7 : -12;
     const condDelta = played
-      ? Math.min(-3, baseDrain + Math.floor(medicalCondBonus * 0.5))
+      ? Math.min(-2, baseDrain + Math.floor(medicalCondBonus * 0.5))
       : 6 + medicalCondBonus;
     const prevStats = a.seasonStats ?? {
       matches: 0,
@@ -725,8 +742,29 @@ export function commitLeagueMatchResult(
       seasonsAtClub: 1,
     };
     const inferredAssist = pr && pr.rating >= 7.6 && pr.goalsOrPoints === 0 ? 1 : 0;
+    // Youth Academy HQ Directive: U21 players who feature earn bonus match development progress
+    let u21BoostPatch: Partial<typeof a> = {};
+    if (
+      played &&
+      a.age <= 21 &&
+      directiveFx.u21GrowthChanceBonus > 0 &&
+      a.overall < a.potential &&
+      rng.chance(clamp(directiveFx.u21GrowthChanceBonus * 0.85, 0.15, 0.55))
+    ) {
+      const focusKey = a.trainingFocus ?? 'attack';
+      const curVal = a[focusKey] ?? a.overall;
+      const bumped = clamp(curVal + 1, 35, Math.min(99, a.potential));
+      if (bumped > curVal) {
+        const nextOvr = clamp(Math.round(a.overall + 0.35), a.overall, a.potential);
+        u21BoostPatch = {
+          [focusKey]: bumped,
+          overall: nextOvr,
+        };
+      }
+    }
     const baseUpdated = {
       ...a,
+      ...u21BoostPatch,
       morale: clamp(a.morale + resultMoraleShift + recoveryBoost, 40, 100),
       condition: clamp((a.condition ?? 90) + condDelta, 25, 100),
       seasonStats: pr
@@ -817,6 +855,16 @@ export function commitLeagueMatchResult(
   }
 
   const nextRecords = updateClubRecordsFromMatch(state, matchResult);
+  const pulseRes = applyMatchToSupporterPulse(state, {
+    sportId,
+    outcome,
+    userIsHome: matchResult.userIsHome,
+    isDerby: matchResult.isDerby,
+    isCupWin: false,
+    newWinStreak: nextRecords.currentWinStreak,
+    now,
+  });
+
   const clauseEval = evaluateSponsorMatchClauses(
     state.sponsor,
     outcome,
@@ -845,7 +893,7 @@ export function commitLeagueMatchResult(
   };
 
   updatedDivision.cohesion = clamp(
-    (division.cohesion ?? 68) + (userScore >= oppScore ? 2 : 1),
+    (division.cohesion ?? 68) + (userScore >= oppScore ? 2 : 1) + directiveFx.extraCohesionGain,
     30,
     100
   );
@@ -856,6 +904,7 @@ export function commitLeagueMatchResult(
     prestige: nextPrestige,
     trophies: nextTrophies,
     clubRecords: nextRecords,
+    supporterPulse: pulseRes.pulse,
     board: nextBoard,
     sponsor: nextSponsor,
     sponsorOffers: nextSponsorOffers,
@@ -873,11 +922,14 @@ export function commitLeagueMatchResult(
 
   const clauseNote =
     clauseEval.triggeredLabels.length > 0 ? ` · ${clauseEval.triggeredLabels.join(' · ')}` : '';
+  const surgeNote = pulseRes.triggeredSurge
+    ? ' · 24h Society Surge active across all other club divisions!'
+    : '';
   let withInbox = pushInboxMessage(committed, {
     category: 'match',
     sender: `${getSportConfig(sportId).shortName} Match Report`,
     subject: `${matchResult.homeTeamName} ${matchResult.homeScore}–${matchResult.awayScore} ${matchResult.awayTeamName}`,
-    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%${clauseNote}.`,
+    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%${clauseNote}${surgeNote}.`,
     timestamp: now,
   });
 

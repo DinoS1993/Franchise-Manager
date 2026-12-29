@@ -278,7 +278,11 @@ export const App: React.FC = () => {
       </div>
 
       {activeMatchSession && (
-        <MatchCenterModal session={activeMatchSession} onClose={closeActiveMatch} />
+        <MatchCenterModal
+          session={activeMatchSession}
+          onClose={closeActiveMatch}
+          onNavigateTab={setActiveTab}
+        />
       )}
       {activeCinematic?.kind === 'trophy' && (
         <TrophyCelebrationCinematic

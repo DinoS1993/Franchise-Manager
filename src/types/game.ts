@@ -563,6 +563,19 @@ export interface MatchPrediction {
   allowDraws: boolean;
 }
 
+export interface MatchDeskTelemetry {
+  avgStarterCondition: number;
+  tacticCounterActive: boolean;
+  oppCounterActive: boolean;
+  usedFormationName?: string;
+  usedTactic?: TacticStyle;
+  subsMade?: number;
+  shoutsUsed?: number;
+  societySurgeActive?: boolean;
+  societySurgeSourceSport?: SportId;
+  directiveActive?: CampusDirectiveId | null;
+}
+
 export interface MatchResult {
   id: string;
   sportId: SportId;
@@ -589,6 +602,7 @@ export interface MatchResult {
   }[];
   stats?: MatchBoxStats;
   playerRatings?: MatchPlayerRating[];
+  matchDeskMeta?: MatchDeskTelemetry;
   financials: MatchFinancials;
   playedAt: number;
 }
@@ -978,6 +992,29 @@ export interface ClubRecords {
   totalGoalsOrPoints: number;
 }
 
+export type SupporterPulseTier = 'calm' | 'energized' | 'electric' | 'fever_pitch';
+
+export interface SupporterPulseState {
+  score: number; // 0-100 club-wide crowd energy
+  tier: SupporterPulseTier;
+  surgeActiveUntil: number | null; // 24h cross-sport Society Surge expiry timestamp
+  surgeSourceSport?: SportId;
+  surgeReason?: string;
+  lastUpdatedAt: number;
+}
+
+export type CampusDirectiveId =
+  | 'recovery_priority'
+  | 'match_prep_focus'
+  | 'prospect_spotlight';
+
+export interface CampusDirectiveState {
+  directiveId: CampusDirectiveId;
+  targetSportId: SportId;
+  assignedAt: number;
+  nextChangeAt: number;
+}
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
@@ -1005,6 +1042,8 @@ export interface FranchiseState {
   hallOfFame?: HallOfFameEntry[];
   legacyMonumentLevel?: number; // Infinite post-max prestige & treasury sink!
   legendTrophies?: number; // Permanent Clash-style Legends League trophies
+  supporterPulse?: SupporterPulseState;
+  hqDirective?: CampusDirectiveState | null;
   inbox?: InboxMessage[];
   board?: BoardState;
   energy: EnergyState;

@@ -134,7 +134,9 @@ import {
   type StorageAdapter,
   type StorageMode,
 } from '../services/storage';
+import { assignHqDirective, HQ_DIRECTIVE_SPECS } from '../engine/clubCulture';
 import type {
+  CampusDirectiveId,
   ClubAssociation,
   ClubKitsConfig,
   DivisionTactics,
@@ -217,6 +219,7 @@ export interface GameContextValue {
   startUpgrade: (facilityId: FacilityId) => void;
   upgradeSubWing: (facilityId: FacilityId, subId: string) => void;
   instantFinishUpgrade: (facilityId: FacilityId) => void;
+  setCampusDirective: (directiveId: CampusDirectiveId, targetSportId: SportId) => void;
   markInboxRead: () => void;
   claimBoardGoal: (objectiveId: string) => void;
   praiseAthlete: (sportId: SportId, athleteId: string) => void;
@@ -556,6 +559,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!res.ok) return pushToast(res.reason ?? 'Sub-upgrade locked.', 'error');
       commitFranchise(evaluateBoardObjectives(res.state));
       pushToast(`Campus Department upgraded to Lv.${res.newLevel}! (+8 Prestige)`, 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const setCampusDirective = useCallback(
+    (directiveId: CampusDirectiveId, targetSportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const res = assignHqDirective(current, directiveId, targetSportId, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Could not assign HQ Directive.', 'error');
+      commitFranchise(res.state);
+      const spec = HQ_DIRECTIVE_SPECS[directiveId];
+      const sportName = getSportConfig(targetSportId).shortName;
+      pushToast(`${spec.title} assigned to ${sportName} division!`, 'success');
     },
     [commitFranchise, pushToast]
   );
@@ -1970,6 +1987,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       startUpgrade,
       upgradeSubWing,
       instantFinishUpgrade,
+      setCampusDirective,
       markInboxRead,
       claimBoardGoal,
       praiseAthlete,
@@ -2052,7 +2070,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       loadingOnlineClubs, association, loadingAssociation, pendingAd, activeCinematic, triggerCinematic, dismissCinematic,
       dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
-      toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, markInboxRead,
+      toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, setCampusDirective, markInboxRead,
       claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, signSponsorDeal, claimDailyLogin,
       claimQuest, scoutAcademy, promoteProspect, buyTarget, submitTransferOffer, setPlayerTransferListed,
       handleIncomingTransferOffer, forceRefreshMarket, sellOrRelease,

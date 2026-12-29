@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  Compass,
   Crown,
   Eye,
   GraduationCap,
@@ -24,6 +25,7 @@ import {
 import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { computeStarRating } from '../engine/athlete';
+import { HQ_DIRECTIVE_ORDER, HQ_DIRECTIVE_SPECS } from '../engine/clubCulture';
 import { ACADEMY_MATCHES_REQUIRED, canScoutAcademy } from '../engine/economy';
 import {
   FACILITY_ORDER,
@@ -48,7 +50,7 @@ import {
   type CampusStageNumber,
   type FacilityVisualTier,
 } from '../engine/facilityVisuals';
-import type { FacilityId } from '../types/game';
+import type { CampusDirectiveId, FacilityId, SportId } from '../types/game';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getFacilityBackdrop } from '../utils/venueArt';
@@ -64,7 +66,7 @@ const FACILITY_ICONS: Record<FacilityId, React.ComponentType<{ className?: strin
   analytics_hub: BarChart3,
 };
 
-type CampusRightTab = 'overview' | 'wings' | 'academy';
+type CampusRightTab = 'overview' | 'wings' | 'academy' | 'directive';
 
 export const CampusView: React.FC = () => {
   const {
@@ -73,6 +75,7 @@ export const CampusView: React.FC = () => {
     startUpgrade,
     upgradeSubWing,
     instantFinishUpgrade,
+    setCampusDirective,
     scoutAcademy,
     promoteProspect,
     triggerRewardedAd,
@@ -81,6 +84,12 @@ export const CampusView: React.FC = () => {
   const [rightTab, setRightTab] = useState<CampusRightTab>('overview');
   const [previewTier, setPreviewTier] = useState<FacilityVisualTier | null>(null);
   const [previewCampusStage, setPreviewCampusStage] = useState<CampusStageNumber | null>(null);
+  const [draftDirectiveId, setDraftDirectiveId] = useState<CampusDirectiveId>(
+    () => franchise?.hqDirective?.directiveId ?? 'recovery_priority'
+  );
+  const [draftDirectiveSport, setDraftDirectiveSport] = useState<SportId>(
+    () => franchise?.hqDirective?.targetSportId ?? franchise?.activeSportId ?? 'football'
+  );
 
   const spec = FACILITY_SPECS[selectedId];
   const prospects = franchise?.academy?.prospects ?? [];
@@ -143,6 +152,16 @@ export const CampusView: React.FC = () => {
     isVenueFacility && shownStage.tier === currentStage.tier && fac.level >= 1
       ? `${getVenueBaseCapacity(selectedId, fac.level).toLocaleString()} Seats`
       : shownStage.capacityLabel;
+
+  const activeDirective = franchise.hqDirective ?? null;
+  const activeDirectiveSpec = activeDirective ? HQ_DIRECTIVE_SPECS[activeDirective.directiveId] : null;
+  const activeDirectiveSportName = activeDirective
+    ? getSportConfig(activeDirective.targetSportId).shortName
+    : null;
+  const directiveCooldownMs =
+    activeDirective && !franchise.devFastMode
+      ? Math.max(0, activeDirective.nextChangeAt - now)
+      : 0;
 
   const handleSelectFacility = (fid: FacilityId) => {
     setSelectedId(fid);
@@ -210,7 +229,7 @@ export const CampusView: React.FC = () => {
           ))}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B101B]/60 via-transparent to-[#0B101B]/20" />
 
-          <div className="absolute left-2 top-2 z-20 flex items-center gap-1.5">
+          <div className="absolute left-2 right-2 top-2 z-20 flex items-center justify-between gap-1.5">
             {isPreviewingCampus ? (
               <button
                 type="button"
@@ -230,6 +249,24 @@ export const CampusView: React.FC = () => {
                 <span>World-Class Sports City</span>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setRightTab('directive')}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[9px] font-extrabold shadow-lg backdrop-blur-md transition ${
+                activeDirectiveSpec
+                  ? 'border-cyan-400/60 bg-slate-950/85 text-cyan-200 hover:border-cyan-300'
+                  : 'border-amber-400/50 bg-slate-950/80 text-amber-200 hover:border-amber-300'
+              }`}
+              title="Assign Weekly Campus HQ Directive"
+            >
+              <Compass className="h-3 w-3 shrink-0" />
+              <span className="max-w-[140px] truncate">
+                {activeDirectiveSpec
+                  ? `${activeDirectiveSpec.shortTag} → ${activeDirectiveSportName}`
+                  : 'Set HQ Directive'}
+              </span>
+            </button>
           </div>
 
           {FACILITY_ORDER.map((fid) => {
@@ -241,6 +278,7 @@ export const CampusView: React.FC = () => {
             const busy = rem > 0;
             const isSel = selectedId === fid;
             const stage = getFacilityStageMeta(fid, lvl);
+            const hasActiveDirective = activeDirectiveSpec?.facilityId === fid;
 
             return (
               <button
@@ -252,17 +290,27 @@ export const CampusView: React.FC = () => {
                 className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform ${
                   isSel ? 'z-20 scale-105' : 'z-10 hover:scale-105'
                 }`}
-                title={`${fSpec.name} — ${stage.stageName} (Lv.${lvl})`}
+                title={`${fSpec.name} — ${stage.stageName} (Lv.${lvl})${hasActiveDirective ? ` · Active Directive: ${activeDirectiveSportName}` : ''}`}
               >
                 <div
-                  className={`flex items-center gap-1 rounded-lg border px-1.5 py-0.5 shadow-lg ${
+                  className={`relative flex items-center gap-1 rounded-lg border px-1.5 py-0.5 shadow-lg ${
                     busy
                       ? 'border-amber-400 bg-amber-950/92 text-amber-200'
                       : isSel
                         ? 'border-sky-400 bg-slate-950/95 text-white ring-2 ring-sky-400/50'
-                        : 'border-slate-700/90 bg-slate-950/88 text-white'
+                        : hasActiveDirective
+                          ? 'border-cyan-400/80 bg-slate-950/92 text-white ring-1 ring-cyan-400/40'
+                          : 'border-slate-700/90 bg-slate-950/88 text-white'
                   }`}
                 >
+                  {hasActiveDirective && (
+                    <span
+                      className="absolute -right-1 -top-1.5 rounded bg-cyan-400 px-1 py-[1px] text-[7px] font-black uppercase leading-none text-slate-950 shadow"
+                      title={`Weekly HQ Directive active on ${activeDirectiveSportName}`}
+                    >
+                      HQ
+                    </span>
+                  )}
                   <FIcon className={`h-3 w-3 shrink-0 ${busy ? 'animate-bounce text-amber-400' : 'text-sky-400'}`} />
                   <div className="text-left leading-none">
                     <p className="whitespace-nowrap text-[9px] font-bold">{fSpec.shortName}</p>
@@ -277,10 +325,10 @@ export const CampusView: React.FC = () => {
         </div>
       </section>
 
-      {/* RIGHT: 3-Tab Facility Inspector (Overview | Sub-Wings | Youth Academy) */}
+      {/* RIGHT: 4-Tab Facility Inspector (Overview | Wings | Academy | Directive) */}
       <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl">
         {/* Right Panel Tab Strip */}
-        <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-slate-800 bg-slate-950/90 p-1.5 text-[10px]">
+        <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-slate-800 bg-slate-950/90 p-1.5 text-[10px]">
           <button
             type="button"
             data-sfx="tab"
@@ -312,7 +360,21 @@ export const CampusView: React.FC = () => {
             }`}
           >
             <GraduationCap className="h-3 w-3" />
-            <span>Academy ({prospects.length})</span>
+            <span>Academy</span>
+          </button>
+          <button
+            type="button"
+            data-sfx="tab"
+            onClick={() => setRightTab('directive')}
+            className={`relative inline-flex items-center justify-center gap-1 rounded-lg py-1 font-bold transition ${
+              rightTab === 'directive' ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Compass className="h-3 w-3" />
+            <span>Directive</span>
+            {!activeDirective && rightTab !== 'directive' && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            )}
           </button>
         </div>
 
@@ -629,6 +691,167 @@ export const CampusView: React.FC = () => {
             )}
           </div>
         )}
+
+        {/* TAB 4: WEEKLY CAMPUS HQ DIRECTIVE (Cross-Sport Resource Focus) */}
+        {rightTab === 'directive' && (() => {
+          const effectiveTargetSport = franchise.unlockedSports.includes(draftDirectiveSport)
+            ? draftDirectiveSport
+            : franchise.activeSportId;
+          const selectedDirectiveSpec = HQ_DIRECTIVE_SPECS[draftDirectiveId];
+          const isSameAsActive =
+            activeDirective?.directiveId === draftDirectiveId &&
+            activeDirective?.targetSportId === effectiveTargetSport;
+          const canAssign = directiveCooldownMs === 0 && !isSameAsActive;
+
+          return (
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="truncate font-display text-sm font-extrabold uppercase text-white">
+                    Weekly HQ Directive
+                  </h3>
+                  <p className="text-[10px] text-slate-400">
+                    Focus one Campus department onto a single sport division each week.
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 rounded-lg border px-2 py-0.5 font-mono-num text-[10px] font-bold ${
+                    directiveCooldownMs > 0
+                      ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                      : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                  }`}
+                >
+                  {directiveCooldownMs > 0 ? `Lock ${formatCountdown(directiveCooldownMs)}` : 'Ready'}
+                </span>
+              </div>
+
+              {/* Current Active Assignment Banner */}
+              <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-950/75 px-2.5 py-1.5 text-[10.5px]">
+                {activeDirectiveSpec ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-slate-300">
+                      Active:{' '}
+                      <strong className="text-cyan-300">{activeDirectiveSpec.title}</strong>
+                      {' → '}
+                      <strong className="text-white">{activeDirectiveSportName}</strong>
+                    </span>
+                    <span className="shrink-0 font-mono-num text-[9.5px] font-bold text-slate-400">
+                      {activeDirectiveSpec.facilityLabel} Lv.
+                      {franchise.facilities[activeDirectiveSpec.facilityId]?.level ?? 1}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-slate-400">
+                    No HQ Directive active yet. Pick a department and target division below.
+                  </span>
+                )}
+              </div>
+
+              {/* Scrollable Directive Cards + Division Selector */}
+              <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 pr-1">
+                <div className="space-y-1.5">
+                  {HQ_DIRECTIVE_ORDER.map((dirId) => {
+                    const dSpec = HQ_DIRECTIVE_SPECS[dirId];
+                    const facLvl = franchise.facilities[dSpec.facilityId]?.level ?? 1;
+                    const DIcon = FACILITY_ICONS[dSpec.facilityId];
+                    const picked = draftDirectiveId === dirId;
+                    const isLive = activeDirective?.directiveId === dirId;
+                    return (
+                      <button
+                        key={dirId}
+                        type="button"
+                        onClick={() => {
+                          setDraftDirectiveId(dirId);
+                          setSelectedId(dSpec.facilityId);
+                        }}
+                        className={`w-full rounded-xl border p-2 text-left transition ${
+                          picked
+                            ? 'border-cyan-400 bg-cyan-500/12 ring-1 ring-cyan-400/40'
+                            : 'border-slate-800 bg-slate-950/65 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <DIcon className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                            <span className="truncate text-xs font-extrabold text-white">
+                              {dSpec.title}
+                            </span>
+                            {isLive && (
+                              <span className="rounded bg-cyan-400/20 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-cyan-200">
+                                Live
+                              </span>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-mono-num text-[9.5px] font-bold text-slate-300">
+                            {dSpec.facilityLabel} Lv.{facLvl}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] leading-snug text-slate-300">
+                          {dSpec.summary}
+                        </p>
+                        <p className="mt-1 text-[10px] font-bold text-emerald-300">
+                          {dSpec.getBonusLabel(facLvl)}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Target Sport Division Picker */}
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2">
+                  <p className="mb-1.5 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Target Sport Division
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {franchise.unlockedSports.map((sId) => {
+                      const cfg = getSportConfig(sId);
+                      const isTarget = effectiveTargetSport === sId;
+                      const isCurrentActiveSport = activeDirective?.targetSportId === sId;
+                      return (
+                        <button
+                          key={sId}
+                          type="button"
+                          onClick={() => setDraftDirectiveSport(sId)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                            isTarget
+                              ? 'border-cyan-400 bg-cyan-500/20 text-white'
+                              : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: cfg.accentColor }}
+                          />
+                          <span>{cfg.shortName}</span>
+                          {isCurrentActiveSport && (
+                            <CheckCircle2 className="h-3 w-3 text-cyan-300" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!canAssign}
+                onClick={() => setCampusDirective(draftDirectiveId, effectiveTargetSport)}
+                className={`w-full shrink-0 rounded-xl py-2 text-xs font-extrabold transition ${
+                  canAssign
+                    ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
+                    : 'border border-slate-800 bg-slate-900 text-slate-400'
+                }`}
+              >
+                {isSameAsActive
+                  ? `${selectedDirectiveSpec.title} Active on ${getSportConfig(effectiveTargetSport).shortName}`
+                  : directiveCooldownMs > 0
+                    ? `Directive Locked · ${formatCountdown(directiveCooldownMs)}`
+                    : `Assign ${selectedDirectiveSpec.title} → ${getSportConfig(effectiveTargetSport).shortName}`}
+              </button>
+            </div>
+          );
+        })()}
       </section>
     </div>
   );

@@ -661,7 +661,8 @@ export function trainAthlete(
   athlete: Athlete,
   medicalLabLevel: number,
   now: number,
-  rng: Rng = createRng()
+  rng: Rng = createRng(),
+  u21GrowthBonus = 0
 ): TrainResult {
   const remaining = getTrainingCooldownRemainingMs(athlete, now);
   if (remaining > 0) {
@@ -684,8 +685,14 @@ export function trainAthlete(
   };
   const improvedStats: string[] = [];
 
+  const isU21 = athlete.age <= 21;
+  const youthBoost = isU21 ? clamp(u21GrowthBonus, 0, 0.55) : 0;
   const headroom = Math.max(0, athlete.potential - athlete.overall);
-  const bonusSessions = medicalLabLevel >= 3 && rng.chance(0.35 + medicalLabLevel * 0.05) ? 2 : 1;
+  const bonusSessions =
+    (medicalLabLevel >= 3 || youthBoost > 0) &&
+    rng.chance(clamp(0.35 + medicalLabLevel * 0.05 + youthBoost * 0.6, 0.1, 0.92))
+      ? 2
+      : 1;
 
   for (let i = 0; i < bonusSessions; i++) {
     // 55% chance to target the manager's chosen individual training focus!
@@ -694,7 +701,11 @@ export function trainAthlete(
         ? athlete.trainingFocus
         : rng.pick(statKeys);
     const maxCap = headroom > 0 ? 99 : Math.min(99, athlete.potential + 2);
-    const gain = headroom >= 6 && rng.chance(0.35 + medicalLabLevel * 0.05) ? 2 : 1;
+    const gain =
+      headroom >= 6 &&
+      rng.chance(clamp(0.35 + medicalLabLevel * 0.05 + youthBoost * 0.5, 0.1, 0.9))
+        ? 2
+        : 1;
     const prevVal = updated[key];
     const nextVal = clamp(prevVal + gain, 35, maxCap);
     if (nextVal > prevVal) {

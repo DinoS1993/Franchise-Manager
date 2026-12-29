@@ -10,6 +10,7 @@ import type {
   SportId,
 } from '../types/game';
 import { addSeasonPassXp } from './clubOps';
+import { applyMatchToSupporterPulse, getActiveDirectiveEffects } from './clubCulture';
 import { createInitialBoard, evaluateBoardObjectives, pushInboxMessage } from './fmSystems';
 import { simulateAiScoreline } from './league';
 import { consumeMatchEnergy, recordQuestProgress } from './retention';
@@ -376,13 +377,17 @@ export function commitCupMatchResult(
   }
 
   // Update stamina, morale, and athlete seasonStats from matchResult.playerRatings
+  const directiveFx = getActiveDirectiveEffects(state, sportId);
   const ratingMap = new Map(
     (matchResult.playerRatings ?? []).map((r) => [r.athleteId, r])
   );
   const nextRoster = division.roster.map((a) => {
     const pr = ratingMap.get(a.id);
     const played = division.starterIds.includes(a.id) || Boolean(pr);
-    const condDelta = played ? (a.specialAbility === 'iron_lungs' ? -6 : -10) : 5;
+    const rawCondDelta = played ? (a.specialAbility === 'iron_lungs' ? -6 : -10) : 5;
+    const condDelta = played
+      ? Math.min(-2, rawCondDelta + Math.round(directiveFx.extraConditionRecovery * 0.5))
+      : rawCondDelta + directiveFx.extraConditionRecovery;
     const prevStats = a.seasonStats ?? { matches: 0, goalsOrPoints: 0, stops: 0, ratingSum: 0, motm: 0 };
     return {
       ...a,
@@ -406,16 +411,28 @@ export function commitCupMatchResult(
     confidence: clamp(board.confidence + (userWon ? (targetMatch.stage === 'final' ? 6 : 2) : -2), 15, 100),
   };
 
+  const pulseRes = applyMatchToSupporterPulse(state, {
+    sportId,
+    outcome: userWon ? 'win' : 'loss',
+    userIsHome: matchResult.userIsHome,
+    isDerby: matchResult.isDerby,
+    isCupWin: userWon,
+    newWinStreak: userWon ? (state.clubRecords?.currentWinStreak ?? 0) + 1 : 0,
+    now,
+  });
+
   const committed: FranchiseState = {
     ...state,
     treasury: Math.max(0, state.treasury + matchResult.financials.netProfit + cupPrize),
     prestige: state.prestige + matchResult.financials.prestigeDelta + cupPrestige,
     trophies: nextTrophies,
     board: nextBoard,
+    supporterPulse: pulseRes.pulse,
     sports: {
       ...state.sports,
       [sportId]: {
         ...division,
+        cohesion: clamp((division.cohesion ?? 68) + directiveFx.extraCohesionGain, 30, 100),
         roster: nextRoster,
         cup: nextCup,
         lastMatchResult: matchResult,
@@ -432,6 +449,10 @@ export function commitCupMatchResult(
         ? 'Semifinal'
         : 'Cup Final';
 
+  const surgeNote = pulseRes.triggeredSurge
+    ? ' · 24h Society Surge triggered across all other club divisions!'
+    : '';
+
   const withInbox = pushInboxMessage(committed, {
     category: 'match',
     sender: `${cup.name} Committee`,
@@ -440,7 +461,7 @@ export function commitCupMatchResult(
         ? `CHAMPIONS! ${state.club.name} lift the ${cup.name}!`
         : `${cup.name} ${stageLabel}: ${matchResult.homeTeamName} ${finalHome}–${finalAway} ${matchResult.awayTeamName}`,
     body: userWon
-      ? `Advancing in the ${cup.name}! Cup bonus: €${cupPrize.toLocaleString()} · +${cupPrestige} Prestige.`
+      ? `Advancing in the ${cup.name}! Cup bonus: €${cupPrize.toLocaleString()} · +${cupPrestige} Prestige${surgeNote}`
       : `Knocked out of the ${cup.name}. ${championName ?? 'A rival club'} went on to lift the trophy.`,
     timestamp: now,
   });
