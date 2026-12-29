@@ -1525,26 +1525,21 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
 
           {/* In-Game Tactical Formation Picker Modal (Replaces native Android <select> dialog) */}
           {!pauseMenuOpen && formationMenuOpen && !isFinished && !isReplay && (
-            <div className="pointer-events-auto max-h-[78vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-sky-400/55 bg-[#0a1222] p-3 shadow-[0_18px_48px_rgba(2,6,23,0.92)]">
-              <div className="mb-2 flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                <div className="min-w-0">
-                  <p className="font-display text-xs font-extrabold uppercase tracking-wider text-sky-300">
-                    {config.shortName} · Tactical Formation
-                  </p>
-                  <p className="text-[10px] text-slate-300">
-                    Switch shape live — updates on-pitch positioning &amp; match simulation immediately.
-                  </p>
-                </div>
+            <div className="pointer-events-auto max-h-[82vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sky-400/55 bg-[#0a1222] p-2 shadow-[0_18px_48px_rgba(2,6,23,0.92)]">
+              <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+                <p className="truncate font-display text-[11px] font-extrabold uppercase tracking-wider text-sky-300">
+                  {config.shortName} · Tactical Formation
+                </p>
                 <button
                   type="button"
                   onClick={() => setFormationMenuOpen(false)}
                   aria-label="Close formation picker"
                   className="rounded-lg border border-slate-700 bg-slate-900 p-1 text-slate-300 hover:border-sky-400 hover:text-white"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 {formations.map((f) => {
                   const isActive = f.id === liveFormation;
                   return (
@@ -1555,33 +1550,33 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                         handleFormationSwitch(f.id);
                         setFormationMenuOpen(false);
                       }}
-                      className={`rounded-xl border p-2.5 text-left transition ${
+                      className={`rounded-xl border p-1.5 text-left transition ${
                         isActive
                           ? 'border-sky-400 bg-sky-500/20 ring-1 ring-sky-400/50'
                           : 'border-slate-800 bg-slate-950/90 hover:border-sky-400/60 hover:bg-slate-900'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-extrabold text-white">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[11px] font-extrabold leading-tight text-white">
                           {f.name}
                         </span>
                         {isActive && (
-                          <span className="shrink-0 rounded bg-sky-400 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-slate-950">
-                            Active
+                          <span className="shrink-0 rounded bg-sky-400 px-1 py-[1px] text-[7.5px] font-black uppercase text-slate-950">
+                            On
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-slate-300">
+                      <p className="mt-0.5 truncate text-[9px] leading-tight text-slate-300">
                         {f.description}
                       </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono-num text-[9px] font-bold">
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-200">
+                      <div className="mt-1 flex flex-wrap items-center gap-1 font-mono-num text-[8.5px] font-bold">
+                        <span className="rounded bg-amber-500/15 px-1 py-[1px] text-amber-200">
                           ATT {f.attackMod >= 0 ? `+${f.attackMod}` : f.attackMod}
                         </span>
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
+                        <span className="rounded bg-emerald-500/15 px-1 py-[1px] text-emerald-200">
                           DEF {f.defenseMod >= 0 ? `+${f.defenseMod}` : f.defenseMod}
                         </span>
-                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
+                        <span className="rounded bg-sky-500/15 px-1 py-[1px] text-sky-200">
                           CTRL {f.controlMod >= 0 ? `+${f.controlMod}` : f.controlMod}
                         </span>
                       </div>

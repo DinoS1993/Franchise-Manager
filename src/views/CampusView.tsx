@@ -335,7 +335,7 @@ export const CampusView: React.FC = () => {
       {/* RIGHT: 4-Tab Facility Inspector (Overview | Wings | Academy | Directive) */}
       <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden rounded-2xl">
         {/* Right Panel Tab Strip */}
-        <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-slate-800 bg-slate-950/90 p-1.5 text-[10px]">
+        <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-slate-800 bg-slate-950/90 p-1 text-[9.5px]">
           <button
             type="button"
             data-sfx="tab"
@@ -385,12 +385,12 @@ export const CampusView: React.FC = () => {
           </button>
         </div>
 
-        {/* TAB 1: FACILITY OVERVIEW & UPGRADE */}
+        {/* TAB 1: FACILITY OVERVIEW & UPGRADE (Pinned Upgrade CTA — always 100% visible on mobile landscape) */}
         {rightTab === 'overview' && (() => {
           const hero = getFacilityBackdrop(selectedId, shownStage.tier, franchise.club.primaryColor);
           return (
-            <div className="fm-scroll-pane flex min-h-0 flex-1 flex-col justify-between">
-              <div className="relative h-20 shrink-0 overflow-hidden border-b border-slate-800 sm:h-28">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="relative h-16 shrink-0 overflow-hidden border-b border-slate-800 lg:h-24">
                 <img
                   src={hero.imageUrl}
                   alt={spec.name}
@@ -398,101 +398,102 @@ export const CampusView: React.FC = () => {
                   className="h-full w-full object-cover"
                 />
                 <div className="absolute inset-0" style={{ background: hero.overlayGradient }} />
-                <div className="absolute inset-x-3 top-2 flex items-center justify-between gap-1">
-                  <span className={`rounded border px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${shownStage.badgeClass}`}>
+                <div className="absolute inset-x-2.5 top-1.5 flex items-center justify-between gap-1">
+                  <span className={`rounded border px-1.5 py-[1px] text-[8.5px] font-extrabold uppercase ${shownStage.badgeClass}`}>
                     {shownStage.tierLabel}
                   </span>
-                  <span className="rounded bg-slate-950/85 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-emerald-300">
+                  <span className="rounded bg-slate-950/85 px-1.5 py-[1px] font-mono-num text-[8.5px] font-bold text-emerald-300">
                     {liveHeaderCapacityLabel}
                   </span>
                 </div>
-                <div className="absolute inset-x-3 bottom-2 flex items-end justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-slate-950/85 text-sky-400">
-                      <Icon className="h-4 w-4" />
+                <div className="absolute inset-x-2.5 bottom-1.5 flex items-end justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-slate-950/85 text-sky-400">
+                      <Icon className="h-3.5 w-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-[9px] font-bold uppercase text-sky-300">{shownStage.stageName}</p>
-                      <h3 className="truncate font-display text-lg font-extrabold uppercase leading-none text-white">
+                      <p className="truncate text-[8.5px] font-bold uppercase text-sky-300">{shownStage.stageName}</p>
+                      <h3 className="truncate font-display text-base font-extrabold uppercase leading-none text-white">
                         {spec.name}
                       </h3>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-md border border-sky-400/40 bg-slate-950/90 px-2 py-0.5 font-mono-num text-[11px] font-bold text-sky-300">
+                  <span className="shrink-0 rounded-md border border-sky-400/40 bg-slate-950/90 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-300">
                     {fac.level === 0 ? 'Plot' : `Lv.${fac.level}/${spec.maxLevel}`}
                   </span>
                 </div>
               </div>
 
-              <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 p-3">
-                {/* Evolution Stage Selector (hides Plot tier once facility is constructed) */}
-                <div className="space-y-2">
-                  {(() => {
-                    const visibleTiers =
-                      fac.level >= 1
-                        ? VISUAL_TIER_THRESHOLDS.filter((t) => t.tier > 0)
-                        : VISUAL_TIER_THRESHOLDS;
-                    return (
-                      <div className={`grid gap-1 ${visibleTiers.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
-                        {visibleTiers.map((t) => {
-                          const unlocked = fac.level >= t.minLevel;
-                          const isCurrent = currentStage.tier === t.tier;
-                          const isViewing = shownStage.tier === t.tier;
-                          return (
-                            <button
-                              key={t.tier}
-                              type="button"
-                              onClick={() => setPreviewTier(isCurrent ? null : t.tier)}
-                              className={`rounded-md border px-1 py-1 text-center text-[9px] font-bold transition ${
-                                isViewing
-                                  ? 'border-sky-400 bg-sky-500/20 text-white'
-                                  : unlocked
-                                    ? 'border-slate-700 bg-slate-900/80 text-slate-300'
-                                    : 'border-slate-800/80 bg-slate-950/60 text-slate-500'
-                              }`}
-                            >
-                              {t.minLevel === 0 ? 'Plot' : `Lv.${t.minLevel}`}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
+              {/* Scrollable Middle Details so Upgrade CTA below never clips */}
+              <div className="fm-scroll-pane min-h-0 flex-1 space-y-1.5 px-2.5 py-2">
+                {(() => {
+                  const visibleTiers =
+                    fac.level >= 1
+                      ? VISUAL_TIER_THRESHOLDS.filter((t) => t.tier > 0)
+                      : VISUAL_TIER_THRESHOLDS;
+                  return (
+                    <div className={`grid gap-1 ${visibleTiers.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
+                      {visibleTiers.map((t) => {
+                        const unlocked = fac.level >= t.minLevel;
+                        const isCurrent = currentStage.tier === t.tier;
+                        const isViewing = shownStage.tier === t.tier;
+                        return (
+                          <button
+                            key={t.tier}
+                            type="button"
+                            onClick={() => setPreviewTier(isCurrent ? null : t.tier)}
+                            className={`rounded-md border px-1 py-0.5 text-center text-[9px] font-bold transition ${
+                              isViewing
+                                ? 'border-sky-400 bg-sky-500/20 text-white'
+                                : unlocked
+                                  ? 'border-slate-700 bg-slate-900/80 text-slate-300'
+                                  : 'border-slate-800/80 bg-slate-950/60 text-slate-500'
+                            }`}
+                          >
+                            {t.minLevel === 0 ? 'Plot' : `Lv.${t.minLevel}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
-                  {/* Full-Text Wrapping Architectural Perks (Zero Ellipsis Truncation) */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {shownStage.architecturalFeatures.map((feat) => (
-                      <div
-                        key={feat}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold leading-tight ${
-                          isViewingUnlockedStage
-                            ? 'border-emerald-500/35 bg-emerald-950/35 text-emerald-100'
-                            : 'border-slate-700/80 bg-slate-900/75 text-slate-300'
-                        }`}
-                      >
-                        {isViewingUnlockedStage ? (
-                          <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
-                        ) : (
-                          <Lock className="h-3 w-3 shrink-0 text-slate-500" />
-                        )}
-                        <span>{feat}</span>
-                      </div>
-                    ))}
-                  </div>
+                {/* Full-Text Wrapping Architectural Perks (Zero Ellipsis Truncation) */}
+                <div className="flex flex-wrap gap-1">
+                  {shownStage.architecturalFeatures.map((feat) => (
+                    <div
+                      key={feat}
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold leading-tight ${
+                        isViewingUnlockedStage
+                          ? 'border-emerald-500/35 bg-emerald-950/35 text-emerald-100'
+                          : 'border-slate-700/80 bg-slate-900/75 text-slate-300'
+                      }`}
+                    >
+                      {isViewingUnlockedStage ? (
+                        <CheckCircle2 className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <Lock className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                      )}
+                      <span>{feat}</span>
+                    </div>
+                  ))}
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-2.5 py-2 text-[11px] text-slate-200">
-                  <p className="line-clamp-2 text-[10px] text-slate-400">{spec.description}</p>
-                  <p className="mt-1 font-semibold text-sky-300">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-2.5 py-1.5 text-[10.5px] text-slate-200">
+                  <p className="line-clamp-2 text-[9.5px] leading-snug text-slate-400">{spec.description}</p>
+                  <p className="mt-0.5 font-semibold text-sky-300">
                     Core Effect: {getFacilityEffectLabel(selectedId, fac.level)}
                   </p>
                 </div>
+              </div>
 
+              {/* Pinned Bottom Upgrade / Construction Footer (Always 100% Visible) */}
+              <div className="shrink-0 border-t border-slate-800/80 bg-slate-950/85 px-2.5 py-2">
                 {isUpgrading ? (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10.5px]">
                       <span className="inline-flex items-center gap-1 font-bold text-amber-300">
-                        <Clock className="h-3.5 w-3.5" />
+                        <Clock className="h-3 w-3" />
                         <span>{`Upgrading to Lv.${fac.level + 1}`}</span>
                       </span>
                       <span className="font-mono-num font-bold text-white">{formatCountdown(remainingMs)}</span>
@@ -511,18 +512,18 @@ export const CampusView: React.FC = () => {
                             selectedId
                           )
                         }
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 py-1.5 text-[11px] font-bold text-amber-200"
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 py-1 text-[10.5px] font-bold text-amber-200"
                       >
-                        <Tv className="h-3.5 w-3.5" />
+                        <Tv className="h-3 w-3" />
                         <span>-30m (Ad)</span>
                       </button>
                       <button
                         type="button"
                         disabled={franchise.tokens < tokenFinishCost}
                         onClick={() => instantFinishUpgrade(selectedId)}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-sky-500 py-1.5 text-[11px] font-bold text-slate-950 disabled:opacity-40"
+                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-sky-500 py-1 text-[10.5px] font-bold text-slate-950 disabled:opacity-40"
                       >
-                        <Coins className="h-3.5 w-3.5" />
+                        <Coins className="h-3 w-3" />
                         <span>{`Finish (${tokenFinishCost}T)`}</span>
                       </button>
                     </div>
@@ -539,13 +540,13 @@ export const CampusView: React.FC = () => {
                         : 'border border-slate-800 bg-slate-900 text-slate-500'
                     }`}
                   >
-                    <ArrowUpCircle className="h-4 w-4" />
-                    <span>
+                    <ArrowUpCircle className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
                       {`${fac.level === 0 ? 'Construct' : `Upgrade to Lv.${fac.level + 1}`} · ${formatCurrency(cost, true)} (${formatCountdown(durationMs)})`}
                     </span>
                   </button>
                 ) : (
-                  <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 py-2 text-center text-xs font-bold text-amber-200">
+                  <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 py-1.5 text-center text-xs font-bold text-amber-200">
                     Iconic Max Level Reached!
                   </div>
                 )}
