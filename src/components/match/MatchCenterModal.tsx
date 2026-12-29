@@ -35,6 +35,7 @@ import {
   predictMatchProbability,
 } from '../../engine/matchSimulator';
 import { buildMatchDeskAnalysis, resolveSupporterPulse } from '../../engine/clubCulture';
+import { getDoctrineEffects } from '../../engine/clubDepthPhase2';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
 import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
 import {
@@ -535,10 +536,23 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     window.setTimeout(() => {
       setActiveShout((prev) => (prev === shout ? null : prev));
     }, 14_000);
+    const shoutBonus = getDoctrineEffects(franchise?.doctrine).shoutBonusPoint;
     const attGain =
-      shout === 'push_forward' ? 5 : shout === 'demand_more' ? 4 : shout === 'calm_control' ? 2 : 0;
+      shout === 'push_forward'
+        ? 5 + shoutBonus
+        : shout === 'demand_more'
+          ? 4 + shoutBonus
+          : shout === 'calm_control'
+            ? 2
+            : 0;
     const defGain =
-      shout === 'tighten_up' ? 5 : shout === 'calm_control' ? 4 : shout === 'demand_more' ? 2 : 0;
+      shout === 'tighten_up'
+        ? 5 + shoutBonus
+        : shout === 'calm_control'
+          ? 4 + shoutBonus
+          : shout === 'demand_more'
+            ? 2
+            : 0;
     const nextAtt = attackDelta + attGain;
     const nextDef = defenseDelta + defGain;
     setAttackDelta(nextAtt);

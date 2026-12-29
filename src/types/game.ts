@@ -234,6 +234,7 @@ export interface Athlete {
   benchedStreak?: number;
   contract?: AthleteContractTerms;
   specialAbility?: SpecialAbilityId;
+  traits?: AthleteTraitId[];
   jerseyNumber?: number;
   personality?: AthletePersonality;
   playerRole?: string;
@@ -689,7 +690,8 @@ export interface SportDivisionState {
   divisionTier: number;
   currentRound: number;
   nextScheduledMatchAt?: number;
-  cohesion?: number; // 0–100% FM Team Cohesion
+  cohesion?: number; // 0–100% Team Cohesion
+  unitSync?: Record<string, UnitSyncSlot>;
   tactic: TacticStyle;
   detailedTactics?: DivisionTactics;
   prep?: TrainingPrepState;
@@ -1015,6 +1017,92 @@ export interface CampusDirectiveState {
   nextChangeAt: number;
 }
 
+export type AthleteTraitId =
+  | 'clutch_composure'
+  | 'tireless_motor'
+  | 'set_piece_architect'
+  | 'rim_protector'
+  | 'net_enforcer'
+  | 'crowd_catalyst'
+  | 'big_match_temperament'
+  | 'press_breaker'
+  | 'transition_spark'
+  | 'baseline_grinder'
+  | 'crease_guardian'
+  | 'locker_room_anchor';
+
+export interface UnitSyncSlot {
+  score: number; // 0-100% unit familiarity
+  matchesTogether: number;
+  memberSignature: string;
+}
+
+export interface RivalryMatchSnapshot {
+  sportId: SportId;
+  userScore: number;
+  oppScore: number;
+  outcome: 'W' | 'D' | 'L';
+  playedAt: number;
+}
+
+export interface RivalryLedgerEntry {
+  key: string;
+  clubName: string;
+  shortCode: string;
+  primaryColor: string;
+  wins: number;
+  draws: number;
+  losses: number;
+  currentStreak: number; // positive = user win streak, negative = user loss streak
+  lastThree: RivalryMatchSnapshot[];
+  lastPlayedAt: number;
+}
+
+export type DoctrinePillarId =
+  | 'sporting_identity'
+  | 'campus_architecture'
+  | 'club_commerce';
+
+export type DoctrinePerkId =
+  | 'touchline_authority'
+  | 'unit_cohesion_protocol'
+  | 'big_game_mentality'
+  | 'rapid_blueprints'
+  | 'eco_efficient_works'
+  | 'master_complex'
+  | 'premium_partnerships'
+  | 'matchday_hospitality'
+  | 'global_merchandising';
+
+export interface PresidentDoctrineState {
+  unlockedPerks: DoctrinePerkId[];
+}
+
+export interface SeasonHonorArchiveEntry {
+  id: string;
+  season: number;
+  sportId: SportId;
+  divisionTier: number;
+  userRank: number;
+  mvpName: string;
+  mvpStatLine: string;
+  topPerformerName: string;
+  topPerformerStatLine: string;
+  youngStarName?: string;
+  recordedAt: number;
+}
+
+export interface SeasonRolloverReveal {
+  sportId: SportId;
+  completedSeason: number;
+  nextSeason: number;
+  userRank: number;
+  prizeMoney: number;
+  prestigeBonus: number;
+  honor: SeasonHonorArchiveEntry;
+  intakeProspects: YouthProspect[];
+}
+
 export interface FranchiseState {
   schemaVersion: number;
   club: ClubIdentity;
@@ -1044,6 +1132,9 @@ export interface FranchiseState {
   legendTrophies?: number; // Permanent Clash-style Legends League trophies
   supporterPulse?: SupporterPulseState;
   hqDirective?: CampusDirectiveState | null;
+  rivalryLedger?: Record<string, RivalryLedgerEntry>;
+  doctrine?: PresidentDoctrineState;
+  seasonHonorsArchive?: SeasonHonorArchiveEntry[];
   inbox?: InboxMessage[];
   board?: BoardState;
   energy: EnergyState;

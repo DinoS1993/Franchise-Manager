@@ -27,6 +27,7 @@ import {
   getSocietySurgeModifiers,
   resolveSupporterPulse,
 } from '../engine/clubCulture';
+import { detectCrossSportGrudge } from '../engine/clubDepthPhase2';
 import { ensureDivisionCup, getUserActiveCupMatch } from '../engine/cup';
 import { buildOppositionScoutReport } from '../engine/fmSystems';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
@@ -94,6 +95,9 @@ export const LeagueView: React.FC = () => {
   const oppReport = buildOppositionScoutReport(franchise, sportId);
   const pulse = resolveSupporterPulse(franchise, now);
   const activeSurge = getSocietySurgeModifiers(franchise, sportId, now);
+  const activeGrudge = oppReport
+    ? detectCrossSportGrudge(franchise, oppReport.opponentName, sportId)
+    : null;
   const upcomingRunIn = getUpcomingRunIn(division, 5);
   const cup = ensureDivisionCup(division);
   const activeCupTie = getUserActiveCupMatch(division);
@@ -540,6 +544,15 @@ export const LeagueView: React.FC = () => {
                             <span>
                               {`Society Surge +${activeSurge.gateBonusPct}% Gate${oppReport.userIsHome ? ` · +${pulse.crowdMomentumPct.toFixed(1)}% Crowd` : ''}`}
                             </span>
+                          </span>
+                        )}
+                        {activeGrudge?.active && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded border border-rose-400/70 bg-rose-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold text-rose-100"
+                            title={activeGrudge.summary}
+                          >
+                            <Swords className="h-2.5 w-2.5 text-rose-300" />
+                            <span>Cross-Sport Grudge</span>
                           </span>
                         )}
                       </div>

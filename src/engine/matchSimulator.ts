@@ -20,7 +20,17 @@ import type {
   TacticStyle,
 } from '../types/game';
 import { calculateMatchFinancials } from './economy';
-import { getActiveDirectiveEffects, getSocietySurgeModifiers } from './clubCulture';
+import {
+  getActiveDirectiveEffects,
+  getSocietySurgeModifiers,
+  resolveSupporterPulse,
+} from './clubCulture';
+import {
+  computeDivisionUnitSync,
+  computeSquadTraitMatchImpact,
+  detectCrossSportGrudge,
+  getDoctrineEffects,
+} from './clubDepthPhase2';
 import { resolveDivisionLeadership, resolveDivisionRival } from './league';
 import { getEffectiveAthleteStats } from './playerDepth';
 import { clamp, createId, createRng, type Rng } from './rng';
@@ -234,6 +244,12 @@ export interface ComputedMatchStrengths {
   societySurgeLabel: string | null;
   directiveLabel: string | null;
   directiveId: CampusDirectiveId | null;
+  unitSyncAvg: number;
+  unitSyncLabel: string | null;
+  traitHighlightLabel: string | null;
+  grudgeActive: boolean;
+  grudgeSummary: string | null;
+  doctrineBigMatchActive: boolean;
 }
 
 export function computeMatchTeamStrengths(params: {
@@ -246,6 +262,7 @@ export function computeMatchTeamStrengths(params: {
   overrideStarterIds?: string[];
   liveBoost?: { attackDelta: number; defenseDelta: number };
   now?: number;
+  isCupMode?: boolean;
 }): ComputedMatchStrengths {
   const {
     state,
@@ -333,6 +350,25 @@ export function computeMatchTeamStrengths(params: {
   const hofAuraFactor = 1 + Math.min(0.1, (state.hallOfFame?.length ?? 0) * 0.01);
   const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.03 : 1.0;
 
+  // Phase 2: Sport-specific Unit Sync, Original Athlete Traits, Cross-Sport Grudge & President's Doctrine
+  const unitSyncState = computeDivisionUnitSync({
+    ...division,
+    starterIds: activeStarterIds,
+  });
+  const unitSyncFactor = 1 + unitSyncState.matchBonus;
+  const grudgeInfo = detectCrossSportGrudge(state, oppTeam.name, sportId);
+  const resolvedPulse = resolveSupporterPulse(state, evalNow);
+  const traitImpact = computeSquadTraitMatchImpact(starters, {
+    userIsHome,
+    isDerby,
+    isCup: Boolean(params.isCupMode),
+    isGrudge: grudgeInfo.active,
+    pulseTier: resolvedPulse.state.tier,
+  });
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  const isBigMatch = isDerby || Boolean(params.isCupMode) || grudgeInfo.active;
+  const doctrineBigMatchFactor = isBigMatch ? 1 + doctrineFx.bigMatchEdge : 1.0;
+
   // Divide out basic mentality counter already applied in computeUserStrength so we don't double-count
   const rawBaseCounter = getTacticCounterBonus(activeTactic, oppTeam.tactic);
   const netMatchupMul = matchup.tacticalMultiplier / rawBaseCounter;
@@ -359,34 +395,40 @@ export function computeMatchTeamStrengths(params: {
       captainCtrlEdge +
       campCtrlEdge;
     const attack =
-      str.attack *
+      (str.attack + traitImpact.att) *
         prepAtt *
         condFactor *
         cohesionFactor *
+        unitSyncFactor *
         directivePrepFactor *
         homePulseFactor *
+        doctrineBigMatchFactor *
         lowTicketHomeBoost *
         hofAuraFactor *
         netMatchupMul +
       (liveBoost?.attackDelta ?? 0);
     const defense =
-      str.defense *
+      (str.defense + traitImpact.def) *
         prepDef *
         condFactor *
         cohesionFactor *
+        unitSyncFactor *
         directivePrepFactor *
         homePulseFactor *
+        doctrineBigMatchFactor *
         lowTicketHomeBoost *
         hofAuraFactor *
         netMatchupMul +
       (liveBoost?.defenseDelta ?? 0);
     const control =
-      str.control *
+      (str.control + traitImpact.ctrl) *
       prepCtrl *
       condFactor *
       cohesionFactor *
+      unitSyncFactor *
       directivePrepFactor *
       homePulseFactor *
+      doctrineBigMatchFactor *
       hofAuraFactor *
       netMatchupMul;
     return { ...str, attack, defense, control, overall: (attack + defense + control) / 3 };
@@ -424,7 +466,8 @@ export function computeMatchTeamStrengths(params: {
 
   const userStrength = userIsHome ? homeStrength : awayStrength;
   const oppStrength = userIsHome ? awayStrength : homeStrength;
-  const traitCount = starters.filter((a) => Boolean(a.specialAbility)).length;
+  const traitCount =
+    starters.filter((a) => Boolean(a.specialAbility)).length + traitImpact.traitHits;
 
   return {
     homeStrength,
@@ -458,6 +501,15 @@ export function computeMatchTeamStrengths(params: {
       : null,
     directiveLabel: directiveFx.matchPrepEdge > 0 ? directiveFx.label : null,
     directiveId: directiveFx.directiveId,
+    unitSyncAvg: unitSyncState.averageScore,
+    unitSyncLabel:
+      unitSyncState.averageScore >= 72
+        ? `Unit Sync ${unitSyncState.averageScore}%`
+        : null,
+    traitHighlightLabel: traitImpact.highlightLabel,
+    grudgeActive: grudgeInfo.active,
+    grudgeSummary: grudgeInfo.summary ?? null,
+    doctrineBigMatchActive: isBigMatch && doctrineFx.bigMatchEdge > 0,
   };
 }
 
@@ -497,6 +549,10 @@ export function predictMatchProbability(params: {
     dilemmaBuffLabel,
     societySurgeLabel,
     directiveLabel,
+    unitSyncLabel,
+    traitHighlightLabel,
+    grudgeActive,
+    doctrineBigMatchActive,
   } = computed;
 
   const delta = userStrength.overall - oppStrength.overall;
@@ -531,6 +587,9 @@ export function predictMatchProbability(params: {
   }
 
   const edges: MatchOddsEdge[] = [];
+  if (grudgeActive) {
+    edges.push({ label: 'Cross-Sport Grudge', tone: 'positive' });
+  }
   if (isDerby) {
     edges.push({ label: 'Heated Derby (+18% Gate)', tone: 'positive' });
   }
@@ -539,6 +598,15 @@ export function predictMatchProbability(params: {
   }
   if (directiveLabel) {
     edges.push({ label: directiveLabel, tone: 'positive' });
+  }
+  if (unitSyncLabel) {
+    edges.push({ label: unitSyncLabel, tone: 'positive' });
+  }
+  if (traitHighlightLabel) {
+    edges.push({ label: traitHighlightLabel, tone: 'positive' });
+  }
+  if (doctrineBigMatchActive) {
+    edges.push({ label: 'Big-Game Doctrine (+2%)', tone: 'positive' });
   }
   if (dilemmaBuffLabel) {
     edges.push({ label: dilemmaBuffLabel, tone: 'positive' });
@@ -798,6 +866,8 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     societySurgeSourceSport,
     societySurgeGateBonusPct,
     directiveId,
+    grudgeActive,
+    grudgeSummary,
   } = computeMatchTeamStrengths({
     state,
     sportId,
@@ -808,6 +878,7 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
     overrideStarterIds,
     liveBoost,
     now,
+    isCupMode: mode === 'cup',
   });
   const activeDerby = isDerby && (mode === 'league' || mode === 'cup');
 
@@ -856,6 +927,24 @@ export function simulateMatch(params: SimulateMatchParams): MatchResult {
       rng,
       activeDerby
     );
+  }
+
+  if (grudgeActive && grudgeSummary && resultCore.events.length > 1) {
+    const first = resultCore.events[0];
+    const oppClubName = userIsHome ? awayTeam.name : homeTeam.name;
+    const grudgeEvent: MatchEvent = {
+      id: createId('ev_grudge', rng),
+      clock: first.clock,
+      period: first.period,
+      type: 'drama',
+      dramaKind: 'derby',
+      team: userIsHome ? 'home' : 'away',
+      text: `CROSS-SPORT GRUDGE vs ${oppClubName}! ${grudgeSummary}`,
+      homeScore: first.homeScore,
+      awayScore: first.awayScore,
+      isHighlight: true,
+    };
+    resultCore.events = [first, grudgeEvent, ...resultCore.events.slice(1)];
   }
 
   const userScore = userIsHome ? resultCore.homeScore : resultCore.awayScore;

@@ -5,6 +5,7 @@ import type {
   FranchiseState,
   LeagueTeam,
   PublicClubSnapshot,
+  SeasonHonorArchiveEntry,
   SeasonSummary,
   SportDivisionState,
   SportId,
@@ -12,6 +13,7 @@ import type {
   TacticStyle,
 } from '../types/game';
 import { ageAndDevelopRoster, generateStarterRoster, getLineupAverageRating } from './athlete';
+import { buildSeasonHonorArchiveEntry } from './clubDepthPhase2';
 import { clamp, createId, createRng, type Rng } from './rng';
 import { computeSeasonAwards } from './seasonLifecycle';
 import { deriveOpponentTacticsForTeam, getFormationPreset } from './tactics';
@@ -737,7 +739,7 @@ export function startNextSeason(
   now: number,
   rng: Rng = createRng(),
   onlineGhosts: PublicClubSnapshot[] = []
-): { ok: boolean; reason?: string; state: FranchiseState } {
+): { ok: boolean; reason?: string; state: FranchiseState; honor?: SeasonHonorArchiveEntry } {
   const division = state.sports[sportId];
   if (!division || !division.pendingSeasonSummary) {
     return { ok: false, reason: 'Season is not complete yet.', state };
@@ -829,12 +831,17 @@ export function startNextSeason(
     history: [summary, ...division.history].slice(0, 12),
   };
 
+  const honor = buildSeasonHonorArchiveEntry(summary, division.divisionTier, now);
+  const nextArchive = [honor, ...(state.seasonHonorsArchive ?? [])].slice(0, 24);
+
   return {
     ok: true,
+    honor,
     state: {
       ...state,
       treasury: state.treasury + summary.prizeMoney,
       prestige: state.prestige + summary.prestigeBonus,
+      seasonHonorsArchive: nextArchive,
       sports: {
         ...state.sports,
         [sportId]: nextDivision,

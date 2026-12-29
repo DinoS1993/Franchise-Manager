@@ -7,6 +7,7 @@ import {
   claimSeasonPassReward,
   convertSeasonalLegendTrophies,
   fireStaffRole,
+  getDynastyRank,
   hireStaffCandidate,
   inductIntoHallOfFame,
   launchRegionalScoutMission,
@@ -24,6 +25,8 @@ import {
 } from '../engine/clubOps';
 import {
   claimSponsorPayout,
+  generateAnnualAcademyIntakeForSport,
+  promoteAnnualIntakeProspect,
   promoteYouthProspect,
   scoutYouthAcademy,
   signSponsorOffer,
@@ -135,17 +138,20 @@ import {
   type StorageMode,
 } from '../services/storage';
 import { assignHqDirective, HQ_DIRECTIVE_SPECS } from '../engine/clubCulture';
+import { DOCTRINE_PERKS, unlockDoctrinePerk } from '../engine/clubDepthPhase2';
 import type {
   CampusDirectiveId,
   ClubAssociation,
   ClubKitsConfig,
   DivisionTactics,
+  DoctrinePerkId,
   FacilityId,
   FranchiseState,
   LeagueTeam,
   MatchResult,
   PublicClubSnapshot,
   RewardedAdType,
+  SeasonRolloverReveal,
   SponsorContractStyle,
   SportDivisionState,
   SportId,
@@ -311,6 +317,11 @@ export interface GameContextValue {
   completeRewardedAd: () => void;
   cancelRewardedAd: () => void;
   purchaseStoreSku: (sku: StoreSkuId) => void;
+  unlockClubDoctrine: (perkId: DoctrinePerkId) => void;
+  pendingSeasonReveal: SeasonRolloverReveal | null;
+  promoteAnnualProspect: (prospectId: string) => void;
+  releaseAnnualProspect: (prospectId: string) => void;
+  dismissSeasonReveal: () => void;
   signInGoogle: () => Promise<void>;
 }
 
@@ -331,6 +342,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loadingAssociation, setLoadingAssociation] = useState(false);
   const [pendingAd, setPendingAd] = useState<PendingRewardedAd | null>(null);
   const [activeCinematic, setActiveCinematic] = useState<ActiveCinematic | null>(null);
+  const [pendingSeasonReveal, setPendingSeasonReveal] = useState<SeasonRolloverReveal | null>(null);
   const pendingPostMatchCinematicRef = useRef<ActiveCinematic | null>(null);
 
   const triggerCinematic = useCallback((payload: ActiveCinematic) => {
@@ -1876,12 +1888,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       const prevDiv = current.sports[sportId];
-      const wasChampion = prevDiv?.pendingSeasonSummary?.userRank === 1;
+      const prevSummary = prevDiv?.pendingSeasonSummary;
+      const wasChampion = prevSummary?.userRank === 1;
       const prevSeason = prevDiv?.season ?? 1;
       const prevTier = prevDiv?.divisionTier ?? 1;
       const captainName = prevDiv ? resolveDivisionLeadership(prevDiv).captain?.name : undefined;
 
-      const res = startNextSeason(current, sportId, Date.now(), undefined, onlineClubs);
+      const ts = Date.now();
+      const res = startNextSeason(current, sportId, ts, undefined, onlineClubs);
       if (!res.ok) return pushToast(res.reason ?? 'Season not ready.', 'error');
       commitFranchise(res.state);
       const liveCount =
@@ -1890,6 +1904,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         `${getSportConfig(sportId).shortName} Season ${res.state.sports[sportId]?.season ?? 2} is live!${liveCount > 0 ? ` (${liveCount} Live Clubs joined)` : ''}`,
         'success'
       );
+
+      // Build crisp client-side Season Honors & Annual Academy Class Intake reveal
+      if (res.honor && prevSummary) {
+        const intakeProspects = generateAnnualAcademyIntakeForSport(res.state, sportId, ts);
+        setPendingSeasonReveal({
+          sportId,
+          completedSeason: prevSeason,
+          nextSeason: res.state.sports[sportId]?.season ?? prevSeason + 1,
+          userRank: prevSummary.userRank,
+          prizeMoney: prevSummary.prizeMoney,
+          prestigeBonus: prevSummary.prestigeBonus,
+          honor: res.honor,
+          intakeProspects,
+        });
+      }
+
       if (wasChampion) {
         setActiveCinematic(
           buildTrophyCeremonyPayload({
@@ -1904,6 +1934,64 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [commitFranchise, pushToast, onlineClubs]
   );
+
+  const unlockClubDoctrine = useCallback(
+    (perkId: DoctrinePerkId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const dynastyTier = getDynastyRank(current).current.tier;
+      const res = unlockDoctrinePerk(current, perkId, dynastyTier, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Cannot unlock Doctrine perk.', 'error');
+      commitFranchise(res.state);
+      const spec = DOCTRINE_PERKS[perkId];
+      pushToast(`President's Doctrine unlocked: ${spec.title} (${spec.shortEffect})!`, 'success');
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const promoteAnnualProspect = useCallback(
+    (prospectId: string) => {
+      const current = franchiseRef.current;
+      if (!current || !pendingSeasonReveal) return;
+      const prospect = pendingSeasonReveal.intakeProspects.find((p) => p.id === prospectId);
+      if (!prospect) return;
+      const res = promoteAnnualIntakeProspect(current, prospect, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Could not promote graduate.', 'error');
+      commitFranchise(res.state);
+      setPendingSeasonReveal((prev) =>
+        prev
+          ? {
+              ...prev,
+              intakeProspects: prev.intakeProspects.filter((p) => p.id !== prospectId),
+            }
+          : null
+      );
+      pushToast(
+        `${prospect.athlete.name} (${prospect.athlete.overall} OVR / ${prospect.athlete.potential} POT) promoted to senior squad!`,
+        'success'
+      );
+    },
+    [commitFranchise, pendingSeasonReveal, pushToast]
+  );
+
+  const releaseAnnualProspect = useCallback(
+    (prospectId: string) => {
+      setPendingSeasonReveal((prev) =>
+        prev
+          ? {
+              ...prev,
+              intakeProspects: prev.intakeProspects.filter((p) => p.id !== prospectId),
+            }
+          : null
+      );
+      pushToast('Academy graduate released.', 'info');
+    },
+    [pushToast]
+  );
+
+  const dismissSeasonReveal = useCallback(() => {
+    setPendingSeasonReveal(null);
+  }, []);
 
   const triggerRewardedAd = useCallback(
     (rewardType: RewardedAdType, title: string, rewardLabel: string, targetFacilityId?: FacilityId) => {
@@ -2063,11 +2151,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       completeRewardedAd,
       cancelRewardedAd,
       purchaseStoreSku,
+      unlockClubDoctrine,
+      pendingSeasonReveal,
+      promoteAnnualProspect,
+      releaseAnnualProspect,
+      dismissSeasonReveal,
       signInGoogle,
     }),
     [
       loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
-      loadingOnlineClubs, association, loadingAssociation, pendingAd, activeCinematic, triggerCinematic, dismissCinematic,
+      loadingOnlineClubs, association, loadingAssociation, pendingAd, activeCinematic, pendingSeasonReveal, triggerCinematic, dismissCinematic,
       dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,
       toggleDevFastMode, startUpgrade, upgradeSubWing, instantFinishUpgrade, setCampusDirective, markInboxRead,
@@ -2084,7 +2177,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       leaveAssociation, playAssociationMatch, claimAssociationChest,
       bookSecretCamp, mentorProspect, loanOutAthlete, recallAthlete, negotiateTarget, collectDrawFrenzy, saveClubKits,
       refreshOnlineClubs, advanceSeason, triggerRewardedAd,
-      completeRewardedAd, cancelRewardedAd, purchaseStoreSku, signInGoogle,
+      completeRewardedAd, cancelRewardedAd, purchaseStoreSku,
+      unlockClubDoctrine, promoteAnnualProspect, releaseAnnualProspect, dismissSeasonReveal,
+      signInGoogle,
     ]
   );
 

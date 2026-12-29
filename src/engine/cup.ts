@@ -11,6 +11,11 @@ import type {
 } from '../types/game';
 import { addSeasonPassXp } from './clubOps';
 import { applyMatchToSupporterPulse, getActiveDirectiveEffects } from './clubCulture';
+import {
+  advanceDivisionUnitSync,
+  getDoctrineEffects,
+  recordRivalryMatch,
+} from './clubDepthPhase2';
 import { createInitialBoard, evaluateBoardObjectives, pushInboxMessage } from './fmSystems';
 import { simulateAiScoreline } from './league';
 import { consumeMatchEnergy, recordQuestProgress } from './retention';
@@ -421,6 +426,22 @@ export function commitCupMatchResult(
     now,
   });
 
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  const nextUnitSync = advanceDivisionUnitSync(division, doctrineFx.unitSyncGrowthMul);
+  const oppTeam = matchResult.userIsHome
+    ? division.teams.find((t) => t.name === matchResult.awayTeamName)
+    : division.teams.find((t) => t.name === matchResult.homeTeamName);
+  const oppName = matchResult.userIsHome ? matchResult.awayTeamName : matchResult.homeTeamName;
+  const nextRivalryLedger = recordRivalryMatch(state, {
+    opponentName: oppName,
+    opponentShortCode: oppTeam?.shortCode ?? oppName.slice(0, 3).toUpperCase(),
+    opponentColor: oppTeam?.primaryColor ?? '#64748B',
+    sportId,
+    userScore: matchResult.userIsHome ? finalHome : finalAway,
+    oppScore: matchResult.userIsHome ? finalAway : finalHome,
+    now,
+  });
+
   const committed: FranchiseState = {
     ...state,
     treasury: Math.max(0, state.treasury + matchResult.financials.netProfit + cupPrize),
@@ -428,11 +449,13 @@ export function commitCupMatchResult(
     trophies: nextTrophies,
     board: nextBoard,
     supporterPulse: pulseRes.pulse,
+    rivalryLedger: nextRivalryLedger,
     sports: {
       ...state.sports,
       [sportId]: {
         ...division,
         cohesion: clamp((division.cohesion ?? 68) + directiveFx.extraCohesionGain, 30, 100),
+        unitSync: nextUnitSync,
         roster: nextRoster,
         cup: nextCup,
         lastMatchResult: matchResult,

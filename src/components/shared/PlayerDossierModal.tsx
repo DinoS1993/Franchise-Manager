@@ -26,6 +26,7 @@ import {
   inferOriginForAthlete,
 } from '../../engine/athlete';
 import { canInductHallOfFame, createInitialSupplies } from '../../engine/clubOps';
+import { ATHLETE_TRAIT_META } from '../../engine/clubDepthPhase2';
 import { getRolesForPosition } from '../../engine/fmSystems';
 import {
   computeSatisfactionBreakdown,
@@ -413,6 +414,48 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
                   </div>
                 );
               })}
+            </div>
+
+            {/* Original Sport-Relevant Athlete Traits */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/65 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-sky-300">
+                  Athlete Traits
+                </span>
+                <span className="font-mono-num text-[9px] font-bold text-slate-400">
+                  {(athlete.traits ?? []).length}/2 Active
+                </span>
+              </div>
+              {(athlete.traits ?? []).length === 0 ? (
+                <p className="text-[10px] text-slate-400">
+                  No specialized traits developed — balanced all-around profile.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {(athlete.traits ?? []).map((trId) => {
+                    const meta = ATHLETE_TRAIT_META[trId];
+                    if (!meta) return null;
+                    return (
+                      <div
+                        key={trId}
+                        className="rounded-lg border border-slate-800/90 bg-slate-900/75 px-2 py-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                          <span className="text-[9px] font-bold uppercase text-slate-400">
+                            {meta.shortTag}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] leading-snug text-slate-300">
+                          {meta.description}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Recent Form Ratings + Season Output */}

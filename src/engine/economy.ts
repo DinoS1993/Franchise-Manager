@@ -10,6 +10,7 @@ import type {
   YouthProspect,
 } from '../types/game';
 import { generateAthlete } from './athlete';
+import { getDoctrineEffects } from './clubDepthPhase2';
 import { getTotalStaffMatchWage } from './clubOps';
 import {
   FACILITY_SPECS,
@@ -391,7 +392,8 @@ export function claimSponsorPayout(
     return { ok: false, reason: 'Sponsor payout is not ready yet.', state };
   }
 
-  const amount = syncedSponsor.payoutPerClaim;
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  const amount = Math.round((syncedSponsor.payoutPerClaim * doctrineFx.sponsorBaseMul) / 500) * 500;
   const nextState: FranchiseState = {
     ...state,
     treasury: state.treasury + amount,
@@ -432,7 +434,8 @@ export function calculateMatchFinancials(
 
   const ticketMultiplier = getVenueTicketMultiplier(venueLevel);
   const commercialLvl = state.staff?.commercial_dir?.level ?? 0;
-  const commercialMod = 1 + commercialLvl * 0.12;
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  const commercialMod = (1 + commercialLvl * 0.12) * doctrineFx.hospitalityTicketMul;
   const baseTicketPrice =
     (config.venueFacilityId === 'stadium'
       ? 16
@@ -613,6 +616,91 @@ export function promoteYouthProspect(
       academy: {
         ...state.academy,
         prospects: state.academy.prospects.filter((p) => p.id !== prospectId),
+      },
+      updatedAt: now,
+    },
+  };
+}
+
+/**
+ * Annual End-of-Season Academy Class Intake for a completed sport division.
+ * Scales OVR/POT to the club's Youth Academy level and yields 3 homegrown graduates
+ * (or 4 when President's Doctrine "Master Complex" is unlocked). Free to promote!
+ */
+export function generateAnnualAcademyIntakeForSport(
+  state: FranchiseState,
+  sportId: SportId,
+  now: number,
+  rng: Rng = createRng()
+): YouthProspect[] {
+  const academyLvl = state.facilities.youth_academy?.level ?? 1;
+  const coachingWing = state.facilities.youth_academy?.subLevels?.youth_coaching ?? 0;
+  const recruitWing = state.facilities.youth_academy?.subLevels?.junior_recruitment ?? 0;
+  const youthDirLvl = state.staff?.youth_dir?.level ?? 0;
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  const count = 3 + doctrineFx.extraAcademyProspects;
+  const prospects: YouthProspect[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const isStarGrad = i === 0;
+    const targetOverall = clamp(
+      52 + academyLvl * 2 + coachingWing * 2 + (isStarGrad ? 4 : rng.int(-1, 2)),
+      50,
+      82
+    );
+    const potentialBoost = clamp(
+      20 + academyLvl * 2 + recruitWing * 3 + youthDirLvl * 2 + (isStarGrad ? 4 : rng.int(0, 5)),
+      18,
+      38
+    );
+    const athlete = generateAthlete({
+      sportId,
+      targetOverall,
+      age: rng.int(17, 19),
+      potentialBoost,
+      rng,
+    });
+    prospects.push({
+      id: createId('intake', rng),
+      athlete,
+      scoutedAt: now,
+      signingFee: 0, // Homegrown annual intake graduates join free!
+    });
+  }
+  return prospects;
+}
+
+export function promoteAnnualIntakeProspect(
+  state: FranchiseState,
+  prospect: YouthProspect,
+  now: number
+): { ok: boolean; reason?: string; state: FranchiseState } {
+  const division = state.sports[prospect.athlete.sportId];
+  if (!division) {
+    return { ok: false, reason: 'Sport division is not active.', state };
+  }
+  const config = getSportConfig(prospect.athlete.sportId);
+  if (division.roster.length >= config.maxSquadSize) {
+    return {
+      ok: false,
+      reason: `${config.shortName} squad is full (${config.maxSquadSize}/${config.maxSquadSize}). Release or sell a player first.`,
+      state,
+    };
+  }
+  if (division.roster.some((a) => a.id === prospect.athlete.id)) {
+    return { ok: false, reason: 'Graduate already promoted.', state };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      sports: {
+        ...state.sports,
+        [prospect.athlete.sportId]: {
+          ...division,
+          roster: [...division.roster, prospect.athlete],
+        },
       },
       updatedAt: now,
     },

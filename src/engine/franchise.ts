@@ -25,6 +25,14 @@ import {
   createInitialSupporterPulse,
   getActiveDirectiveEffects,
 } from './clubCulture';
+import {
+  advanceDivisionUnitSync,
+  assignTraitsForAthlete,
+  createInitialUnitSync,
+  detectCrossSportGrudge,
+  getDoctrineEffects,
+  recordRivalryMatch,
+} from './clubDepthPhase2';
 import { consumeDilemmaMatchBuff, maybeSpawnDilemma } from './dilemmas';
 import { updateClubRecordsFromMatch } from './seasonLifecycle';
 import {
@@ -202,8 +210,10 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
         playerRole: a.playerRole ?? getRolesForPosition(a.position)[0],
         trainingFocus: a.trainingFocus ?? 'attack',
         contractSeasons: a.contractSeasons ?? (a.age <= 22 ? 4 : 2),
+        traits: a.traits ?? assignTraitsForAthlete(a),
       };
     }),
+    unitSync: div.unitSync ?? createInitialUnitSync(div),
   };
 }
 
@@ -303,6 +313,9 @@ export function migrateFranchiseState(
         raw.clubRecords?.currentWinStreak ?? 0
       ),
     hqDirective: raw.hqDirective ?? null,
+    rivalryLedger: raw.rivalryLedger ?? {},
+    doctrine: raw.doctrine ?? { unlockedPerks: [] },
+    seasonHonorsArchive: raw.seasonHonorsArchive ?? [],
     inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
     board: raw.board ?? createInitialBoard(),
     energy: raw.energy ?? createInitialEnergy(now),
@@ -370,6 +383,9 @@ export function createNewFranchise(
     legendTrophies: 0,
     supporterPulse: createInitialSupporterPulse(now, 1, 0),
     hqDirective: null,
+    rivalryLedger: {},
+    doctrine: { unlockedPerks: [] },
+    seasonHonorsArchive: [],
     inbox: createInitialInbox(club.name, now),
     board: createInitialBoard(),
     energy: createInitialEnergy(now),
@@ -855,15 +871,38 @@ export function commitLeagueMatchResult(
   }
 
   const nextRecords = updateClubRecordsFromMatch(state, matchResult);
+  const oppTeam = matchResult.userIsHome
+    ? division.teams.find((t) => t.name === matchResult.awayTeamName)
+    : division.teams.find((t) => t.name === matchResult.homeTeamName);
+  const oppName = matchResult.userIsHome ? matchResult.awayTeamName : matchResult.homeTeamName;
+  const preMatchGrudge = detectCrossSportGrudge(state, oppName, sportId);
+  const avengedGrudge = preMatchGrudge.active && teamWon;
+
   const pulseRes = applyMatchToSupporterPulse(state, {
     sportId,
     outcome,
     userIsHome: matchResult.userIsHome,
-    isDerby: matchResult.isDerby,
+    isDerby: Boolean(matchResult.isDerby || avengedGrudge),
     isCupWin: false,
     newWinStreak: nextRecords.currentWinStreak,
     now,
   });
+
+  const nextRivalryLedger = recordRivalryMatch(state, {
+    opponentName: oppName,
+    opponentShortCode: oppTeam?.shortCode ?? oppName.slice(0, 3).toUpperCase(),
+    opponentColor: oppTeam?.primaryColor ?? '#64748B',
+    sportId,
+    userScore,
+    oppScore,
+    now,
+  });
+
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  updatedDivision.unitSync = advanceDivisionUnitSync(
+    updatedDivision,
+    doctrineFx.unitSyncGrowthMul
+  );
 
   const clauseEval = evaluateSponsorMatchClauses(
     state.sponsor,
@@ -905,6 +944,7 @@ export function commitLeagueMatchResult(
     trophies: nextTrophies,
     clubRecords: nextRecords,
     supporterPulse: pulseRes.pulse,
+    rivalryLedger: nextRivalryLedger,
     board: nextBoard,
     sponsor: nextSponsor,
     sponsorOffers: nextSponsorOffers,
@@ -922,6 +962,9 @@ export function commitLeagueMatchResult(
 
   const clauseNote =
     clauseEval.triggeredLabels.length > 0 ? ` · ${clauseEval.triggeredLabels.join(' · ')}` : '';
+  const grudgeNote = avengedGrudge
+    ? ` · Cross-Sport Grudge avenged vs ${oppName}!`
+    : '';
   const surgeNote = pulseRes.triggeredSurge
     ? ' · 24h Society Surge active across all other club divisions!'
     : '';
@@ -929,7 +972,7 @@ export function commitLeagueMatchResult(
     category: 'match',
     sender: `${getSportConfig(sportId).shortName} Match Report`,
     subject: `${matchResult.homeTeamName} ${matchResult.homeScore}–${matchResult.awayScore} ${matchResult.awayTeamName}`,
-    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%${clauseNote}${surgeNote}.`,
+    body: `Gate attendance: ${matchResult.financials.attendance.toLocaleString()} · Net gate: €${matchResult.financials.netProfit.toLocaleString()} · Board Confidence: ${nextBoard.confidence}%${clauseNote}${grudgeNote}${surgeNote}.`,
     timestamp: now,
   });
 

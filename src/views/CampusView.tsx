@@ -26,6 +26,7 @@ import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { computeStarRating } from '../engine/athlete';
 import { HQ_DIRECTIVE_ORDER, HQ_DIRECTIVE_SPECS } from '../engine/clubCulture';
+import { getDoctrineEffects } from '../engine/clubDepthPhase2';
 import { ACADEMY_MATCHES_REQUIRED, canScoutAcademy } from '../engine/economy';
 import {
   FACILITY_ORDER,
@@ -112,8 +113,14 @@ export const CampusView: React.FC = () => {
   const remainingMs = getFacilityRemainingMs(fac, now);
   const isUpgrading = remainingMs > 0;
   const isMax = fac.level >= spec.maxLevel;
-  const cost = getFacilityUpgradeCost(selectedId, fac.level);
-  const durationMs = getFacilityUpgradeDurationMs(selectedId, fac.level, franchise.devFastMode);
+  const doctrineFx = getDoctrineEffects(franchise.doctrine);
+  const cost = getFacilityUpgradeCost(selectedId, fac.level, doctrineFx.campusCostMul);
+  const durationMs = getFacilityUpgradeDurationMs(
+    selectedId,
+    fac.level,
+    franchise.devFastMode,
+    doctrineFx.campusTimerMul
+  );
   const canAfford = franchise.treasury >= cost;
   const tokenFinishCost = getInstantFinishTokenCost(remainingMs);
   const activeBuilders = getActiveUpgradeCount(franchise, now);

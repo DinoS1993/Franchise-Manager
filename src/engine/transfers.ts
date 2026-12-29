@@ -9,6 +9,7 @@ import type {
   TransferTarget,
 } from '../types/game';
 import { generateAthlete } from './athlete';
+import { getDoctrineEffects } from './clubDepthPhase2';
 import { pushInboxMessage } from './fmSystems';
 import { computeAthleteForm } from './playerDepth';
 import { clamp, createId, createRng, type Rng } from './rng';
@@ -705,7 +706,11 @@ export function sellOrReleaseAthlete(
     }
   }
 
-  const proceeds = mode === 'sell' ? Math.round((athlete.marketValue * 0.7) / 1000) * 1000 : 0;
+  const doctrineFx = getDoctrineEffects(state.doctrine);
+  const proceeds =
+    mode === 'sell'
+      ? Math.round((athlete.marketValue * 0.7 * doctrineFx.transferSaleMul) / 1000) * 1000
+      : 0;
 
   return {
     ok: true,

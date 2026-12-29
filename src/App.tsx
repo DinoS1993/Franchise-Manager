@@ -14,6 +14,7 @@ import {
   type FtueStepId,
 } from './components/onboarding/FtueGuideOverlay';
 import { OnboardingScreen } from './components/onboarding/OnboardingScreen';
+import { SeasonRolloverRevealModal } from './components/shared/SeasonRolloverRevealModal';
 import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
 import { FACILITY_ORDER, getFacilityRemainingMs } from './engine/facilities';
@@ -54,6 +55,10 @@ export const App: React.FC = () => {
     closeActiveMatch,
     activeCinematic,
     dismissCinematic,
+    pendingSeasonReveal,
+    promoteAnnualProspect,
+    releaseAnnualProspect,
+    dismissSeasonReveal,
   } = useGame();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('hq');
@@ -117,6 +122,10 @@ export const App: React.FC = () => {
         dismissCinematic();
         return true;
       }
+      if (pendingSeasonReveal) {
+        dismissSeasonReveal();
+        return true;
+      }
       if (activeMatchSession) {
         closeActiveMatch();
         return true;
@@ -138,7 +147,15 @@ export const App: React.FC = () => {
       }
       return false;
     });
-  }, [activeCinematic, activeMatchSession, activeTab, closeActiveMatch, dismissCinematic]);
+  }, [
+    activeCinematic,
+    pendingSeasonReveal,
+    activeMatchSession,
+    activeTab,
+    closeActiveMatch,
+    dismissCinematic,
+    dismissSeasonReveal,
+  ]);
 
   // Global tactile menu click & tab switch SFX (unlocks Web Audio on first user gesture)
   useEffect(() => {
@@ -282,6 +299,14 @@ export const App: React.FC = () => {
           session={activeMatchSession}
           onClose={closeActiveMatch}
           onNavigateTab={setActiveTab}
+        />
+      )}
+      {pendingSeasonReveal && !activeCinematic && (
+        <SeasonRolloverRevealModal
+          reveal={pendingSeasonReveal}
+          onPromote={promoteAnnualProspect}
+          onRelease={releaseAnnualProspect}
+          onClose={dismissSeasonReveal}
         />
       )}
       {activeCinematic?.kind === 'trophy' && (

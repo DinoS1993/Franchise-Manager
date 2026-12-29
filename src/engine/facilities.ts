@@ -1,4 +1,5 @@
 import type { FacilityId, FacilityState, FranchiseState, SportId } from '../types/game';
+import { getDoctrineEffects } from './clubDepthPhase2';
 
 export interface FacilitySubUpgradeSpec {
   id: string;
@@ -263,14 +264,18 @@ export function upgradeFacilitySubWing(
  * - Lv.7 -> Lv.15 smoothly tapers to 1.16x per level so full 100% Lv.15 Campus + Sub-Wings + Staff
  *   lands cleanly at ~€700M (~8–12 real months F2P) instead of an unreachable multi-billion cliff.
  */
-export function getFacilityUpgradeCost(facilityId: FacilityId, currentLevel: number): number {
+export function getFacilityUpgradeCost(
+  facilityId: FacilityId,
+  currentLevel: number,
+  costMultiplier = 1.0
+): number {
   const spec = FACILITY_SPECS[facilityId];
   const lvl = Math.max(0, currentLevel);
   const raw =
     lvl <= 6
       ? spec.baseCost * Math.pow(spec.costMultiplier, lvl)
       : spec.baseCost * Math.pow(spec.costMultiplier, 6) * Math.pow(1.16, lvl - 6);
-  return Math.round(raw / 5000) * 5000;
+  return Math.round((raw * costMultiplier) / 5000) * 5000;
 }
 
 /**
@@ -282,11 +287,12 @@ export function getFacilityUpgradeCost(facilityId: FacilityId, currentLevel: num
 export function getFacilityUpgradeDurationMs(
   facilityId: FacilityId,
   currentLevel: number,
-  devFastMode = false
+  devFastMode = false,
+  timerMultiplier = 1.0
 ): number {
   if (devFastMode) return 15_000;
   const spec = FACILITY_SPECS[facilityId];
-  if (currentLevel <= 1) return spec.starterDurationSec * 1000;
+  if (currentLevel <= 1) return Math.round(spec.starterDurationSec * 1000 * timerMultiplier);
   const tierSeconds = [
     spec.starterDurationSec,
     1800,
@@ -303,7 +309,7 @@ export function getFacilityUpgradeDurationMs(
     259200,
     259200,
   ];
-  return tierSeconds[Math.min(tierSeconds.length - 1, currentLevel - 1)] * 1000;
+  return Math.round(tierSeconds[Math.min(tierSeconds.length - 1, currentLevel - 1)] * 1000 * timerMultiplier);
 }
 
 export function getFacilityRemainingMs(facility: FacilityState | undefined, now: number): number {
@@ -417,12 +423,18 @@ export function startFacilityUpgrade(
     };
   }
 
-  const cost = getFacilityUpgradeCost(facilityId, facility.level);
+  const doctrineFx = getDoctrineEffects(resolved.doctrine);
+  const cost = getFacilityUpgradeCost(facilityId, facility.level, doctrineFx.campusCostMul);
   if (resolved.treasury < cost) {
     return { ok: false, reason: `Insufficient treasury. Need €${cost.toLocaleString()}.`, state: resolved };
   }
 
-  const durationMs = getFacilityUpgradeDurationMs(facilityId, facility.level, resolved.devFastMode);
+  const durationMs = getFacilityUpgradeDurationMs(
+    facilityId,
+    facility.level,
+    resolved.devFastMode,
+    doctrineFx.campusTimerMul
+  );
   return {
     ok: true,
     cost,

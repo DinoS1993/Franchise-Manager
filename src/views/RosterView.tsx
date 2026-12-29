@@ -31,6 +31,7 @@ import {
   getTrainingCooldownRemainingMs,
 } from '../engine/athlete';
 import { createInitialPrep, createInitialSupplies, type TrainingDrillType } from '../engine/clubOps';
+import { ATHLETE_TRAIT_META, computeDivisionUnitSync } from '../engine/clubDepthPhase2';
 import { buildOppositionScoutReport } from '../engine/fmSystems';
 import { resolveDivisionLeadership } from '../engine/league';
 import { computeAthleteForm } from '../engine/playerDepth';
@@ -129,6 +130,7 @@ export const RosterView: React.FC = () => {
   const bench = benchList;
 
   const avgStarterOvr = getLineupAverageRating(division.roster, division.starterIds);
+  const unitSync = computeDivisionUnitSync(division);
   const avgCondition = Math.round(
     starters.reduce((s, a) => s + getEffectiveCondition(a), 0) / Math.max(1, starters.length)
   );
@@ -240,6 +242,19 @@ export const RosterView: React.FC = () => {
                     ★ {SPECIAL_ABILITY_META[athlete.specialAbility].label}
                   </span>
                 )}
+                {(athlete.traits ?? []).map((trId) => {
+                  const meta = ATHLETE_TRAIT_META[trId];
+                  if (!meta) return null;
+                  return (
+                    <span
+                      key={trId}
+                      title={meta.description}
+                      className={`rounded border px-1.5 py-0.5 text-[8.5px] font-bold ${meta.badgeClass}`}
+                    >
+                      {meta.shortTag}
+                    </span>
+                  );
+                })}
                 {((athlete.careerStats?.appearances ?? 0) >= 40 ||
                   (athlete.careerStats?.trophies ?? 0) >= 2 ||
                   (athlete.careerStats?.seasonsAtClub ?? 1) >= 3) && (
@@ -483,6 +498,33 @@ export const RosterView: React.FC = () => {
                 >
                   Quick Train
                 </button>
+              </div>
+            </div>
+
+            {/* Sport-Specific Unit Sync Pills (Compact Bar Above Pitch — Zero Overlap with Player Badges) */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/70 bg-[#081224] px-2.5 py-1 text-[9.5px]">
+              <span className="font-bold uppercase tracking-wider text-slate-400">
+                Unit Sync
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {unitSync.units.map((u) => {
+                  const toneClass =
+                    u.tier === 'elite'
+                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                      : u.tier === 'synced'
+                        ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                        : 'border-amber-400/40 bg-amber-500/15 text-amber-200';
+                  return (
+                    <span
+                      key={u.id}
+                      title={`${u.label}: ${u.score}% familiarity (${u.matchesTogether} matches together)`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono-num font-bold ${toneClass}`}
+                    >
+                      <span className="font-sans font-semibold">{u.label}</span>
+                      <span>{u.score}%</span>
+                    </span>
+                  );
+                })}
               </div>
             </div>
 

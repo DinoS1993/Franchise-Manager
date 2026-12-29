@@ -1,5 +1,6 @@
 import { getSportConfig } from '../data/sports';
 import type { Athlete, AthleteRegion, PositionSpec, SportId } from '../types/game';
+import { assignTraitsForAthlete } from './clubDepthPhase2';
 import { clamp, createId, createRng, type Rng } from './rng';
 
 export const TRAINING_COOLDOWN_MS = 60_000; // 60 seconds snappy cooldown
@@ -484,8 +485,21 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
   const wage = computeWage(overall);
   const morale = rng.int(74, 86);
 
+  const id = createId(`ath_${options.sportId.slice(0, 3)}`, rng);
+  const traits = assignTraitsForAthlete(
+    {
+      id,
+      sportId: options.sportId,
+      position: position.code,
+      overall,
+      potential,
+      age,
+    },
+    rng
+  );
+
   return {
-    id: createId(`ath_${options.sportId.slice(0, 3)}`, rng),
+    id,
     name: identity.name,
     sportId: options.sportId,
     position: position.code,
@@ -508,6 +522,7 @@ export function generateAthlete(options: GenerateAthleteOptions): Athlete {
     recentRatings: [],
     benchedStreak: 0,
     marketValue,
+    traits,
     contract: {
       rolePromise:
         overall >= 76 ? 'star' : overall >= 62 ? 'starter' : age <= 20 ? 'prospect' : 'rotation',

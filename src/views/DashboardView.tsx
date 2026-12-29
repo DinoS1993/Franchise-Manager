@@ -61,6 +61,13 @@ import {
   getSocietySurgeModifiers,
   resolveSupporterPulse,
 } from '../engine/clubCulture';
+import {
+  detectCrossSportGrudge,
+  DOCTRINE_PERKS,
+  DOCTRINE_PILLARS,
+  getDoctrineProgress,
+  getSortedRivalries,
+} from '../engine/clubDepthPhase2';
 import { EXPRESS_MATCH_TOKEN_COST, getNextLeagueFixtureWaitMs } from '../engine/franchise';
 import { computeStandings, getDivisionTierMeta } from '../engine/league';
 import { canPlayFreeDrawFrenzy } from '../engine/miniEvent';
@@ -117,6 +124,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     refreshStaffCandidates,
     upgradeLegacyMonument,
     claimLegendCycle,
+    unlockClubDoctrine,
     setTicketTier,
     unlockSport,
     advanceSeason,
@@ -131,6 +139,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [opsSubPage, setOpsSubPage] = useState<OpsSubPage>('staff');
   const [staffViewTab, setStaffViewTab] = useState<'roster' | 'market'>('roster');
   const [dynastySubPage, setDynastySubPage] = useState<DynastySubPage>('trophies');
+  const [recordsRightTab, setRecordsRightTab] = useState<'hof' | 'rivalries' | 'honors'>('hof');
   const [inboxSubPage, setInboxSubPage] = useState<InboxSubPage>('mail');
   const [drawFrenzyOpen, setDrawFrenzyOpen] = useState(false);
 
@@ -190,6 +199,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const frenzyFree = canPlayFreeDrawFrenzy(franchise, now);
   const pulse = resolveSupporterPulse(franchise, now);
   const activeSurge = getSocietySurgeModifiers(franchise, franchise.activeSportId, now);
+  const nextGrudge = oppReport
+    ? detectCrossSportGrudge(franchise, oppReport.opponentName, franchise.activeSportId)
+    : null;
+  const doctrineProgress = getDoctrineProgress(franchise, dynasty.current.tier);
+  const sortedRivalries = getSortedRivalries(franchise);
+  const seasonHonorsArchive = franchise.seasonHonorsArchive ?? [];
 
   // -------------------------------------------------------------------------
   // ZERO-SCROLL LANDSCAPE CINEMATIC HERO LOBBY
@@ -402,6 +417,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span className="truncate font-extrabold">
                       {`${oppReport.userIsHome ? 'HOME' : 'AWAY'} vs ${oppReport.opponentName} (${oppReport.opponentRating} OVR)`}
                     </span>
+                    {nextGrudge?.active && (
+                      <span
+                        title={nextGrudge.summary}
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-400/70 bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-rose-100"
+                      >
+                        <Swords className="h-2.5 w-2.5 text-rose-300" />
+                        <span>Grudge</span>
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1633,7 +1657,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
 
             {dynastySubPage === 'rank' && (
-              <section className="surface-card fm-scroll-pane flex min-h-0 flex-1 flex-col justify-between gap-3 rounded-2xl p-4">
+              <section className="surface-card fm-scroll-pane flex min-h-0 flex-1 flex-col gap-3 rounded-2xl p-4">
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-sky-400/20 pb-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
@@ -1663,8 +1687,103 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid flex-1 grid-cols-2 gap-3">
-                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-950/35 to-[#0b152b] p-4">
+                {/* President's Doctrine — Original 3-Pillar Executive Philosophy (100% Free Progression) */}
+                <div className="rounded-xl border border-cyan-400/35 bg-[#0a1529]/95 p-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-white sm:text-base">
+                        President&apos;s Doctrine
+                      </h3>
+                      <p className="text-[10.5px] text-slate-300">
+                        Each new Dynasty Tier grants +1 free Doctrine Point for permanent club-wide executive perks.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-bold">
+                      <span
+                        className={`rounded-lg border px-2 py-0.5 ${
+                          doctrineProgress.availablePoints > 0
+                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        {doctrineProgress.availablePoints} Pt{doctrineProgress.availablePoints === 1 ? '' : 's'} Available
+                      </span>
+                      <span className="rounded-lg border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-sky-200">
+                        {doctrineProgress.spentPoints}/9 Active
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {DOCTRINE_PILLARS.map((pillar) => (
+                      <div
+                        key={pillar.id}
+                        className="flex flex-col gap-1.5 rounded-xl border border-slate-800 bg-[#0d1930]/95 p-2.5"
+                      >
+                        <div>
+                          <p className={`inline-block rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${pillar.accentClass}`}>
+                            {pillar.title}
+                          </p>
+                          <p className="mt-1 text-[9.5px] text-slate-400">{pillar.subtitle}</p>
+                        </div>
+                        <div className="space-y-1.5">
+                          {pillar.perks.map((perkId) => {
+                            const perk = DOCTRINE_PERKS[perkId];
+                            const unlocked = doctrineProgress.unlockedPerks.includes(perkId);
+                            const canUnlock = !unlocked && doctrineProgress.availablePoints > 0;
+                            return (
+                              <div
+                                key={perkId}
+                                className={`rounded-lg border p-2 ${
+                                  unlocked
+                                    ? 'border-emerald-400/50 bg-emerald-500/12'
+                                    : 'border-slate-800 bg-slate-950/75'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="truncate text-[11px] font-extrabold text-white">
+                                    {perk.title}
+                                  </span>
+                                  <span className="shrink-0 font-mono-num text-[9px] font-bold text-emerald-300">
+                                    {perk.shortEffect}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-[9.5px] leading-snug text-slate-300">
+                                  {perk.description}
+                                </p>
+                                <div className="mt-1.5">
+                                  {unlocked ? (
+                                    <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold uppercase text-emerald-300">
+                                      <CheckCircle2 className="h-3 w-3" /> Active Club-Wide
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={!canUnlock}
+                                      onClick={() => unlockClubDoctrine(perkId)}
+                                      className={`w-full rounded-md py-1 text-[10px] font-extrabold uppercase transition ${
+                                        canUnlock
+                                          ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
+                                          : 'border border-slate-800 bg-slate-900 text-slate-400'
+                                      }`}
+                                    >
+                                      {canUnlock
+                                        ? 'Unlock · 1 Doctrine Pt'
+                                        : `Unlock at Tier ${dynasty.current.tier + 1}`}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-950/35 to-[#0b152b] p-3.5">
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-sm font-extrabold uppercase text-amber-300">
@@ -1674,7 +1793,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           Tier {monumentLvl} · ∞
                         </span>
                       </div>
-                      <p className="mt-2 text-xs leading-relaxed text-slate-200">
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
                         Each tier permanently adds <strong>+150 Prestige</strong> &amp; <strong>+300 Dynasty Pts</strong> to your club&apos;s global legacy score.
                       </p>
                     </div>
@@ -1682,14 +1801,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       type="button"
                       disabled={franchise.treasury < monumentCost}
                       onClick={upgradeLegacyMonument}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       <Landmark className="h-4 w-4" />
                       <span>Build Tier {monumentLvl + 1} · {formatCurrency(monumentCost, true)}</span>
                     </button>
                   </div>
 
-                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-950/35 to-[#0b152b] p-4">
+                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-950/35 to-[#0b152b] p-3.5">
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-sm font-extrabold uppercase text-sky-300">
@@ -1699,7 +1818,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ELO {franchise.pvp.elo} · {legendTrophies} 🏆
                         </span>
                       </div>
-                      <p className="mt-2 text-xs leading-relaxed text-slate-200">
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
                         Bank PvP ELO above 1,200 into permanent <strong>Legend Trophies</strong> plus a cash &amp; club token bounty!
                       </p>
                     </div>
@@ -1707,7 +1826,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       type="button"
                       disabled={bankableLegend < 25}
                       onClick={claimLegendCycle}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-400"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 py-2 text-xs font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       <Crown className="h-4 w-4" />
                       <span>
@@ -1722,7 +1841,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
 
             {dynastySubPage === 'records' && (
-              <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.25fr] gap-2.5 overflow-hidden">
+              <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.35fr] gap-2.5 overflow-hidden">
                 <section className="surface-card fm-scroll-pane flex min-h-0 flex-col gap-3 rounded-2xl border border-amber-400/30 p-3.5">
                   <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-400/20 pb-2.5">
                     <h3 className="min-w-0 font-display text-base font-extrabold uppercase leading-tight text-white sm:text-lg">
@@ -1761,66 +1880,230 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </section>
 
                 <section className="surface-card flex min-h-0 flex-col gap-2.5 overflow-hidden rounded-2xl p-3.5">
-                  <div className="flex shrink-0 items-center justify-between border-b border-sky-400/20 pb-2">
-                    <div className="flex items-center gap-1.5">
-                      <Award className="h-4 w-4 text-amber-400" />
-                      <h3 className="font-display text-lg font-bold uppercase text-white">
-                        Hall of Fame &amp; Retired Jerseys
-                      </h3>
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-400/20 pb-2">
+                    <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/85 p-0.5 text-[10.5px]">
+                      <button
+                        type="button"
+                        data-sfx="tab"
+                        onClick={() => setRecordsRightTab('hof')}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                          recordsRightTab === 'hof'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Award className="h-3 w-3" />
+                        <span>Hall of Fame</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-sfx="tab"
+                        onClick={() => setRecordsRightTab('rivalries')}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                          recordsRightTab === 'rivalries'
+                            ? 'bg-rose-500 text-white'
+                            : 'text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Swords className="h-3 w-3" />
+                        <span>Rivalries ({sortedRivalries.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-sfx="tab"
+                        onClick={() => setRecordsRightTab('honors')}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold transition ${
+                          recordsRightTab === 'honors'
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Trophy className="h-3 w-3" />
+                        <span>Season Honors ({seasonHonorsArchive.length})</span>
+                      </button>
                     </div>
-                    <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-mono-num text-xs font-bold text-amber-200">
-                      +{hofAura}% Aura
-                    </span>
+                    {recordsRightTab === 'hof' && (
+                      <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-mono-num text-xs font-bold text-amber-200">
+                        +{hofAura}% Aura
+                      </span>
+                    )}
                   </div>
 
-                  {hallOfFame.length === 0 ? (
-                    <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#0d1930] p-5 text-center text-xs leading-relaxed text-slate-200">
-                      No jerseys retired yet. Induct an Age 30+ veteran or 85+ OVR star via their Squad Dossier!
-                    </div>
-                  ) : (
-                    <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1">
-                      {hallOfFame.map((leg) => {
-                        const cfg = getSportConfig(leg.sportId);
-                        return (
-                          <div
-                            key={leg.id}
-                            className="flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-950/30 to-[#0d1930] p-2.5"
-                          >
-                            <AthletePortrait
-                              athlete={{
-                                id: leg.athleteId,
-                                name: leg.name,
-                                sportId: leg.sportId,
-                                position: leg.position,
-                                age: leg.retiredAge,
-                                attack: leg.peakOverall,
-                                defense: leg.peakOverall,
-                                physical: leg.peakOverall,
-                                tacticalIQ: leg.peakOverall,
-                                overall: leg.peakOverall,
-                                potential: leg.peakOverall,
-                                wage: 0,
-                                morale: 100,
-                                marketValue: 0,
-                                lastTrainedAt: 0,
-                                jerseyNumber: leg.jerseyNumber,
-                              }}
-                              clubPrimary={franchise.club.primaryColor}
-                              clubSecondary={franchise.club.secondaryColor}
-                              size="sm"
-                            />
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-bold text-amber-200">
-                                #{leg.jerseyNumber} {leg.name}
-                              </p>
-                              <p className="text-[11px] text-slate-300">
-                                {cfg.shortName} · {leg.position} · Peak {leg.peakOverall}
-                              </p>
+                  {recordsRightTab === 'hof' && (
+                    hallOfFame.length === 0 ? (
+                      <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#0d1930] p-5 text-center text-xs leading-relaxed text-slate-200">
+                        No jerseys retired yet. Induct an Age 30+ veteran or 85+ OVR star via their Squad Dossier!
+                      </div>
+                    ) : (
+                      <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1">
+                        {hallOfFame.map((leg) => {
+                          const cfg = getSportConfig(leg.sportId);
+                          return (
+                            <div
+                              key={leg.id}
+                              className="flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-950/30 to-[#0d1930] p-2.5"
+                            >
+                              <AthletePortrait
+                                athlete={{
+                                  id: leg.athleteId,
+                                  name: leg.name,
+                                  sportId: leg.sportId,
+                                  position: leg.position,
+                                  age: leg.retiredAge,
+                                  attack: leg.peakOverall,
+                                  defense: leg.peakOverall,
+                                  physical: leg.peakOverall,
+                                  tacticalIQ: leg.peakOverall,
+                                  overall: leg.peakOverall,
+                                  potential: leg.peakOverall,
+                                  wage: 0,
+                                  morale: 100,
+                                  marketValue: 0,
+                                  lastTrainedAt: 0,
+                                  jerseyNumber: leg.jerseyNumber,
+                                }}
+                                clubPrimary={franchise.club.primaryColor}
+                                clubSecondary={franchise.club.secondaryColor}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-bold text-amber-200">
+                                  #{leg.jerseyNumber} {leg.name}
+                                </p>
+                                <p className="text-[11px] text-slate-300">
+                                  {cfg.shortName} · {leg.position} · Peak {leg.peakOverall}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+
+                  {recordsRightTab === 'rivalries' && (
+                    sortedRivalries.length === 0 ? (
+                      <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#0d1930] p-5 text-center text-xs leading-relaxed text-slate-200">
+                        Play League &amp; Cup fixtures across your divisions to build your all-time Multi-Sport Rivalry Ledger!
+                      </div>
+                    ) : (
+                      <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 pr-1">
+                        {sortedRivalries.map((riv) => {
+                          const latestLoss = riv.lastThree[0]?.outcome === 'L';
+                          const streakLabel =
+                            riv.currentStreak > 0
+                              ? `${riv.currentStreak}W Streak`
+                              : riv.currentStreak < 0
+                                ? `${Math.abs(riv.currentStreak)}L Skid`
+                                : 'Even';
+                          return (
+                            <div
+                              key={riv.key}
+                              className="rounded-xl border border-slate-800 bg-[#0d1930] p-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className="h-3 w-3 shrink-0 rounded-full ring-2 ring-white/20"
+                                    style={{ backgroundColor: riv.primaryColor }}
+                                  />
+                                  <span className="truncate text-xs font-extrabold text-white">
+                                    {riv.clubName}
+                                  </span>
+                                  {latestLoss && (
+                                    <span className="rounded border border-rose-400/60 bg-rose-500/20 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-rose-200">
+                                      Grudge Live
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2 font-mono-num text-[11px]">
+                                  <span className="font-extrabold text-white">
+                                    {riv.wins}W–{riv.draws}D–{riv.losses}L
+                                  </span>
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                      riv.currentStreak > 0
+                                        ? 'bg-emerald-500/20 text-emerald-300'
+                                        : riv.currentStreak < 0
+                                          ? 'bg-rose-500/20 text-rose-300'
+                                          : 'bg-slate-800 text-slate-300'
+                                    }`}
+                                  >
+                                    {streakLabel}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                {riv.lastThree.map((snap, i) => {
+                                  const spName = getSportConfig(snap.sportId).shortName;
+                                  const resTone =
+                                    snap.outcome === 'W'
+                                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                                      : snap.outcome === 'L'
+                                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                                        : 'border-amber-500/40 bg-amber-500/15 text-amber-200';
+                                  return (
+                                    <span
+                                      key={`${riv.key}-${i}`}
+                                      className={`rounded-md border px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold ${resTone}`}
+                                    >
+                                      {spName}: {snap.outcome} {snap.userScore}–{snap.oppScore}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+
+                  {recordsRightTab === 'honors' && (
+                    seasonHonorsArchive.length === 0 ? (
+                      <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#0d1930] p-5 text-center text-xs leading-relaxed text-slate-200">
+                        Complete a 22-round season in any sport division to archive your Club MVPs &amp; Top Performers here.
+                      </div>
+                    ) : (
+                      <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 pr-1">
+                        {seasonHonorsArchive.map((h) => {
+                          const cfg = getSportConfig(h.sportId);
+                          return (
+                            <div
+                              key={h.id}
+                              className="rounded-xl border border-sky-400/25 bg-[#0d1930] p-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full"
+                                    style={{ backgroundColor: cfg.accentColor }}
+                                  />
+                                  <span className="text-xs font-extrabold text-white">
+                                    {cfg.shortName} · Season {h.season}
+                                  </span>
+                                </div>
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-amber-200">
+                                  Finished #{h.userRank} · Tier {h.divisionTier}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 grid grid-cols-2 gap-2 text-[10.5px]">
+                                <div className="rounded-lg border border-amber-400/25 bg-slate-950/70 px-2 py-1">
+                                  <span className="block text-[9px] font-bold uppercase text-amber-300">Club MVP</span>
+                                  <span className="block truncate font-bold text-white">{h.mvpName}</span>
+                                  <span className="font-mono-num text-[9.5px] text-slate-400">{h.mvpStatLine}</span>
+                                </div>
+                                <div className="rounded-lg border border-emerald-400/25 bg-slate-950/70 px-2 py-1">
+                                  <span className="block text-[9px] font-bold uppercase text-emerald-300">Top Performer</span>
+                                  <span className="block truncate font-bold text-white">{h.topPerformerName}</span>
+                                  <span className="font-mono-num text-[9.5px] text-slate-400">{h.topPerformerStatLine}</span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
                   )}
                 </section>
               </div>
