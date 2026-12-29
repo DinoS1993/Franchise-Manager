@@ -2,6 +2,7 @@ import { getSportConfig } from '../data/sports';
 import type { Athlete, AthleteRegion, PositionSpec, SportId } from '../types/game';
 import { assignTraitsForAthlete } from './clubDepthPhase2';
 import { clamp, createId, createRng, type Rng } from './rng';
+import { alignStarterIdsToFormation } from './tactics';
 
 export const TRAINING_COOLDOWN_MS = 60_000; // 60 seconds snappy cooldown
 
@@ -657,7 +658,7 @@ export function generateStarterRoster(
     roster.push(athlete);
   });
 
-  return { roster, starterIds };
+  return { roster, starterIds: alignStarterIdsToFormation(sportId, roster, starterIds) };
 }
 
 export function getTrainingCooldownRemainingMs(athlete: Athlete, now: number): number {

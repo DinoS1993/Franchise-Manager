@@ -50,6 +50,7 @@ import {
   type ContractProposal,
 } from '../engine/fmSystems';
 import {
+  autoPickBestLineup,
   commitLeagueMatchResult,
   createNewFranchise,
   migrateFranchiseState,
@@ -248,6 +249,7 @@ export interface GameContextValue {
   forceRefreshMarket: () => void;
   sellOrRelease: (sportId: SportId, athleteId: string, mode: 'sell' | 'release') => void;
   swapPlayers: (sportId: SportId, playerAId: string, playerBId: string) => void;
+  autoPickLineup: (sportId: SportId) => void;
   setTactic: (sportId: SportId, tactic: TacticStyle) => void;
   updateDetailedTactics: (sportId: SportId, patch: Partial<DivisionTactics>) => void;
   toggleAutoManage: (sportId: SportId, enabled: boolean) => void;
@@ -849,10 +851,32 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (sportId: SportId, playerAId: string, playerBId: string) => {
       const current = franchiseRef.current;
       if (!current) return;
+      const div = current.sports[sportId];
+      const bothStarters = Boolean(
+        div && div.starterIds.includes(playerAId) && div.starterIds.includes(playerBId)
+      );
       const next = swapLineupPlayers(current, sportId, playerAId, playerBId, Date.now());
       if (next !== current) {
         commitFranchise(next);
-        pushToast('Starting lineup updated.', 'info');
+        pushToast(
+          bothStarters ? 'Formation positions swapped.' : 'Starting lineup updated.',
+          'info'
+        );
+      }
+    },
+    [commitFranchise, pushToast]
+  );
+
+  const autoPickLineup = useCallback(
+    (sportId: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
+      const next = autoPickBestLineup(current, sportId, Date.now());
+      if (next !== current) {
+        commitFranchise(next);
+        pushToast('Best lineup selected & aligned to formation.', 'success');
+      } else {
+        pushToast('Best lineup is already active for this formation.', 'info');
       }
     },
     [commitFranchise, pushToast]
@@ -2094,6 +2118,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       forceRefreshMarket,
       sellOrRelease,
       swapPlayers,
+      autoPickLineup,
       setTactic,
       updateDetailedTactics,
       toggleAutoManage,
@@ -2167,7 +2192,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       claimBoardGoal, praiseAthlete, renewContract, setAthleteFmSettings, claimSponsor, signSponsorDeal, claimDailyLogin,
       claimQuest, scoutAcademy, promoteProspect, buyTarget, submitTransferOffer, setPlayerTransferListed,
       handleIncomingTransferOffer, forceRefreshMarket, sellOrRelease,
-      swapPlayers, setTactic, updateDetailedTactics, toggleAutoManage, runTeamDrill, useSupply, unlockAbility,
+      swapPlayers, autoPickLineup, setTactic, updateDetailedTactics, toggleAutoManage, runTeamDrill, useSupply, unlockAbility,
       hireOrUpgradeStaff, hireStaffFromMarket, fireStaff, refreshStaffCandidates, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
       claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playScrimmage,

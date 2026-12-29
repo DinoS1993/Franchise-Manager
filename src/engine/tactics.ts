@@ -426,6 +426,232 @@ export function getFormationPreset(sportId: SportId, formationId?: string): Form
   return list.find((f) => f.id === formationId) ?? list[0];
 }
 
+/**
+ * Maps a tactical formation slot label (e.g. 'LB', 'CDM', 'LW', 'DR1', 'MB1') to the ordered
+ * list of natural Athlete.position codes for that sport.
+ */
+export function getSlotPreferredPositions(sportId: SportId, slotLabel: string): string[] {
+  const label = slotLabel.toUpperCase();
+  if (sportId === 'football' || sportId === 'womens_football') {
+    if (label === 'GK') return ['GK'];
+    if (label === 'LB' || label === 'CB' || label === 'RB' || label === 'LWB' || label === 'RWB') {
+      return ['DEF'];
+    }
+    if (
+      label === 'CDM' ||
+      label === 'CM' ||
+      label === 'LM' ||
+      label === 'RM' ||
+      label === 'CAM' ||
+      label === 'LAM' ||
+      label === 'RAM'
+    ) {
+      return ['MID'];
+    }
+    if (label === 'LW' || label === 'RW' || label === 'ST' || label === 'CF') {
+      return ['FWD'];
+    }
+    return [label];
+  }
+
+  if (sportId === 'basketball') {
+    return [label];
+  }
+
+  if (sportId === 'volleyball') {
+    if (label === 'S') return ['S'];
+    if (label === 'S/OPP' || label === 'S2') return ['S', 'OPP'];
+    if (label === 'OPP') return ['OPP'];
+    if (label.startsWith('OH')) return ['OH'];
+    if (label.startsWith('MB')) return ['MB'];
+    if (label === 'L/MB') return ['MB', 'OH'];
+    return [label];
+  }
+
+  if (sportId === 'handball') {
+    if (label === 'GK') return ['GK'];
+    if (label === 'LW' || label === 'RW') return ['WING'];
+    if (label === 'LB' || label === 'CB' || label === 'RB') return ['BACK'];
+    if (label === 'PIV') return ['PIV'];
+    return [label];
+  }
+
+  if (sportId === 'water_polo') {
+    if (label === 'GK') return ['GK'];
+    if (label === 'CD') return ['CD'];
+    if (label === 'CF') return ['CF'];
+    if (label.startsWith('DR')) return ['DR'];
+    return [label];
+  }
+
+  if (sportId === 'ice_hockey') {
+    if (label === 'G') return ['G'];
+    if (label === 'LD' || label === 'RD' || label === 'D') return ['D'];
+    if (label === 'C') return ['C'];
+    if (label === 'LW' || label === 'RW' || label === 'W') return ['W'];
+    return [label];
+  }
+
+  // tennis (S1, S2, S3, DBL) and fallback
+  return [label];
+}
+
+export function isAthleteNaturalForSlot(
+  sportId: SportId,
+  athletePosition: string,
+  slotLabel: string
+): boolean {
+  const preferred = getSlotPreferredPositions(sportId, slotLabel);
+  return preferred.includes(athletePosition.toUpperCase());
+}
+
+/**
+ * Reorders an existing set of starter IDs to match a formation's natural position slots,
+ * keeping starters who already sit in a matching primary slot in place whenever possible.
+ */
+export function alignStarterIdsToFormation(
+  sportId: SportId,
+  roster: Athlete[],
+  starterIds: string[],
+  formationId?: string
+): string[] {
+  const formation = getFormationPreset(sportId, formationId);
+  if (!formation || formation.slots.length === 0) return starterIds;
+
+  const byId = new Map(roster.map((a) => [a.id, a]));
+  const uniqueStarters: Athlete[] = [];
+  const seen = new Set<string>();
+  for (const id of starterIds) {
+    if (seen.has(id)) continue;
+    const ath = byId.get(id);
+    if (ath) {
+      uniqueStarters.push(ath);
+      seen.add(id);
+    }
+  }
+  if (uniqueStarters.length === 0) return starterIds;
+
+  const slots = formation.slots;
+  const assigned: (string | null)[] = Array(slots.length).fill(null);
+  const used = new Set<string>();
+
+  // Pass 1: keep starters already sitting in a slot matching their primary natural position
+  for (let i = 0; i < slots.length && i < starterIds.length; i++) {
+    const id = starterIds[i];
+    const ath = byId.get(id);
+    if (!ath || used.has(id)) continue;
+    const primary = getSlotPreferredPositions(sportId, slots[i].label)[0];
+    if (primary && ath.position.toUpperCase() === primary) {
+      assigned[i] = id;
+      used.add(id);
+    }
+  }
+
+  // Pass 2: assign highest-OVR remaining starter matching primary natural position
+  for (let i = 0; i < slots.length; i++) {
+    if (assigned[i]) continue;
+    const primary = getSlotPreferredPositions(sportId, slots[i].label)[0];
+    if (!primary) continue;
+    const candidate = uniqueStarters
+      .filter((a) => !used.has(a.id) && a.position.toUpperCase() === primary)
+      .sort((a, b) => b.overall - a.overall)[0];
+    if (candidate) {
+      assigned[i] = candidate.id;
+      used.add(candidate.id);
+    }
+  }
+
+  // Pass 3: assign highest-OVR remaining starter matching any secondary preferred position
+  for (let i = 0; i < slots.length; i++) {
+    if (assigned[i]) continue;
+    const preferred = getSlotPreferredPositions(sportId, slots[i].label);
+    const candidate = uniqueStarters
+      .filter((a) => !used.has(a.id) && preferred.includes(a.position.toUpperCase()))
+      .sort((a, b) => b.overall - a.overall)[0];
+    if (candidate) {
+      assigned[i] = candidate.id;
+      used.add(candidate.id);
+    }
+  }
+
+  // Pass 4: fill any remaining empty slots with remaining unused starters
+  const remaining = uniqueStarters.filter((a) => !used.has(a.id));
+  let remIdx = 0;
+  for (let i = 0; i < slots.length; i++) {
+    if (!assigned[i] && remIdx < remaining.length) {
+      assigned[i] = remaining[remIdx].id;
+      used.add(remaining[remIdx].id);
+      remIdx++;
+    }
+  }
+
+  const ordered = assigned.filter((id): id is string => id !== null);
+  while (remIdx < remaining.length) {
+    ordered.push(remaining[remIdx].id);
+    remIdx++;
+  }
+  return ordered;
+}
+
+/**
+ * Selects the best available (non-loaned) starting lineup for the active formation,
+ * placing each chosen athlete directly into their natural formation slot.
+ */
+export function pickBestFormationStarterIds(
+  sportId: SportId,
+  roster: Athlete[],
+  formationId?: string
+): string[] {
+  const formation = getFormationPreset(sportId, formationId);
+  const available = roster.filter((a) => !a.onLoan);
+  const pool = available.length >= formation.slots.length ? available : roster;
+
+  const score = (a: Athlete) => a.overall * 0.8 + (a.condition ?? 90) * 0.2;
+  const slots = formation.slots;
+  const assigned: (string | null)[] = Array(slots.length).fill(null);
+  const used = new Set<string>();
+
+  // Pass 1: primary natural position match
+  for (let i = 0; i < slots.length; i++) {
+    const primary = getSlotPreferredPositions(sportId, slots[i].label)[0];
+    if (!primary) continue;
+    const candidate = pool
+      .filter((a) => !used.has(a.id) && a.position.toUpperCase() === primary)
+      .sort((a, b) => score(b) - score(a) || b.overall - a.overall)[0];
+    if (candidate) {
+      assigned[i] = candidate.id;
+      used.add(candidate.id);
+    }
+  }
+
+  // Pass 2: secondary preferred position match
+  for (let i = 0; i < slots.length; i++) {
+    if (assigned[i]) continue;
+    const preferred = getSlotPreferredPositions(sportId, slots[i].label);
+    const candidate = pool
+      .filter((a) => !used.has(a.id) && preferred.includes(a.position.toUpperCase()))
+      .sort((a, b) => score(b) - score(a) || b.overall - a.overall)[0];
+    if (candidate) {
+      assigned[i] = candidate.id;
+      used.add(candidate.id);
+    }
+  }
+
+  // Pass 3: fill any remaining slots with best remaining athlete
+  for (let i = 0; i < slots.length; i++) {
+    if (assigned[i]) continue;
+    const candidate = pool
+      .filter((a) => !used.has(a.id))
+      .sort((a, b) => score(b) - score(a) || b.overall - a.overall)[0];
+    if (candidate) {
+      assigned[i] = candidate.id;
+      used.add(candidate.id);
+    }
+  }
+
+  return assigned.filter((id): id is string => id !== null);
+}
+
 function stableHash(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {

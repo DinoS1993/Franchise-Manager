@@ -631,12 +631,17 @@ export function respondToIncomingOffer(
   }
 
   const remainingRoster = div.roster.filter((a) => a.id !== athlete.id);
-  let nextStarterIds = div.starterIds.filter((id) => id !== athlete.id);
-  if (nextStarterIds.length < config.starterCount) {
+  let nextStarterIds = div.starterIds;
+  const removedSlotIdx = div.starterIds.indexOf(athlete.id);
+  if (removedSlotIdx !== -1) {
     const replacement = remainingRoster
-      .filter((a) => !nextStarterIds.includes(a.id) && !a.onLoan)
+      .filter((a) => !div.starterIds.includes(a.id) && !a.onLoan)
       .sort((a, b) => (b.position === athlete.position ? 1 : 0) - (a.position === athlete.position ? 1 : 0) || b.overall - a.overall)[0];
-    if (replacement) nextStarterIds = [...nextStarterIds, replacement.id];
+    if (replacement) {
+      nextStarterIds = div.starterIds.map((id) => (id === athlete.id ? replacement.id : id));
+    } else {
+      nextStarterIds = div.starterIds.filter((id) => id !== athlete.id);
+    }
   }
 
   return {
@@ -690,19 +695,30 @@ export function sellOrReleaseAthlete(
   }
 
   const remainingRoster = division.roster.filter((a) => a.id !== athleteId);
-  let nextStarterIds = division.starterIds.filter((id) => id !== athleteId);
+  let nextStarterIds = division.starterIds;
+  const removedSlotIdx = division.starterIds.indexOf(athleteId);
 
-  if (nextStarterIds.length < config.starterCount) {
+  if (removedSlotIdx !== -1) {
     const benchCandidates = remainingRoster
-      .filter((a) => !nextStarterIds.includes(a.id))
+      .filter((a) => !division.starterIds.includes(a.id) && !a.onLoan)
       .sort((a, b) => {
         const samePosA = a.position === athlete.position ? 1 : 0;
         const samePosB = b.position === athlete.position ? 1 : 0;
         if (samePosA !== samePosB) return samePosB - samePosA;
         return b.overall - a.overall;
       });
-    if (benchCandidates[0]) {
-      nextStarterIds = [...nextStarterIds, benchCandidates[0].id];
+    const fallbackCandidates =
+      benchCandidates.length > 0
+        ? benchCandidates
+        : remainingRoster
+            .filter((a) => !division.starterIds.includes(a.id))
+            .sort((a, b) => b.overall - a.overall);
+    if (fallbackCandidates[0]) {
+      nextStarterIds = division.starterIds.map((id) =>
+        id === athleteId ? fallbackCandidates[0].id : id
+      );
+    } else {
+      nextStarterIds = division.starterIds.filter((id) => id !== athleteId);
     }
   }
 

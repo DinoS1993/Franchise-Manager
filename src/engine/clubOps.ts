@@ -19,6 +19,7 @@ import { generateAthlete, getLineupAverageRating } from './athlete';
 import { getEffectiveAthleteStats } from './playerDepth';
 import { clamp, createId, createRng, type Rng } from './rng';
 import {
+  alignStarterIdsToFormation,
   buildCounterTacticsForOpponent,
   deriveOpponentTacticsForTeam,
   deriveSmartTeamTactics,
@@ -648,12 +649,17 @@ export function updateDivisionDetailedTactics(
     focusZone: 'balanced',
   };
   const nextDetailed: DivisionTactics = { ...current, ...patch };
+  const formationChanged = Boolean(patch.formation && patch.formation !== current.formation);
+  const nextStarterIds = formationChanged
+    ? alignStarterIdsToFormation(sportId, div.roster, div.starterIds, nextDetailed.formation)
+    : div.starterIds;
   return {
     ...state,
     sports: {
       ...state.sports,
       [sportId]: {
         ...div,
+        starterIds: nextStarterIds,
         tactic: nextDetailed.mentality,
         detailedTactics: nextDetailed,
         teams: div.teams.map((t) => (t.isUser ? { ...t, tactic: nextDetailed.mentality } : t)),
@@ -953,14 +959,15 @@ export function applyCoachAutoManagePrep(
     };
   }
 
-  const nextRating = getLineupAverageRating(div.roster, chosenIds);
+  const alignedIds = alignStarterIdsToFormation(sportId, div.roster, chosenIds, nextDetailed.formation);
+  const nextRating = getLineupAverageRating(div.roster, alignedIds);
   return {
     ...state,
     sports: {
       ...state.sports,
       [sportId]: {
         ...div,
-        starterIds: chosenIds,
+        starterIds: alignedIds,
         tactic: nextDetailed.mentality,
         detailedTactics: nextDetailed,
         teams: div.teams.map((t) =>
@@ -1338,12 +1345,18 @@ export function inductIntoHallOfFame(
   }
 
   const remainingRoster = div.roster.filter((a) => a.id !== athleteId);
-  let nextStarterIds = div.starterIds.filter((id) => id !== athleteId);
-  if (nextStarterIds.length < cfg.starterCount) {
+  let nextStarterIds = div.starterIds;
+  if (div.starterIds.includes(athleteId)) {
     const replacement = remainingRoster
-      .filter((a) => !nextStarterIds.includes(a.id))
-      .sort((a, b) => b.overall - a.overall)[0];
-    if (replacement) nextStarterIds = [...nextStarterIds, replacement.id];
+      .filter((a) => !div.starterIds.includes(a.id) && !a.onLoan)
+      .sort(
+        (a, b) =>
+          (b.position === athlete.position ? 1 : 0) - (a.position === athlete.position ? 1 : 0) ||
+          b.overall - a.overall
+      )[0];
+    nextStarterIds = replacement
+      ? div.starterIds.map((id) => (id === athleteId ? replacement.id : id))
+      : div.starterIds.filter((id) => id !== athleteId);
   }
 
   const entry: HallOfFameEntry = {

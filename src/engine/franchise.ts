@@ -68,7 +68,7 @@ import {
   syncEnergy,
 } from './retention';
 import { clamp, createId, createRng, type Rng } from './rng';
-import { getDefaultDetailedTactics } from './tactics';
+import { getDefaultDetailedTactics, pickBestFormationStarterIds } from './tactics';
 import {
   createInitialTransferMarket,
   generateIncomingOffersForListedPlayers,
@@ -418,22 +418,72 @@ export function swapLineupPlayers(
   sportId: SportId,
   playerAId: string,
   playerBId: string,
-  now: number
+  now: number = Date.now()
 ): FranchiseState {
   if (playerAId === playerBId) return state;
   const division = state.sports[sportId];
   if (!division) return state;
 
-  const aIsStarter = division.starterIds.includes(playerAId);
-  const bIsStarter = division.starterIds.includes(playerBId);
-  if (aIsStarter === bIsStarter) return state;
+  const idxA = division.starterIds.indexOf(playerAId);
+  const idxB = division.starterIds.indexOf(playerBId);
+  const aIsStarter = idxA !== -1;
+  const bIsStarter = idxB !== -1;
+  // Bench <-> Bench has no lineup effect
+  if (!aIsStarter && !bIsStarter) return state;
+
   const aObj = division.roster.find((a) => a.id === playerAId);
   const bObj = division.roster.find((a) => a.id === playerBId);
-  if (aObj?.onLoan || bObj?.onLoan) return state;
+  if (!aObj || !bObj || aObj.onLoan || bObj.onLoan) return state;
 
-  const starterId = aIsStarter ? playerAId : playerBId;
-  const benchId = aIsStarter ? playerBId : playerAId;
-  const nextStarterIds = division.starterIds.map((id) => (id === starterId ? benchId : id));
+  const nextStarterIds = [...division.starterIds];
+  if (aIsStarter && bIsStarter) {
+    // Starter <-> Starter: exchange their exact formation slots
+    nextStarterIds[idxA] = playerBId;
+    nextStarterIds[idxB] = playerAId;
+  } else {
+    // Starter <-> Bench: drop bench player into the exact slot vacated by the starter
+    const starterIdx = aIsStarter ? idxA : idxB;
+    const benchId = aIsStarter ? playerBId : playerAId;
+    nextStarterIds[starterIdx] = benchId;
+  }
+
+  const userRating = getLineupAverageRating(division.roster, nextStarterIds);
+  const nextTeams = division.teams.map((t) => (t.isUser ? { ...t, rating: userRating } : t));
+  const nextDetailed = division.detailedTactics?.autoManage
+    ? { ...division.detailedTactics, autoManage: false }
+    : division.detailedTactics;
+
+  return {
+    ...state,
+    sports: {
+      ...state.sports,
+      [sportId]: {
+        ...division,
+        starterIds: nextStarterIds,
+        detailedTactics: nextDetailed,
+        teams: nextTeams,
+      },
+    },
+    updatedAt: now,
+  };
+}
+
+export function autoPickBestLineup(
+  state: FranchiseState,
+  sportId: SportId,
+  now: number
+): FranchiseState {
+  const division = state.sports[sportId];
+  if (!division) return state;
+
+  const formationId = division.detailedTactics?.formation;
+  const nextStarterIds = pickBestFormationStarterIds(sportId, division.roster, formationId);
+  if (nextStarterIds.length === 0) return state;
+
+  const unchanged =
+    nextStarterIds.length === division.starterIds.length &&
+    nextStarterIds.every((id, i) => id === division.starterIds[i]);
+  if (unchanged) return state;
 
   const userRating = getLineupAverageRating(division.roster, nextStarterIds);
   const nextTeams = division.teams.map((t) => (t.isUser ? { ...t, rating: userRating } : t));
