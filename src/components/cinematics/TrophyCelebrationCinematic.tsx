@@ -10,8 +10,10 @@ import {
   probeFirstAvailableVideo,
 } from './cinematicAssetLoader';
 import {
+  getDeveloperModeEnabled,
   getGraphicsQuality,
   setGraphicsQuality,
+  subscribeDeveloperMode,
   type GraphicsQuality,
 } from '../../three/renderCore';
 
@@ -34,9 +36,12 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [assetStatus, setAssetStatus] = useState<string>('');
   const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
+  const [devMode, setDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
   const elapsedMsRef = useRef(0);
+
+  useEffect(() => subscribeDeveloperMode(setDevMode), []);
 
   const toggleQuality = () => {
     const next: GraphicsQuality = quality === 'high' ? 'performance' : 'high';
@@ -191,7 +196,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
           <span className="rounded-full border border-white/15 bg-[#070d1b]/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-200">
             {actLabel}
           </span>
-          {assetStatus && (
+          {devMode && assetStatus && (
             <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 sm:inline-flex">
               {assetStatus}
             </span>
@@ -199,7 +204,7 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
         </div>
 
         <div className="flex items-center gap-1.5">
-          {!videoUrl && (
+          {devMode && !videoUrl && (
             <button
               type="button"
               onClick={toggleQuality}

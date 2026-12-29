@@ -19,8 +19,10 @@ import {
   probeFirstAvailableVideo,
 } from './cinematicAssetLoader';
 import {
+  getDeveloperModeEnabled,
   getGraphicsQuality,
   setGraphicsQuality,
+  subscribeDeveloperMode,
   type GraphicsQuality,
 } from '../../three/renderCore';
 
@@ -49,9 +51,12 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [assetStatus, setAssetStatus] = useState<string>('');
   const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
+  const [devMode, setDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
   const elapsedMsRef = useRef(0);
+
+  useEffect(() => subscribeDeveloperMode(setDevMode), []);
 
   const toggleQuality = () => {
     const next: GraphicsQuality = quality === 'high' ? 'performance' : 'high';
@@ -148,10 +153,10 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   const shownPot = Math.round(50 + (athlete.potential - 50) * ovrRamp);
 
   const statRows = [
-    { key: 'attack', label: 'Attack', value: athlete.attack, delayMs: 900, barColor: 'from-rose-500 to-amber-400' },
-    { key: 'defense', label: 'Defense', value: athlete.defense, delayMs: 1450, barColor: 'from-sky-500 to-cyan-300' },
-    { key: 'physical', label: 'Physical', value: athlete.physical, delayMs: 2000, barColor: 'from-emerald-500 to-lime-300' },
-    { key: 'tacticalIQ', label: 'Tactical IQ', value: athlete.tacticalIQ, delayMs: 2550, barColor: 'from-violet-500 to-fuchsia-400' },
+    { key: 'attack', label: 'Attack', value: athlete.attack, delayMs: 120, barColor: 'from-rose-500 to-amber-400' },
+    { key: 'defense', label: 'Defense', value: athlete.defense, delayMs: 260, barColor: 'from-sky-500 to-cyan-300' },
+    { key: 'physical', label: 'Physical', value: athlete.physical, delayMs: 400, barColor: 'from-emerald-500 to-lime-300' },
+    { key: 'tacticalIQ', label: 'Tactical IQ', value: athlete.tacticalIQ, delayMs: 540, barColor: 'from-violet-500 to-fuchsia-400' },
   ];
   const peakStatValue = Math.max(...statRows.map((s) => s.value));
 
@@ -255,7 +260,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             </div>
           )}
 
-          {assetStatus && (
+          {devMode && assetStatus && (
             <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 lg:inline-flex">
               {assetStatus}
             </span>
@@ -263,7 +268,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {!videoUrl && (
+          {devMode && !videoUrl && (
             <button
               type="button"
               onClick={toggleQuality}
@@ -369,7 +374,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           {/* Live Highlighted Scouting Attribute Bars (2x2 compact grid on landscape phones!) */}
           <div className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:gap-y-1">
             {statRows.map((stat) => {
-              const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 700));
+              const hasStarted = elapsedMs >= stat.delayMs;
+              const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 720));
               const animatedVal = Math.round(stat.value * barProgress);
               const isPeak = stat.value === peakStatValue && barProgress > 0.8;
               return (
@@ -379,12 +385,14 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                       {stat.label}
                       {isPeak ? ' ★' : ''}
                     </span>
-                    <span className="font-mono font-black text-white">{animatedVal}</span>
+                    <span className="font-mono font-black text-white">
+                      {hasStarted ? animatedVal : '--'}
+                    </span>
                   </div>
                   <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/10 [@media(max-height:540px)]:h-1">
                     <div
                       className={`h-full rounded-full bg-gradient-to-r ${stat.barColor} transition-[width] duration-100`}
-                      style={{ width: `${Math.min(100, animatedVal)}%` }}
+                      style={{ width: `${hasStarted ? Math.min(100, animatedVal) : 0}%` }}
                     />
                   </div>
                 </div>

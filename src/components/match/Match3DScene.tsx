@@ -23,10 +23,13 @@ import {
 import {
   compileSceneSafe,
   createStudioEnvironment,
+  getDeveloperModeEnabled,
   getGraphicsQuality,
   getPerfDebugEnabled,
+  isLikelyMobileDevice,
   makeContactShadow,
   markSharedAsset,
+  subscribeDeveloperMode,
   subscribePerfDebug,
   yieldToMainFrame,
 } from '../../three/renderCore';
@@ -1064,6 +1067,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   const [arenaReady, setArenaReady] = useState<boolean>(false);
   const [loadedAnims, setLoadedAnims] = useState<string[]>([]);
   const [totalClipCount, setTotalClipCount] = useState<number>(0);
+  const [devMode, setDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
   const [perfDebugEnabled, setPerfDebugEnabled] = useState<boolean>(() => getPerfDebugEnabled());
   const [perfToggles, setPerfToggles] = useState({
     crowd: true,
@@ -1073,6 +1077,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     lowDpr: false,
   });
 
+  useEffect(() => subscribeDeveloperMode(setDevMode), []);
   useEffect(() => subscribePerfDebug(setPerfDebugEnabled), []);
 
   const stateRef = useRef({
@@ -1095,7 +1100,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     eventPulseAt: 0,
     lastEventId: '',
     onLowFpsDetected,
-    perfDebugEnabled,
+    perfDebugEnabled: devMode && perfDebugEnabled,
     perfToggles,
   });
 
@@ -1117,7 +1122,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   stateRef.current.awayScore = awayScore;
   stateRef.current.clockLabel = clockLabel;
   stateRef.current.onLowFpsDetected = onLowFpsDetected;
-  stateRef.current.perfDebugEnabled = perfDebugEnabled;
+  stateRef.current.perfDebugEnabled = devMode && perfDebugEnabled;
   stateRef.current.perfToggles = perfToggles;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
     stateRef.current.lastEventId = latestEvent.id;
@@ -1147,10 +1152,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const camera = new THREE.PerspectiveCamera(37, width / height, 0.5, 460);
     camera.position.set(0, arenaSpec.camera.broadcastY, arenaSpec.camera.broadcastZ);
 
-    const isMobileGpu =
-      typeof window !== 'undefined' &&
-      (window.matchMedia?.('(pointer: coarse)').matches ||
-        Math.min(window.innerWidth, window.innerHeight) <= 560);
+    const isMobileGpu = isLikelyMobileDevice();
     const renderer = new THREE.WebGLRenderer({
       antialias: !isMobileGpu,
       powerPreference: 'high-performance',
@@ -5625,7 +5627,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         onChange={handlePickGlb}
         className="hidden"
       />
-      {perfDebugEnabled && (
+      {devMode && perfDebugEnabled && (
         <div className="absolute left-2 top-12 z-30 flex flex-wrap items-center gap-1 rounded-lg border border-emerald-400/40 bg-[#0a1222]/92 px-2 py-1 text-[9.5px] font-mono-num text-emerald-200 shadow-xl">
           <div ref={perfReadoutRef} className="mr-1 font-bold text-emerald-300">
             -- FPS · -- DC · -- Tri · --x

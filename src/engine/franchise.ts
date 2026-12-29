@@ -140,6 +140,32 @@ function deriveShortCode(name: string): string {
   return (parts[0] ?? 'FMC').slice(0, 3).toUpperCase();
 }
 
+const LEGACY_SURNAME_REPLACEMENTS: Record<string, string> = {
+  modric: 'Kovacic',
+  gueye: 'Ndiaye',
+  paredes: 'Valdes',
+  bellingham: 'Aldridge',
+  ramos: 'Ibarra',
+  dragic: 'Kovacevic',
+  alonso: 'Serrano',
+  mendes: 'Tavares',
+  nunez: 'Salazar',
+  son: 'Hwang',
+};
+
+function sanitizeLegacyPersonName(name: string): string {
+  if (!name) return name;
+  return name
+    .split(/\s+/)
+    .map((part) => {
+      const clean = part.toLowerCase().replace(/[^a-z]/g, '');
+      const repl = LEGACY_SURNAME_REPLACEMENTS[clean];
+      if (!repl) return part;
+      return part.replace(/[A-Za-z]+/, repl);
+    })
+    .join(' ');
+}
+
 function enrichDivision(div: SportDivisionState): SportDivisionState {
   return {
     ...div,
@@ -148,10 +174,12 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
     prep: div.prep ?? createInitialPrep(),
     cup: ensureDivisionCup(div),
     roster: div.roster.map((a, idx) => {
+      const cleanName = sanitizeLegacyPersonName(a.name);
       const origin = inferOriginForAthlete(a);
       const six = getAthleteSixStats(a);
       return {
         ...a,
+        name: cleanName,
         nationality: a.nationality ?? origin.nationality,
         countryName: a.countryName ?? origin.countryName,
         region: a.region ?? origin.region,
@@ -165,7 +193,7 @@ function enrichDivision(div: SportDivisionState): SportDivisionState {
         benchedStreak: a.benchedStreak ?? 0,
         contract: a.contract ?? getDefaultContractTerms(a),
         jerseyNumber: a.jerseyNumber ?? idx + 1,
-        personality: a.personality ?? deterministicPersonality(a.id + a.name),
+        personality: a.personality ?? deterministicPersonality(a.id + cleanName),
         playerRole: a.playerRole ?? getRolesForPosition(a.position)[0],
         trainingFocus: a.trainingFocus ?? 'attack',
         contractSeasons: a.contractSeasons ?? (a.age <= 22 ? 4 : 2),
@@ -208,8 +236,40 @@ export function migrateFranchiseState(
   }
 
   const mergedStaff = { ...createInitialStaff(), ...(raw.staff ?? {}) };
+  for (const roleKey of Object.keys(mergedStaff) as (keyof typeof mergedStaff)[]) {
+    const member = mergedStaff[roleKey];
+    if (member && member.name) {
+      mergedStaff[roleKey] = { ...member, name: sanitizeLegacyPersonName(member.name) };
+    }
+  }
   const scoutLvl = mergedStaff.chief_scout?.level ?? 0;
   const commLvl = mergedStaff.commercial_dir?.level ?? 0;
+  const sanitizedTargets = (raw.transferMarket?.targets ?? []).map((t) => ({
+    ...t,
+    athlete: { ...t.athlete, name: sanitizeLegacyPersonName(t.athlete.name) },
+  }));
+  const sanitizedAuctions = (
+    raw.transferMarket?.auctions && raw.transferMarket.auctions.length > 0
+      ? raw.transferMarket.auctions
+      : generateLiveAuctions(raw.unlockedSports, raw.prestige, scoutLvl, now)
+  ).map((auc) => ({
+    ...auc,
+    athlete: { ...auc.athlete, name: sanitizeLegacyPersonName(auc.athlete.name) },
+  }));
+  const sanitizedAcademy = raw.academy
+    ? {
+        ...raw.academy,
+        prospects: (raw.academy.prospects ?? []).map((p) => ({
+          ...p,
+          name: sanitizeLegacyPersonName(p.name),
+        })),
+      }
+    : raw.academy;
+  const sanitizedHof = (raw.hallOfFame ?? []).map((h) => ({
+    ...h,
+    athlete: { ...h.athlete, name: sanitizeLegacyPersonName(h.athlete.name) },
+  }));
+
   const migrated: FranchiseState = {
     ...raw,
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
@@ -219,7 +279,7 @@ export function migrateFranchiseState(
     staff: mergedStaff,
     staffMarket:
       raw.staffMarket && raw.staffMarket.length > 0
-        ? raw.staffMarket
+        ? raw.staffMarket.map((c) => ({ ...c, name: sanitizeLegacyPersonName(c.name) }))
         : generateStaffMarket(raw.prestige),
     sponsorOffers:
       raw.sponsorOffers && raw.sponsorOffers.length > 0
@@ -227,7 +287,7 @@ export function migrateFranchiseState(
         : generateSponsorOffers(raw.prestige, commLvl),
     seasonPass: raw.seasonPass ?? createInitialSeasonPass(),
     trophies: raw.trophies ?? [],
-    hallOfFame: raw.hallOfFame ?? [],
+    hallOfFame: sanitizedHof,
     legacyMonumentLevel: raw.legacyMonumentLevel ?? 0,
     legendTrophies: raw.legendTrophies ?? 0,
     inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
@@ -239,13 +299,12 @@ export function migrateFranchiseState(
     devFastMode: typeof raw.devFastMode === 'boolean' ? raw.devFastMode : false,
     facilities: nextFacilities,
     sports: nextSports,
+    academy: sanitizedAcademy,
     transferMarket: {
       ...raw.transferMarket,
+      targets: sanitizedTargets,
       incomingOffers: raw.transferMarket.incomingOffers ?? [],
-      auctions:
-        raw.transferMarket.auctions && raw.transferMarket.auctions.length > 0
-          ? raw.transferMarket.auctions
-          : generateLiveAuctions(raw.unlockedSports, raw.prestige, scoutLvl, now),
+      auctions: sanitizedAuctions,
     },
   };
   const synced = evaluateBoardObjectives(syncDailyState(syncEnergy(migrated, now), now));

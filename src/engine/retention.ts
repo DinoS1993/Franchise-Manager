@@ -38,34 +38,34 @@ export const STORE_PRODUCTS: StoreProduct[] = [
   {
     sku: 'season_pass_premium',
     title: 'President’s Road — Premium Season Pass',
-    subtitle: 'Unlocks all Premium Pass tiers: 76+ & 82+ OVR Star Signings, €800k Cash, 180 Tokens & 8 Rest Packs',
+    subtitle: 'Unlocks all Premium Pass tiers: Cosmetic Crest Frames, Academy Scout Tickets, €800k Cash, 180 Tokens & 8 Rest Packs',
     priceLabel: '€7.99 / season',
-    badge: 'Huge Account Boost',
+    badge: 'Season Rewards',
     category: 'vip',
   },
   {
     sku: 'vip_chairman_monthly',
-    title: 'VIP Chairman Pass',
-    subtitle: 'Zero banner ads · 2nd Campus Builder · Free Auction Bids · Faster Energy & Prep · +150 Tokens',
+    title: 'VIP Manager Convenience Pass',
+    subtitle: 'Ad-free reward claims · 2nd Campus Builder · Extra tactical preset slots & cosmetic stadium banners — zero stat inflation',
     priceLabel: '€4.99 / mo',
     badge: 'Best Value',
     category: 'vip',
-    tokenGrant: 150,
+    tokenGrant: 120,
   },
   {
-    sku: 'star_signing_pack',
-    title: 'Guaranteed Elite Star Pack (80–85 OVR)',
-    subtitle: 'Immediately signs an 80–85 OVR Superstar with a Special Ability for your active sport!',
-    priceLabel: '€6.99',
-    badge: 'Instant Power',
-    category: 'boosters',
+    sku: 'club_identity_cosmetics',
+    title: 'Club Identity & Cosmetics Pack',
+    subtitle: 'Exclusive 3D stadium lighting themes, custom kit patterns, prestige crest frames & animated arena banners',
+    priceLabel: '€3.99',
+    badge: 'Cosmetic Pack',
+    category: 'cosmetics',
   },
   {
-    sku: 'wonderkid_pack',
-    title: 'Golden Generation Wonderkid (90+ POT)',
-    subtitle: 'Immediately signs an 18yo 68+ OVR / 90–95 POT prodigy with a Special Ability!',
-    priceLabel: '€4.99',
-    badge: 'Future Legend',
+    sku: 'academy_scout_tickets',
+    title: 'Academy Scout Ticket Bundle',
+    subtitle: '3 league-tier-capped Youth Academy scout tries matching your current division OVR tier (also earnable free via Quests)',
+    priceLabel: '€2.99',
+    badge: 'Fair Youth Scout',
     category: 'boosters',
   },
   {
@@ -473,20 +473,80 @@ export function applyStorePurchase(
     case 'vip_chairman_monthly':
       return {
         ok: true,
-        summary: 'VIP Chairman Pass activated! Zero ads, Builder #2, Free Auction Bids & +150 Tokens.',
+        summary:
+          'VIP Manager Convenience Pass activated! Ad-free rewards, 2nd Builder, extra tactical slots & +120 Tokens.',
         state: {
           ...synced,
-          tokens: synced.tokens + 150,
+          tokens: synced.tokens + 120,
           vip: {
             ...synced.vip,
             active: true,
             expiresAt: now + 30 * 24 * 60 * 60_000,
             bannerAdsRemoved: true,
             extraBuilderSlot: true,
+            extraTacticalSlots: 3,
           },
           updatedAt: now,
         },
       };
+
+    case 'club_identity_cosmetics':
+      if (synced.vip.cosmeticsUnlocked) {
+        return {
+          ok: false,
+          reason: 'Club Identity & Cosmetics Pack is already unlocked!',
+          state: synced,
+        };
+      }
+      return {
+        ok: true,
+        summary:
+          'Club Identity & Cosmetics Pack unlocked! Champions Gold 3D lighting, custom kit patterns & prestige crest frames equipped.',
+        state: {
+          ...synced,
+          vip: {
+            ...synced.vip,
+            cosmeticsUnlocked: true,
+            theme: synced.vip.theme === 'classic_night' ? 'champions_gold' : synced.vip.theme,
+          },
+          updatedAt: now,
+        },
+      };
+
+    case 'academy_scout_tickets': {
+      const sportId = synced.activeSportId;
+      const div = synced.sports[sportId];
+      const cfg = getSportConfig(sportId);
+      const rosterAvg =
+        div && div.roster.length > 0
+          ? Math.round(div.roster.reduce((sum, a) => sum + a.overall, 0) / div.roster.length)
+          : 58;
+      // Strictly league-tier-capped OVR so youth scouting stays 100% Fair-F2P
+      const tierCeiling = clamp(rosterAvg + 2, 54, 72);
+      const tierFloor = clamp(rosterAvg - 5, 48, tierCeiling - 2);
+      const newProspects = Array.from({ length: 3 }, () =>
+        generateAthlete({
+          sportId,
+          targetOverall: rng.int(tierFloor, tierCeiling),
+          age: rng.int(17, 19),
+          potentialBoost: rng.int(8, 14),
+          rng,
+        })
+      );
+      const mergedProspects = [...newProspects, ...(synced.academy?.prospects ?? [])].slice(0, 8);
+      return {
+        ok: true,
+        summary: `3 ${cfg.shortName} Youth Prospects scouted (${tierFloor}–${tierCeiling} OVR tier-capped) and sent to your Youth Academy!`,
+        state: {
+          ...synced,
+          academy: {
+            ...(synced.academy ?? { prospects: [], nextScoutingAt: now, matchesSinceScout: 0 }),
+            prospects: mergedProspects,
+          },
+          updatedAt: now,
+        },
+      };
+    }
 
     case 'star_signing_pack': {
       const sportId = synced.activeSportId;

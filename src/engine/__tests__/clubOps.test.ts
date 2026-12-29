@@ -64,10 +64,12 @@ describe('Total Manager 3.0 — sport rules, training prep, auctions, staff, sea
     const expired = resolveExpiredAuctions(state, t0 + 600_000);
     expect(expired.state.transferMarket.auctions!.length).toBeGreaterThanOrEqual(1);
 
-    // Purchase Elite Star Pack & Premium Season Pass
-    const starPack = applyStorePurchase(state, 'star_signing_pack', t0);
-    expect(starPack.ok).toBe(true);
-    const passUnlock = applyStorePurchase(starPack.state, 'season_pass_premium', t0);
+    // Purchase Fair-F2P Academy Scout Tickets, Club Identity Cosmetics & Premium Season Pass
+    const scoutPack = applyStorePurchase(state, 'academy_scout_tickets', t0);
+    expect(scoutPack.ok).toBe(true);
+    const cosmeticsPack = applyStorePurchase(scoutPack.state, 'club_identity_cosmetics', t0);
+    expect(cosmeticsPack.ok).toBe(true);
+    const passUnlock = applyStorePurchase(cosmeticsPack.state, 'season_pass_premium', t0);
     expect(passUnlock.ok).toBe(true);
     const claimed = claimSeasonPassReward(passUnlock.state, 1, 'premium', t0, createRng(34));
     expect(claimed.ok).toBe(true);

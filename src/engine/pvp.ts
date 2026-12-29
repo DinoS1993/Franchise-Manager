@@ -107,7 +107,7 @@ export const SEED_ONLINE_CLUBS: PublicClubSnapshot[] = [
     pvpElo: 1140,
     unlockedSports: ['football', 'basketball', 'volleyball', 'water_polo', 'tennis'],
     sportRatings: {
-      football: { rating: 61, tactic: 'balanced', starPlayer: 'M. Dragic (68)' },
+      football: { rating: 61, tactic: 'balanced', starPlayer: 'M. Kovac (68)' },
       basketball: { rating: 64, tactic: 'defensive', starPlayer: 'N. Radovic (70)' },
       volleyball: { rating: 63, tactic: 'attacking', starPlayer: 'U. Savic (69)' },
       water_polo: { rating: 65, tactic: 'defensive', starPlayer: 'D. Bojovic (72)' },

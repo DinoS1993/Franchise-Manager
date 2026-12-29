@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowUpCircle,
@@ -36,6 +36,7 @@ import {
   getInstantFinishTokenCost,
   getMaxSimultaneousBuilders,
   getSubUpgradeCost,
+  getVenueBaseCapacity,
 } from '../engine/facilities';
 import {
   CAMPUS_EVOLUTION_STAGES,
@@ -83,6 +84,12 @@ export const CampusView: React.FC = () => {
 
   const spec = FACILITY_SPECS[selectedId];
   const prospects = franchise?.academy?.prospects ?? [];
+  const selectedLevel = franchise?.facilities[selectedId]?.level ?? spec.initialLevel;
+
+  // Reset stage preview whenever switching facilities or when a facility finishes upgrading
+  useEffect(() => {
+    setPreviewTier(null);
+  }, [selectedId, selectedLevel]);
 
   if (!franchise) return null;
 
@@ -119,11 +126,23 @@ export const CampusView: React.FC = () => {
     previewCampusStage !== null && previewCampusStage !== campusEvo.stage;
 
   const currentStage = getFacilityStageMeta(selectedId, fac.level);
-  const shownStage =
+  const rawShownStage =
     previewTier !== null
       ? getFacilityStageMetaByTier(selectedId, previewTier)
       : currentStage;
+  // Built facilities (level >= 1) must NEVER show stale tier-0 "EMPTY PLOT / 0 Seats" badges
+  const shownStage =
+    fac.level >= 1 && rawShownStage.tier === 0 ? currentStage : rawShownStage;
   const isViewingUnlockedStage = fac.level >= shownStage.minLevel;
+  const isVenueFacility =
+    selectedId === 'stadium' ||
+    selectedId === 'arena' ||
+    selectedId === 'aquatic_center' ||
+    selectedId === 'tennis_center';
+  const liveHeaderCapacityLabel =
+    isVenueFacility && shownStage.tier === currentStage.tier && fac.level >= 1
+      ? `${getVenueBaseCapacity(selectedId, fac.level).toLocaleString()} Seats`
+      : shownStage.capacityLabel;
 
   const handleSelectFacility = (fid: FacilityId) => {
     setSelectedId(fid);
@@ -315,7 +334,7 @@ export const CampusView: React.FC = () => {
                     {shownStage.tierLabel}
                   </span>
                   <span className="rounded bg-slate-950/85 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-emerald-300">
-                    {shownStage.capacityLabel}
+                    {liveHeaderCapacityLabel}
                   </span>
                 </div>
                 <div className="absolute inset-x-3 bottom-2 flex items-end justify-between gap-2">
@@ -337,31 +356,39 @@ export const CampusView: React.FC = () => {
               </div>
 
               <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 p-3">
-                {/* 5-Stage Evolution Selector */}
+                {/* Evolution Stage Selector (hides Plot tier once facility is constructed) */}
                 <div className="space-y-2">
-                  <div className="grid grid-cols-5 gap-1">
-                    {VISUAL_TIER_THRESHOLDS.map((t) => {
-                      const unlocked = fac.level >= t.minLevel;
-                      const isCurrent = currentStage.tier === t.tier;
-                      const isViewing = shownStage.tier === t.tier;
-                      return (
-                        <button
-                          key={t.tier}
-                          type="button"
-                          onClick={() => setPreviewTier(isCurrent ? null : t.tier)}
-                          className={`rounded-md border px-1 py-1 text-center text-[9px] font-bold transition ${
-                            isViewing
-                              ? 'border-sky-400 bg-sky-500/20 text-white'
-                              : unlocked
-                                ? 'border-slate-700 bg-slate-900/80 text-slate-300'
-                                : 'border-slate-800/80 bg-slate-950/60 text-slate-500'
-                          }`}
-                        >
-                          {t.minLevel === 0 ? 'Plot' : `Lv.${t.minLevel}`}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {(() => {
+                    const visibleTiers =
+                      fac.level >= 1
+                        ? VISUAL_TIER_THRESHOLDS.filter((t) => t.tier > 0)
+                        : VISUAL_TIER_THRESHOLDS;
+                    return (
+                      <div className={`grid gap-1 ${visibleTiers.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
+                        {visibleTiers.map((t) => {
+                          const unlocked = fac.level >= t.minLevel;
+                          const isCurrent = currentStage.tier === t.tier;
+                          const isViewing = shownStage.tier === t.tier;
+                          return (
+                            <button
+                              key={t.tier}
+                              type="button"
+                              onClick={() => setPreviewTier(isCurrent ? null : t.tier)}
+                              className={`rounded-md border px-1 py-1 text-center text-[9px] font-bold transition ${
+                                isViewing
+                                  ? 'border-sky-400 bg-sky-500/20 text-white'
+                                  : unlocked
+                                    ? 'border-slate-700 bg-slate-900/80 text-slate-300'
+                                    : 'border-slate-800/80 bg-slate-950/60 text-slate-500'
+                              }`}
+                            >
+                              {t.minLevel === 0 ? 'Plot' : `Lv.${t.minLevel}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
 
                   {/* Full-Text Wrapping Architectural Perks (Zero Ellipsis Truncation) */}
                   <div className="flex flex-wrap gap-1.5">

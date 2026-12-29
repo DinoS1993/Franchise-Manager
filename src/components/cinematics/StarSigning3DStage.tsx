@@ -803,11 +803,11 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
         const p = easeOutCubic(clamp01((ms - ACT2_START_MS) / (ACT3_START_MS - ACT2_START_MS)));
         const zPos = usedBakedStudio ? 1.05 : 0.35;
         camera.position.set(
-          Math.sin(p * 0.65 - 0.32) * 0.7 + 0.12,
-          1.34 + Math.sin(sec * 0.7) * 0.03,
-          zPos + 2.85 - p * 0.32
+          Math.sin(p * 0.65 - 0.32) * 0.72 + 0.14,
+          1.42 + Math.sin(sec * 0.7) * 0.03,
+          zPos + 3.34 - p * 0.28
         );
-        lookTarget.set(0.45, 1.15, zPos);
+        lookTarget.set(0.42, 1.24, zPos);
       } else {
         // Act 3: Heroic low-angle orbit with player & pedestal comfortably on the left ~38% of frame
         const p = easeOutCubic(clamp01((ms - ACT3_START_MS) / 4000));

@@ -111,7 +111,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     region: 'asia',
     maleFirst: ['Paolo', 'Mateo', 'Miguel', 'Marco', 'Carlo', 'Rafael', 'Andres'],
     femaleFirst: ['Camille', 'Bianca', 'Sofia', 'Clarissa', 'Isabel', 'Mika'],
-    last: ['Santos', 'Reyes', 'Cruz', 'Bautista', 'Mendoza', 'Ramos', 'Garcia', 'Aquino'],
+    last: ['Santos', 'Reyes', 'Cruz', 'Bautista', 'Mendoza', 'Soriano', 'Garcia', 'Aquino'],
   },
   {
     code: 'IN',
@@ -187,7 +187,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     region: 'south_america',
     maleFirst: ['Joaquin', 'Ignacio', 'Gonzalo', 'Martin', 'Santiago', 'Emanuel'],
     femaleFirst: ['Belen', 'Sofia', 'Lucia', 'Agustina', 'Florencia'],
-    last: ['Mendez', 'Cabrera', 'Silveira', 'Pereira', 'Acuna', 'Borges', 'Ramos'],
+    last: ['Mendez', 'Cabrera', 'Silveira', 'Pereira', 'Acuna', 'Borges', 'Ibarra'],
   },
 
   // BALKANS & EASTERN EUROPE

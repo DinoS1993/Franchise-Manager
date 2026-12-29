@@ -1070,6 +1070,67 @@ export async function loadCustomArena(
     const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const matNamesCombined = matList.map((m) => m?.name ?? '').join(' ');
 
+    // Remove stray football/handball/hockey goal frames & netting from non-goal arenas
+    // (Basketball, Volleyball, Tennis) while strictly preserving hoops, stanchions, backboards & center nets.
+    const isNonGoalSport =
+      sportId === 'basketball' || sportId === 'volleyball' || sportId === 'tennis';
+    if (isNonGoalSport) {
+      const isLegitBasketballHoop =
+        sportId === 'basketball' &&
+        /hoop|stanchion|backboard|rim|basket|shot_?clock|pad|support|boom|mast/i.test(
+          `${nameLower} ${matNamesCombined}`
+        );
+      const isLegitCenterNet =
+        (sportId === 'volleyball' || sportId === 'tennis') &&
+        /volley|tennis|center_?net|court_?net|antenna/i.test(`${nameLower} ${matNamesCombined}`);
+      const isStrayGoalByName =
+        !isLegitBasketballHoop &&
+        !isLegitCenterNet &&
+        /(soccer|football|handball|hockey|waterpolo)?_?goal(post|frame|net|_|$)|crossbar|goal_cage/i.test(
+          `${nameLower} ${matNamesCombined}`
+        );
+
+      let isStrayBasketballBaselineGoal = false;
+      if (
+        sportId === 'basketball' &&
+        !isStrayGoalByName &&
+        !isLegitBasketballHoop &&
+        !/M_Seats_|M_Court_|M_Roof_|M_Exterior_|M_LED_|M_Scoreboard_|M_Club_|M_Steel_|M_Glass/i.test(
+          matNamesCombined
+        ) &&
+        !FLOOR_RECEIVE_SHADOW_NAMES.has(mesh.name)
+      ) {
+        tmpBox.setFromObject(mesh);
+        if (!tmpBox.isEmpty()) {
+          tmpBox.getCenter(tmpCenter);
+          const spanZ = tmpBox.max.z - tmpBox.min.z;
+          const spanY = tmpBox.max.y - tmpBox.min.y;
+          const onBaselineZone =
+            Math.abs(tmpCenter.x) >= spec.length * 0.41 &&
+            Math.abs(tmpCenter.x) <= spec.length * 0.57 &&
+            Math.abs(tmpCenter.z) <= 2.6;
+          // Football/handball goal frame sits on the floor (min.y near 0, height ~1.4–2.65m, width ~2.2–4.2m)
+          // directly in front of the basketball stanchion, whereas the hoop rim/net sits at y > 2.65m.
+          const looksLikeFloorGoalNet =
+            onBaselineZone &&
+            tmpBox.min.y <= 0.35 &&
+            tmpBox.max.y >= 1.35 &&
+            tmpBox.max.y <= 2.75 &&
+            spanY >= 1.15 &&
+            spanZ >= 1.85 &&
+            spanZ <= 4.6;
+          if (looksLikeFloorGoalNet) {
+            isStrayBasketballBaselineGoal = true;
+          }
+        }
+      }
+
+      if (isStrayGoalByName || isStrayBasketballBaselineGoal) {
+        mesh.visible = false;
+        return;
+      }
+    }
+
     // For Water Polo, hide the flat static water plane so our interactive GLSL caustic/ripple pool shines inside the new natatorium!
     if (
       sportId === 'water_polo' &&

@@ -32,10 +32,13 @@ import {
   type SoundEffectId,
 } from '../../services/soundEngine';
 import {
+  getDeveloperModeEnabled,
   getGraphicsQuality,
   getPerfDebugEnabled,
+  setDeveloperModeEnabled,
   setGraphicsQuality,
   setPerfDebugEnabled,
+  subscribeDeveloperMode,
   subscribeGraphicsQuality,
   subscribePerfDebug,
   type GraphicsQuality,
@@ -85,6 +88,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
     getGraphicsQuality()
   );
   const [perfDebug, setLocalPerfDebug] = useState<boolean>(() => getPerfDebugEnabled());
+  const [devMode, setLocalDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
+  const [versionTapCount, setVersionTapCount] = useState<number>(0);
   const [showcaseSport, setShowcaseSport] = useState<SportId>('football');
   const [showcaseFacility, setShowcaseFacility] = useState<FacilityId>('stadium');
   const [showcaseFacilityLevel, setShowcaseFacilityLevel] = useState<number>(2);
@@ -93,10 +98,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
     const unsubAudio = soundEngine.subscribe(setAudioSettings);
     const unsubGfx = subscribeGraphicsQuality(setLocalGraphicsQuality);
     const unsubPerf = subscribePerfDebug(setLocalPerfDebug);
+    const unsubDev = subscribeDeveloperMode(setLocalDevMode);
     return () => {
       unsubAudio();
       unsubGfx();
       unsubPerf();
+      unsubDev();
     };
   }, []);
 
@@ -516,216 +523,219 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                   </button>
                 </div>
 
-                {/* 3D Match PERF Debug Strip (FPS, Draw Calls, Tris, DPR + 5 GPU isolation switches) */}
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-slate-950/75 p-3">
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 font-semibold text-slate-100">
-                      <Gauge className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>3D Match PERF Strip</span>
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      {perfDebug
-                        ? 'ON: Live FPS, Draws, Tris, DPR & GPU isolation toggles'
-                        : 'OFF: Clean broadcast HUD (hides dev badges)'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !perfDebug;
-                      setLocalPerfDebug(next);
-                      setPerfDebugEnabled(next);
-                    }}
-                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      perfDebug
-                        ? 'bg-emerald-400 text-slate-950'
-                        : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400/50 hover:text-white'
-                    }`}
-                  >
-                    {perfDebug ? 'PERF ON' : 'OFF'}
-                  </button>
-                </div>
-
-                {/* Dev 3D Showcase Tester (visible in DEV or when Dev Fast Mode is ON) */}
-                {(import.meta.env.DEV || franchise.devFastMode) && (
-                  <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-950/15 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-amber-300">
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        <span>3D Showcase Tester</span>
-                      </p>
-                      <span className="text-[10px] text-slate-300">All 8 Divisions</span>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1">
-                      {SPORT_ORDER.map((sid) => {
-                        const cfg = getSportConfig(sid);
-                        const active = showcaseSport === sid;
-                        return (
-                          <button
-                            key={sid}
-                            type="button"
-                            onClick={() => setShowcaseSport(sid)}
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
-                              active
-                                ? 'bg-amber-400 text-slate-950'
-                                : 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400'
-                            }`}
-                          >
-                            {cfg.shortName}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const div = franchise.sports[showcaseSport];
-                          const sampleAthlete =
-                            div?.roster[0] ??
-                            franchise.sports[franchise.activeSportId]!.roster[0];
-                          setMenuOpen(false);
-                          triggerCinematic({
-                            kind: 'signing',
-                            athlete: {
-                              ...sampleAthlete,
-                              sportId: showcaseSport,
-                              overall: Math.max(82, sampleAthlete.overall),
-                              potential: Math.max(90, sampleAthlete.potential),
-                            },
-                            sourceLabel: '3D Showcase Transfer',
-                            feeLabel: '€18.5M',
-                          });
-                        }}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 px-2 py-1.5 text-[10px] font-extrabold text-sky-200 hover:bg-sky-500/30"
-                      >
-                        <UserCheck className="h-3 w-3" />
-                        <span>Signing 3D</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          triggerCinematic(
-                            buildTrophyCeremonyPayload({
-                              category: 'league',
-                              sportId: showcaseSport,
-                              season: franchise.sports[showcaseSport]?.season ?? 1,
-                              tier: franchise.sports[showcaseSport]?.divisionTier ?? 1,
-                            })
-                          );
-                        }}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/20 px-2 py-1.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/30"
-                      >
-                        <Trophy className="h-3 w-3" />
-                        <span>Trophy Lift</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          triggerCinematic(
-                            buildFacilityRevealPayload({
-                              facilityId: showcaseFacility,
-                              newLevel: showcaseFacilityLevel,
-                              prestigeGained: showcaseFacilityLevel >= 12 ? 75 : 25,
-                            })
-                          );
-                        }}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-1.5 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/30"
-                      >
-                        <Building2 className="h-3 w-3" />
-                        <span>2.5D Facility (Lv.{showcaseFacilityLevel})</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          playScrimmage(showcaseSport, { allowPreview: true, force3D: true });
-                        }}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/20 px-2 py-1.5 text-[10px] font-extrabold text-violet-200 hover:bg-violet-500/30"
-                      >
-                        <Play className="h-3 w-3 fill-current" />
-                        <span>Live 3D Match</span>
-                      </button>
-                    </div>
-
-                    {/* Facility & Tier Progression Selector for 2.5D Reveal Preview */}
-                    <div className="space-y-1.5 border-t border-amber-400/20 pt-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                          Facility Preview
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {[
-                            { lvl: 2, label: 'Early (T1)' },
-                            { lvl: 5, label: 'Pro (T2)' },
-                            { lvl: 9, label: 'Elite (T3)' },
-                            { lvl: 12, label: 'Iconic (T4)' },
-                          ].map((opt) => (
-                            <button
-                              key={opt.lvl}
-                              type="button"
-                              onClick={() => setShowcaseFacilityLevel(opt.lvl)}
-                              className={`rounded px-1.5 py-0.5 text-[9px] font-bold transition ${
-                                showcaseFacilityLevel === opt.lvl
-                                  ? 'bg-emerald-400 text-slate-950'
-                                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
+                {/* Developer-Only Tools (Unlocked by tapping app version 5x; defaults OFF in production) */}
+                {devMode && (
+                  <>
+                    {/* 3D Match PERF Debug Strip (FPS, Draw Calls, Tris, DPR + 5 GPU isolation switches) */}
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-slate-950/75 p-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 font-semibold text-slate-100">
+                          <Gauge className="h-3.5 w-3.5 text-emerald-400" />
+                          <span>3D Match PERF Strip</span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          {perfDebug
+                            ? 'ON: Live FPS, Draws, Tris, DPR & GPU isolation toggles'
+                            : 'OFF: Clean broadcast HUD (hides dev badges)'}
+                        </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !perfDebug;
+                          setLocalPerfDebug(next);
+                          setPerfDebugEnabled(next);
+                        }}
+                        className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                          perfDebug
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400/50 hover:text-white'
+                        }`}
+                      >
+                        {perfDebug ? 'PERF ON' : 'OFF'}
+                      </button>
+                    </div>
+
+                    {/* Dev 3D Showcase Tester */}
+                    <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-950/15 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-amber-300">
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>3D Showcase Tester</span>
+                        </p>
+                        <span className="text-[10px] text-slate-300">All 8 Divisions</span>
+                      </div>
+
                       <div className="flex flex-wrap gap-1">
-                        {FACILITY_ORDER.map((fid) => {
-                          const active = showcaseFacility === fid;
+                        {SPORT_ORDER.map((sid) => {
+                          const cfg = getSportConfig(sid);
+                          const active = showcaseSport === sid;
                           return (
                             <button
-                              key={fid}
+                              key={sid}
                               type="button"
-                              onClick={() => setShowcaseFacility(fid)}
-                              className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold transition ${
+                              onClick={() => setShowcaseSport(sid)}
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
                                 active
-                                  ? 'bg-emerald-400 text-slate-950'
-                                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400'
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400'
                               }`}
                             >
-                              {FACILITY_SPECS[fid].shortName}
+                              {cfg.shortName}
                             </button>
                           );
                         })}
                       </div>
-                    </div>
-                  </div>
-                )}
 
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 font-semibold text-slate-100">
-                      <Gauge className="h-3.5 w-3.5 text-cyan-400" />
-                      <span>{t('header.devFastTitle')}</span>
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">{t('header.devFastDesc')}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={toggleDevFastMode}
-                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      franchise.devFastMode
-                        ? 'bg-cyan-400 text-slate-950'
-                        : 'border border-slate-700 bg-slate-900 text-slate-300'
-                    }`}
-                  >
-                    {franchise.devFastMode ? t('header.on') : t('header.off')}
-                  </button>
-                </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const div = franchise.sports[showcaseSport];
+                            const sampleAthlete =
+                              div?.roster[0] ??
+                              franchise.sports[franchise.activeSportId]!.roster[0];
+                            setMenuOpen(false);
+                            triggerCinematic({
+                              kind: 'signing',
+                              athlete: {
+                                ...sampleAthlete,
+                                sportId: showcaseSport,
+                                overall: Math.max(82, sampleAthlete.overall),
+                                potential: Math.max(90, sampleAthlete.potential),
+                              },
+                              sourceLabel: '3D Showcase Transfer',
+                              feeLabel: '€18.5M',
+                            });
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 px-2 py-1.5 text-[10px] font-extrabold text-sky-200 hover:bg-sky-500/30"
+                        >
+                          <UserCheck className="h-3 w-3" />
+                          <span>Signing 3D</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            triggerCinematic(
+                              buildTrophyCeremonyPayload({
+                                category: 'league',
+                                sportId: showcaseSport,
+                                season: franchise.sports[showcaseSport]?.season ?? 1,
+                                tier: franchise.sports[showcaseSport]?.divisionTier ?? 1,
+                              })
+                            );
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/20 px-2 py-1.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/30"
+                        >
+                          <Trophy className="h-3 w-3" />
+                          <span>Trophy Lift</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            triggerCinematic(
+                              buildFacilityRevealPayload({
+                                facilityId: showcaseFacility,
+                                newLevel: showcaseFacilityLevel,
+                                prestigeGained: showcaseFacilityLevel >= 12 ? 75 : 25,
+                              })
+                            );
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-1.5 text-[10px] font-extrabold text-emerald-200 hover:bg-emerald-500/30"
+                        >
+                          <Building2 className="h-3 w-3" />
+                          <span>2.5D Facility (Lv.{showcaseFacilityLevel})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            playScrimmage(showcaseSport, { allowPreview: true, force3D: true });
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/20 px-2 py-1.5 text-[10px] font-extrabold text-violet-200 hover:bg-violet-500/30"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          <span>Live 3D Match</span>
+                        </button>
+                      </div>
+
+                      {/* Facility & Tier Progression Selector for 2.5D Reveal Preview */}
+                      <div className="space-y-1.5 border-t border-amber-400/20 pt-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                            Facility Preview
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {[
+                              { lvl: 2, label: 'Early (T1)' },
+                              { lvl: 5, label: 'Pro (T2)' },
+                              { lvl: 9, label: 'Elite (T3)' },
+                              { lvl: 12, label: 'Iconic (T4)' },
+                            ].map((opt) => (
+                              <button
+                                key={opt.lvl}
+                                type="button"
+                                onClick={() => setShowcaseFacilityLevel(opt.lvl)}
+                                className={`rounded px-1.5 py-0.5 text-[9px] font-bold transition ${
+                                  showcaseFacilityLevel === opt.lvl
+                                    ? 'bg-emerald-400 text-slate-950'
+                                    : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {FACILITY_ORDER.map((fid) => {
+                            const active = showcaseFacility === fid;
+                            return (
+                              <button
+                                key={fid}
+                                type="button"
+                                onClick={() => setShowcaseFacility(fid)}
+                                className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold transition ${
+                                  active
+                                    ? 'bg-emerald-400 text-slate-950'
+                                    : 'border border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-400'
+                                }`}
+                              >
+                                {FACILITY_SPECS[fid].shortName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 font-semibold text-slate-100">
+                          <Gauge className="h-3.5 w-3.5 text-cyan-400" />
+                          <span>{t('header.devFastTitle')}</span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">{t('header.devFastDesc')}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleDevFastMode}
+                        className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                          franchise.devFastMode
+                            ? 'bg-cyan-400 text-slate-950'
+                            : 'border border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        {franchise.devFastMode ? t('header.on') : t('header.off')}
+                      </button>
+                    </div>
+                  </>
+                )}
 
                 <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                   <p className="font-semibold text-slate-200">
@@ -771,6 +781,46 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>{t('header.resetBtn')}</span>
                   </button>
+                </div>
+
+                {/* App Version Footer — 5-tap hidden Developer Mode unlock */}
+                <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[10px] text-slate-500">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextTaps = versionTapCount + 1;
+                      if (nextTaps >= 5) {
+                        const nextDev = !devMode;
+                        setDeveloperModeEnabled(nextDev);
+                        setLocalDevMode(nextDev);
+                        setVersionTapCount(0);
+                      } else {
+                        setVersionTapCount(nextTaps);
+                      }
+                    }}
+                    className="select-none rounded px-1 py-0.5 text-left font-mono-num text-[10px] text-slate-400 transition hover:text-slate-200"
+                    title="App build version"
+                  >
+                    Franchise Manager v1.0.0
+                    {versionTapCount >= 2 && versionTapCount < 5 && (
+                      <span className="ml-1.5 font-sans text-[9px] text-sky-400">
+                        ({5 - versionTapCount} more)
+                      </span>
+                    )}
+                  </button>
+                  {devMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeveloperModeEnabled(false);
+                        setLocalDevMode(false);
+                        setVersionTapCount(0);
+                      }}
+                      className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300 hover:bg-amber-500/25"
+                    >
+                      Dev Mode ON · Hide
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

@@ -66,7 +66,7 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
     specialties: ['Set-Piece Architect', 'High-Press Triggers', 'Defensive Shape', 'Mid-Game Adaptor'],
     defaultNames: [
       'Vacant',
-      'M. Paredes',
+      'M. Valdes',
       'Z. Radic',
       'E. Vermeer',
       'C. Santoro',

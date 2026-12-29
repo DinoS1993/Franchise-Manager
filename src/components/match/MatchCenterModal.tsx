@@ -29,7 +29,11 @@ import {
 import { getSportConfig } from '../../data/sports';
 import { useGame, type ActiveMatchSession } from '../../context/GameContext';
 import { getResolvedClubKits } from '../../engine/kitDesigner';
-import { computeLiveWinProbability, predictMatchProbability } from '../../engine/matchSimulator';
+import {
+  buildSportMatchStatRows,
+  computeLiveWinProbability,
+  predictMatchProbability,
+} from '../../engine/matchSimulator';
 import { SPORT_FORMATIONS, SPORT_SUB_RULES } from '../../engine/tactics';
 import { TEAM_TALK_OPTIONS, type TeamTalkOption } from '../../engine/fmSystems';
 import {
@@ -1226,44 +1230,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({ session, onC
                       <span>Match Stats</span>
                       <span className="truncate text-rose-300">{match.awayTeamName}</span>
                     </div>
-                    {[
-                      {
-                        label: 'Possession %',
-                        h: match.stats.homePossession,
-                        a: match.stats.awayPossession,
-                        suffix: '%',
-                      },
-                      {
-                        label: 'Chances',
-                        h: isFinished
-                          ? match.stats.homeChances
-                          : Math.max(1, Math.round(match.stats.homeChances * (progressPct / 100))),
-                        a: isFinished
-                          ? match.stats.awayChances
-                          : Math.max(1, Math.round(match.stats.awayChances * (progressPct / 100))),
-                        suffix: '',
-                      },
-                      {
-                        label: 'Saves / Stops',
-                        h: isFinished
-                          ? match.stats.homeSaves
-                          : Math.round(match.stats.homeSaves * (progressPct / 100)),
-                        a: isFinished
-                          ? match.stats.awaySaves
-                          : Math.round(match.stats.awaySaves * (progressPct / 100)),
-                        suffix: '',
-                      },
-                      {
-                        label: 'Expected (xG)',
-                        h: isFinished
-                          ? match.stats.homeXg
-                          : Math.round(match.stats.homeXg * (progressPct / 100) * 10) / 10,
-                        a: isFinished
-                          ? match.stats.awayXg
-                          : Math.round(match.stats.awayXg * (progressPct / 100) * 10) / 10,
-                        suffix: '',
-                      },
-                    ].map((stat) => {
+                    {buildSportMatchStatRows(match, progressPct, isFinished).map((stat) => {
                       const tot = Math.max(0.1, Number(stat.h) + Number(stat.a));
                       const hPct = Math.round((Number(stat.h) / tot) * 100);
                       return (

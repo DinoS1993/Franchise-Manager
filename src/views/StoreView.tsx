@@ -168,6 +168,7 @@ export const StoreView: React.FC = () => {
               const isOwned =
                 (item.sku === 'vip_chairman_monthly' && franchise.vip.active) ||
                 (item.sku === 'season_pass_premium' && pass.premiumUnlocked) ||
+                (item.sku === 'club_identity_cosmetics' && Boolean(franchise.vip.cosmeticsUnlocked)) ||
                 (item.sku === 'theme_champions_gold' && franchise.vip.theme === 'champions_gold') ||
                 (item.sku === 'theme_cyber_arena' && franchise.vip.theme === 'cyber_arena');
               const Icon =

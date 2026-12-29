@@ -641,7 +641,7 @@ function formatTemplate(template: string, vars: Record<string, string | number>)
 }
 
 const AI_ACTOR_POOL = [
-  'Kovalev', 'Mendes', 'Dragic', 'Alonso', 'Babic', 'Conti', 'Lind', 'Ramos',
+  'Kovalev', 'Tavares', 'Kovacevic', 'Serrano', 'Babic', 'Conti', 'Lind', 'Ibarra',
   'Novak', 'Tadic', 'Varela', 'Ferrer', 'Keller', 'Sato', 'Moreau', 'Sosa',
 ];
 
@@ -1767,4 +1767,184 @@ function simulateClubTieMatch(
       awayXg: Math.round((awayRubbers + 0.4) * 10) / 10,
     },
   };
+}
+
+export interface SportStatRow {
+  label: string;
+  h: number;
+  a: number;
+  suffix: string;
+}
+
+/**
+ * Maps each sport to accurate native match statistics so non-football matches
+ * never display football-only labels like Possession % or Expected (xG).
+ */
+export function buildSportMatchStatRows(
+  match: MatchResult,
+  progressPct: number,
+  isFinished: boolean
+): SportStatRow[] {
+  const st = match.stats;
+  if (!st) return [];
+  const scale = isFinished ? 1 : clamp(progressPct / 100, 0.08, 1);
+  const scaleInt = (n: number, min = 0) => Math.max(min, Math.round(n * scale));
+  // Deterministic lightweight hash per match ID for secondary stat variety
+  let hash = 17;
+  for (let i = 0; i < match.id.length; i++) {
+    hash = (hash * 31 + match.id.charCodeAt(i)) >>> 0;
+  }
+  const jitter = (offset: number, span: number) => ((hash >>> offset) % span) - Math.floor(span / 2);
+
+  switch (match.sportId) {
+    case 'basketball': {
+      const hFg = clamp(Math.round(41 + (st.homePossession - 45) * 0.45 + (match.homeScore - 78) * 0.18), 35, 62);
+      const aFg = clamp(Math.round(41 + (st.awayPossession - 45) * 0.45 + (match.awayScore - 78) * 0.18), 35, 62);
+      const h3p = clamp(Math.round(31 + (hFg - 44) * 0.55 + jitter(2, 7)), 24, 52);
+      const a3p = clamp(Math.round(31 + (aFg - 44) * 0.55 + jitter(5, 7)), 24, 52);
+      const hReb = Math.max(24, Math.round(32 + (st.homePossession - 50) * 0.55 + st.homeSaves * 0.7));
+      const aReb = Math.max(24, Math.round(32 + (st.awayPossession - 50) * 0.55 + st.awaySaves * 0.7));
+      const hAst = Math.max(10, Math.round(match.homeScore * 0.24 + jitter(8, 5)));
+      const aAst = Math.max(10, Math.round(match.awayScore * 0.24 + jitter(11, 5)));
+      const hDef = Math.max(4, Math.round(st.homeSaves * 1.15 + 3));
+      const aDef = Math.max(4, Math.round(st.awaySaves * 1.15 + 3));
+      const hTov = clamp(Math.round(14 - (st.homePossession - 50) * 0.2 + jitter(14, 5)), 5, 22);
+      const aTov = clamp(Math.round(14 - (st.awayPossession - 50) * 0.2 + jitter(17, 5)), 5, 22);
+      return [
+        { label: 'FG%', h: hFg, a: aFg, suffix: '%' },
+        { label: '3PT%', h: h3p, a: a3p, suffix: '%' },
+        { label: 'Rebounds', h: scaleInt(hReb, 1), a: scaleInt(aReb, 1), suffix: '' },
+        { label: 'Assists', h: scaleInt(hAst, 1), a: scaleInt(aAst, 1), suffix: '' },
+        { label: 'Steals / Blocks', h: scaleInt(hDef, 0), a: scaleInt(aDef, 0), suffix: '' },
+        { label: 'Turnovers', h: scaleInt(hTov, 0), a: scaleInt(aTov, 0), suffix: '' },
+      ];
+    }
+
+    case 'volleyball': {
+      const setsPlayed = Math.max(3, match.periodScores.length || 3);
+      const hKills = Math.max(18, Math.round(setsPlayed * 11 + (st.homePossession - 50) * 0.35 + match.homeScore * 3));
+      const aKills = Math.max(18, Math.round(setsPlayed * 11 + (st.awayPossession - 50) * 0.35 + match.awayScore * 3));
+      const hBlocks = Math.max(3, Math.round(st.homeSaves * 1.2 + setsPlayed));
+      const aBlocks = Math.max(3, Math.round(st.awaySaves * 1.2 + setsPlayed));
+      const hAces = Math.max(1, Math.round(setsPlayed * 1.6 + jitter(3, 4) + match.homeScore * 0.5));
+      const aAces = Math.max(1, Math.round(setsPlayed * 1.6 + jitter(6, 4) + match.awayScore * 0.5));
+      const hDigs = Math.max(14, Math.round(setsPlayed * 10 + st.homeSaves * 1.6));
+      const aDigs = Math.max(14, Math.round(setsPlayed * 10 + st.awaySaves * 1.6));
+      const hAtk = clamp(Math.round(32 + (st.homePossession - 48) * 0.65 + (match.homeScore - match.awayScore) * 3), 20, 58);
+      const aAtk = clamp(Math.round(32 + (st.awayPossession - 48) * 0.65 + (match.awayScore - match.homeScore) * 3), 20, 58);
+      return [
+        { label: 'Kills', h: scaleInt(hKills, 1), a: scaleInt(aKills, 1), suffix: '' },
+        { label: 'Blocks', h: scaleInt(hBlocks, 0), a: scaleInt(aBlocks, 0), suffix: '' },
+        { label: 'Aces', h: scaleInt(hAces, 0), a: scaleInt(aAces, 0), suffix: '' },
+        { label: 'Digs', h: scaleInt(hDigs, 1), a: scaleInt(aDigs, 1), suffix: '' },
+        { label: 'Attack %', h: hAtk, a: aAtk, suffix: '%' },
+      ];
+    }
+
+    case 'tennis': {
+      const rubbers = Math.max(3, match.periodScores.length || 3);
+      const hAces = Math.max(2, Math.round(rubbers * 3.5 + match.homeScore * 2 + jitter(2, 5)));
+      const aAces = Math.max(2, Math.round(rubbers * 3.5 + match.awayScore * 2 + jitter(5, 5)));
+      const hServe = clamp(Math.round(62 + (st.homePossession - 50) * 0.35 + jitter(7, 6)), 52, 78);
+      const aServe = clamp(Math.round(62 + (st.awayPossession - 50) * 0.35 + jitter(10, 6)), 52, 78);
+      const hWin = Math.max(12, Math.round(st.homeChances * 0.75));
+      const aWin = Math.max(12, Math.round(st.awayChances * 0.75));
+      const hUe = Math.max(6, Math.round(rubbers * 5.2 - (st.homePossession - 50) * 0.18 + jitter(12, 5)));
+      const aUe = Math.max(6, Math.round(rubbers * 5.2 - (st.awayPossession - 50) * 0.18 + jitter(15, 5)));
+      const hBp = Math.max(1, Math.round(match.homeScore * 2.2 + 2));
+      const aBp = Math.max(1, Math.round(match.awayScore * 2.2 + 2));
+      return [
+        { label: 'Aces', h: scaleInt(hAces, 0), a: scaleInt(aAces, 0), suffix: '' },
+        { label: '1st Serve %', h: hServe, a: aServe, suffix: '%' },
+        { label: 'Winners', h: scaleInt(hWin, 1), a: scaleInt(aWin, 1), suffix: '' },
+        { label: 'Unforced Errors', h: scaleInt(hUe, 0), a: scaleInt(aUe, 0), suffix: '' },
+        { label: 'Break Points', h: scaleInt(hBp, 0), a: scaleInt(aBp, 0), suffix: '' },
+      ];
+    }
+
+    case 'handball': {
+      const hShots = Math.max(match.homeScore + 6, Math.round(match.homeScore * 1.48 + st.awaySaves * 0.6));
+      const aShots = Math.max(match.awayScore + 6, Math.round(match.awayScore * 1.48 + st.homeSaves * 0.6));
+      const hSaves = Math.max(4, Math.round(st.homeSaves * 1.4 + 3));
+      const aSaves = Math.max(4, Math.round(st.awaySaves * 1.4 + 3));
+      const hFast = Math.max(1, Math.round(match.homeScore * 0.18 + jitter(3, 3)));
+      const aFast = Math.max(1, Math.round(match.awayScore * 0.18 + jitter(6, 3)));
+      const hTov = clamp(Math.round(11 - (st.homePossession - 50) * 0.16 + jitter(9, 4)), 4, 18);
+      const aTov = clamp(Math.round(11 - (st.awayPossession - 50) * 0.16 + jitter(12, 4)), 4, 18);
+      const hPen = Math.max(1, Math.round(2 + (hash % 4) + (match.homeScore > match.awayScore ? 1 : 0)));
+      const aPen = Math.max(1, Math.round(2 + ((hash >>> 4) % 4) + (match.awayScore > match.homeScore ? 1 : 0)));
+      return [
+        { label: 'Shots', h: scaleInt(hShots, 1), a: scaleInt(aShots, 1), suffix: '' },
+        { label: 'Saves', h: scaleInt(hSaves, 0), a: scaleInt(aSaves, 0), suffix: '' },
+        { label: 'Fast Breaks', h: scaleInt(hFast, 0), a: scaleInt(aFast, 0), suffix: '' },
+        { label: 'Turnovers', h: scaleInt(hTov, 0), a: scaleInt(aTov, 0), suffix: '' },
+        { label: '7m Penalties', h: scaleInt(hPen, 0), a: scaleInt(aPen, 0), suffix: '' },
+      ];
+    }
+
+    case 'water_polo': {
+      const hShots = Math.max(match.homeScore + 7, Math.round(match.homeScore * 2.1 + st.awaySaves * 0.9));
+      const aShots = Math.max(match.awayScore + 7, Math.round(match.awayScore * 2.1 + st.homeSaves * 0.9));
+      const hSaves = Math.max(4, Math.round(st.homeSaves * 1.5 + 3));
+      const aSaves = Math.max(4, Math.round(st.awaySaves * 1.5 + 3));
+      const hExcl = clamp(Math.round(7 + jitter(2, 5)), 3, 13);
+      const aExcl = clamp(Math.round(7 + jitter(5, 5)), 3, 13);
+      const hPp = clamp(Math.round(38 + (match.homeScore - match.awayScore) * 4 + jitter(8, 12)), 18, 75);
+      const aPp = clamp(Math.round(38 + (match.awayScore - match.homeScore) * 4 + jitter(11, 12)), 18, 75);
+      const hSteals = Math.max(2, Math.round(st.homeSaves * 0.8 + 3));
+      const aSteals = Math.max(2, Math.round(st.awaySaves * 0.8 + 3));
+      return [
+        { label: 'Shots', h: scaleInt(hShots, 1), a: scaleInt(aShots, 1), suffix: '' },
+        { label: 'Saves', h: scaleInt(hSaves, 0), a: scaleInt(aSaves, 0), suffix: '' },
+        { label: 'Exclusions', h: scaleInt(hExcl, 0), a: scaleInt(aExcl, 0), suffix: '' },
+        { label: 'Power Play %', h: hPp, a: aPp, suffix: '%' },
+        { label: 'Steals', h: scaleInt(hSteals, 0), a: scaleInt(aSteals, 0), suffix: '' },
+      ];
+    }
+
+    case 'ice_hockey': {
+      const hSog = Math.max(match.homeScore + 12, Math.round(22 + st.homeChances * 1.45));
+      const aSog = Math.max(match.awayScore + 12, Math.round(22 + st.awayChances * 1.45));
+      const hSaves = Math.max(8, aSog - match.awayScore);
+      const aSaves = Math.max(8, hSog - match.homeScore);
+      const hHits = Math.max(8, Math.round(16 + (st.awayPossession - 45) * 0.35 + jitter(2, 8)));
+      const aHits = Math.max(8, Math.round(16 + (st.homePossession - 45) * 0.35 + jitter(6, 8)));
+      const hPp = Math.max(1, Math.round(2 + (hash % 4)));
+      const aPp = Math.max(1, Math.round(2 + ((hash >>> 3) % 4)));
+      const hFo = clamp(Math.round(50 + (st.homePossession - 50) * 0.65 + jitter(9, 6)), 36, 64);
+      const aFo = 100 - hFo;
+      return [
+        { label: 'Shots on Goal', h: scaleInt(hSog, 1), a: scaleInt(aSog, 1), suffix: '' },
+        { label: 'Saves', h: scaleInt(hSaves, 0), a: scaleInt(aSaves, 0), suffix: '' },
+        { label: 'Hits', h: scaleInt(hHits, 0), a: scaleInt(aHits, 0), suffix: '' },
+        { label: 'Power Play', h: scaleInt(hPp, 0), a: scaleInt(aPp, 0), suffix: '' },
+        { label: 'Faceoff %', h: hFo, a: aFo, suffix: '%' },
+      ];
+    }
+
+    case 'football':
+    case 'womens_football':
+    default:
+      return [
+        { label: 'Possession %', h: st.homePossession, a: st.awayPossession, suffix: '%' },
+        {
+          label: 'Chances',
+          h: isFinished ? st.homeChances : Math.max(1, Math.round(st.homeChances * scale)),
+          a: isFinished ? st.awayChances : Math.max(1, Math.round(st.awayChances * scale)),
+          suffix: '',
+        },
+        {
+          label: 'Saves / Stops',
+          h: isFinished ? st.homeSaves : Math.round(st.homeSaves * scale),
+          a: isFinished ? st.awaySaves : Math.round(st.awaySaves * scale),
+          suffix: '',
+        },
+        {
+          label: 'Expected (xG)',
+          h: isFinished ? st.homeXg : Math.round(st.homeXg * scale * 10) / 10,
+          a: isFinished ? st.awayXg : Math.round(st.awayXg * scale * 10) / 10,
+          suffix: '',
+        },
+      ];
+  }
 }

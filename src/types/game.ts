@@ -778,6 +778,8 @@ export interface VipState {
   bannerAdsRemoved: boolean;
   extraBuilderSlot: boolean;
   theme: StadiumThemeId;
+  cosmeticsUnlocked?: boolean;
+  extraTacticalSlots?: number;
 }
 
 export interface PvpMatchLog {
@@ -847,6 +849,8 @@ export type RewardedAdType =
 export type StoreSkuId =
   | 'vip_chairman_monthly'
   | 'season_pass_premium'
+  | 'club_identity_cosmetics'
+  | 'academy_scout_tickets'
   | 'star_signing_pack'
   | 'wonderkid_pack'
   | 'supplies_mega_kit'
