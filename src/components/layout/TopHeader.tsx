@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   BatteryCharging,
+  Bell,
   Building2,
   Cloud,
   CloudOff,
   Coins,
   Crown,
+  Gamepad2,
   Gauge,
   Play,
   Plus,
@@ -26,6 +28,19 @@ import { getDynastyRank } from '../../engine/clubOps';
 import { FACILITY_ORDER, FACILITY_SPECS } from '../../engine/facilities';
 import { getNextEnergyMs } from '../../engine/retention';
 import { useI18n } from '../../i18n';
+import {
+  emitFloatingFeedback,
+  getCameraShakeEnabled,
+  setCameraShakeEnabled,
+  subscribeCameraShake,
+} from '../../services/feedbackBus';
+import { hapticsService } from '../../services/hapticsService';
+import { notificationService } from '../../services/notificationService';
+import {
+  PLAY_GAMES_ACHIEVEMENT_MAP,
+  playGamesService,
+  type PlayGamesState,
+} from '../../services/playGamesService';
 import {
   soundEngine,
   type AudioSettings,
@@ -51,6 +66,7 @@ import {
 } from '../cinematics/cinematicTypes';
 import { LanguageSwitcher } from '../shared/LanguageSwitcher';
 import { AccountAuthModal } from '../shared/AccountAuthModal';
+import { RollingNumber } from '../shared/RollingNumber';
 
 const AUDIO_PREVIEW_CUES: { id: SoundEffectId; label: string }[] = [
   { id: 'referee_whistle', label: 'Referee' },
@@ -72,6 +88,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
     now,
     storageMode,
     saving,
+    isOffline,
+    hasPendingOfflineSync,
     user,
     resetClub,
     toggleDevFastMode,
@@ -90,23 +108,58 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   );
   const [perfDebug, setLocalPerfDebug] = useState<boolean>(() => getPerfDebugEnabled());
   const [devMode, setLocalDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => hapticsService.isEnabled());
+  const [cameraShakeEnabled, setLocalCameraShake] = useState<boolean>(() => getCameraShakeEnabled());
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() =>
+    notificationService.isEnabled()
+  );
+  const [playGames, setPlayGames] = useState<PlayGamesState>(() => playGamesService.getState());
   const [versionTapCount, setVersionTapCount] = useState<number>(0);
   const [showcaseSport, setShowcaseSport] = useState<SportId>('football');
   const [showcaseFacility, setShowcaseFacility] = useState<FacilityId>('stadium');
   const [showcaseFacilityLevel, setShowcaseFacilityLevel] = useState<number>(2);
+  const prevTreasuryRef = useRef<number | null>(null);
+  const prevPrestigeRef = useRef<number | null>(null);
 
   useEffect(() => {
     const unsubAudio = soundEngine.subscribe(setAudioSettings);
     const unsubGfx = subscribeGraphicsQuality(setLocalGraphicsQuality);
     const unsubPerf = subscribePerfDebug(setLocalPerfDebug);
     const unsubDev = subscribeDeveloperMode(setLocalDevMode);
+    const unsubHaptics = hapticsService.subscribe(setHapticsEnabled);
+    const unsubShake = subscribeCameraShake(setLocalCameraShake);
+    const unsubNotif = notificationService.subscribe(setNotificationsEnabled);
+    const unsubPlayGames = playGamesService.subscribe(setPlayGames);
     return () => {
       unsubAudio();
       unsubGfx();
       unsubPerf();
       unsubDev();
+      unsubHaptics();
+      unsubShake();
+      unsubNotif();
+      unsubPlayGames();
     };
   }, []);
+
+  useEffect(() => {
+    if (!franchise) return;
+    if (prevTreasuryRef.current !== null) {
+      const cashDelta = franchise.treasury - prevTreasuryRef.current;
+      if (cashDelta >= 1000) {
+        emitFloatingFeedback(`+${formatCurrency(cashDelta, true)}`, 'cash');
+      }
+    }
+    prevTreasuryRef.current = franchise.treasury;
+
+    if (prevPrestigeRef.current !== null) {
+      const fansDelta = franchise.prestige - prevPrestigeRef.current;
+      if (fansDelta >= 1) {
+        emitFloatingFeedback(`+${fansDelta} Fans`, 'fans');
+      }
+    }
+    prevPrestigeRef.current = franchise.prestige;
+  }, [franchise?.treasury, franchise?.prestige]);
 
   if (!franchise) return null;
 
@@ -158,18 +211,24 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                 <span className="text-slate-600">•</span>
                 <span
                   data-i18n-bound="true"
-                  className="inline-flex items-center gap-1 font-medium text-slate-400"
+                  className={`inline-flex items-center gap-1 font-medium ${
+                    isOffline || hasPendingOfflineSync ? 'text-amber-300' : 'text-slate-400'
+                  }`}
                 >
-                  {storageMode === 'firebase' ? (
+                  {isOffline || hasPendingOfflineSync ? (
+                    <CloudOff className="h-2.5 w-2.5 text-amber-400" />
+                  ) : storageMode === 'firebase' ? (
                     <Cloud className="h-2.5 w-2.5 text-emerald-400" />
                   ) : (
                     <CloudOff className="h-2.5 w-2.5 text-slate-500" />
                   )}
-                  {saving
-                    ? t('header.syncing')
-                    : storageMode === 'firebase'
-                      ? t('header.online')
-                      : t('header.demo')}
+                  {isOffline || hasPendingOfflineSync
+                    ? tt('Offline · Syncs Automatically')
+                    : saving
+                      ? t('header.syncing')
+                      : storageMode === 'firebase'
+                        ? t('header.online')
+                        : t('header.demo')}
                 </span>
               </p>
             </div>
@@ -217,9 +276,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
             >
               <div className="flex skew-x-12 items-center gap-1">
                 <Wallet className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="font-mono-num text-xs font-extrabold text-emerald-300">
-                  {formatCurrency(franchise.treasury, true)}
-                </span>
+                <RollingNumber
+                  value={franchise.treasury}
+                  format={(v) => formatCurrency(v, true)}
+                  className="font-mono-num text-xs font-extrabold text-emerald-300"
+                />
               </div>
             </div>
 
@@ -232,9 +293,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
             >
               <div className="flex skew-x-12 items-center gap-1">
                 <Coins className="h-3.5 w-3.5 text-amber-400" />
-                <span className="font-mono-num text-xs font-extrabold text-amber-300">
-                  {franchise.tokens}
-                </span>
+                <RollingNumber
+                  value={franchise.tokens}
+                  className="font-mono-num text-xs font-extrabold text-amber-300"
+                />
                 {onOpenStore && (
                   <span className="ml-0.5 flex h-3.5 w-3.5 items-center justify-center rounded bg-amber-400 text-slate-950">
                     <Plus className="h-2.5 w-2.5 stroke-[3]" />
@@ -250,9 +312,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
             >
               <div className="flex skew-x-12 items-center gap-1">
                 <Award className="h-3.5 w-3.5 text-cyan-400" />
-                <span className="font-mono-num text-xs font-extrabold text-cyan-200">
-                  {franchise.prestige}
-                </span>
+                <RollingNumber
+                  value={franchise.prestige}
+                  className="font-mono-num text-xs font-extrabold text-cyan-200"
+                />
               </div>
             </div>
 
@@ -503,6 +566,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                         graphicsQuality === 'high' ? 'performance' : 'high';
                       setLocalGraphicsQuality(next);
                       setGraphicsQuality(next);
+                      hapticsService.light();
                     }}
                     className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                       graphicsQuality === 'high'
@@ -511,6 +575,103 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                     }`}
                   >
                     {graphicsQuality === 'high' ? 'High' : 'Performance'}
+                  </button>
+                </div>
+
+                {/* Native Tactile Haptics, 3D Camera Shake & Smart Local Reminders (overflow-safe) */}
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2">
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      const next = hapticsService.toggle();
+                      setHapticsEnabled(next);
+                      soundEngine.play('ui_click');
+                    }}
+                    className={`truncate rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                      hapticsEnabled
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    {tt('Haptics')}: {hapticsEnabled ? t('header.on') : t('header.off')}
+                  </button>
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      const next = setCameraShakeEnabled(!cameraShakeEnabled);
+                      setLocalCameraShake(next);
+                      hapticsService.light();
+                      soundEngine.play('ui_click');
+                    }}
+                    className={`truncate rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                      cameraShakeEnabled
+                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    {tt('Camera Shake')}: {cameraShakeEnabled ? t('header.on') : t('header.off')}
+                  </button>
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
+                      const next = notificationService.toggle();
+                      setNotificationsEnabled(next);
+                      hapticsService.light();
+                      soundEngine.play('ui_click');
+                    }}
+                    className={`inline-flex items-center justify-center gap-1 truncate rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                      notificationsEnabled
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    <Bell className="h-3 w-3 shrink-0" />
+                    <span className="truncate">
+                      {tt('Smart Reminders')}: {notificationsEnabled ? t('header.on') : t('header.off')}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Google Play Games Services & Achievements Sync Hook */}
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-slate-950/75 p-2.5">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 truncate font-semibold text-slate-100">
+                      <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span className="truncate">{tt('Play Games')}</span>
+                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono-num text-[9.5px] font-extrabold text-emerald-300">
+                        {playGames.syncedAchievementIds.length}/{PLAY_GAMES_ACHIEVEMENT_MAP.length}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 truncate text-[10.5px] text-slate-400">
+                      {playGames.signedIn
+                        ? `${playGames.playerName ?? tt('Signed In')} · Cloud & Achievements`
+                        : 'Sign in for Play Games Achievements & Cloud Sync'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticsService.medium();
+                      if (!playGames.signedIn) {
+                        void playGamesService.signIn(franchise.club.name).then(() => {
+                          void playGamesService.syncCloudSnapshot(franchise);
+                        });
+                      } else {
+                        void playGamesService.syncCloudSnapshot(franchise).then(() => {
+                          emitFloatingFeedback('PLAY GAMES SYNCED', 'sync');
+                        });
+                      }
+                    }}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition ${
+                      playGames.signedIn
+                        ? 'border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                        : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                    }`}
+                  >
+                    {playGames.signedIn ? tt('Sync Achievements') : tt('Sign In')}
                   </button>
                 </div>
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
+  attachWebGLContextGuards,
   compileSceneSafe,
   createMobileRenderer,
   createPostProcessingPipeline,
@@ -21,12 +22,12 @@ import {
   findMatchingClips,
   instantiateNormalizedPlayer,
   loadCachedGLB,
-  loadNormalizedTrophyGLB,
   loadSharedAnimationClips,
   pickSquadModelEntries,
   preloadPlayerModels,
   type NormalizedPlayerRig,
 } from '../../three/playerAssetManager';
+import { loadTrophyFromRegistry } from '../../three/trophyModelRegistry';
 import {
   buildArchitecturalTrophyStage,
   buildArchSpotlightCones,
@@ -141,6 +142,18 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     const renderer = createMobileRenderer(container, {
       exposure: isHockeyVenue ? 0.92 : 0.94,
       enableShadows: true,
+    });
+    let contextLostPaused = false;
+    const detachContextGuards = attachWebGLContextGuards(renderer, {
+      surface: 'TrophyCeremony3DStage',
+      sportId: payload.sportId,
+      onContextLost: () => {
+        contextLostPaused = true;
+      },
+      onContextRestored: () => {
+        contextLostPaused = false;
+        void compileSceneSafe(renderer, scene, camera);
+      },
     });
     const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.56 : 0.76);
 
@@ -320,7 +333,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       beams.push(cone);
     }
 
-    // Center Trophy Mount (normalized `public/models/stadiums/trophy.glb` @ 0.95m tall)
+    // Center Trophy Mount resolved via multi-sport TrophyModelRegistry (auto-scaled & grounded)
     const trophyMount = new THREE.Group();
     trophyMount.position.set(0, 1.02 + STAGE_Y_OFFSET, 0);
     scene.add(trophyMount);
@@ -328,10 +341,15 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     fallbackTrophy.scale.setScalar(0.85);
     trophyMount.add(fallbackTrophy);
 
-    void loadNormalizedTrophyGLB(0.95).then((realTrophy) => {
-      if (disposed || !realTrophy) return;
+    void loadTrophyFromRegistry({
+      sportId: payload.sportId,
+      competitionType: payload.category,
+      divisionTier: payload.tier ?? 1,
+      targetHeight: 0.95,
+    }).then((loaded) => {
+      if (disposed || !loaded) return;
       trophyMount.clear();
-      trophyMount.add(realTrophy);
+      trophyMount.add(loaded.group);
     });
 
     // 220 InstancedMesh metallic confetti strips
@@ -549,13 +567,16 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       lookTarget.set(0, 1.24, -0.45);
       camera.lookAt(lookTarget);
 
-      post.render();
+      if (!contextLostPaused) {
+        post.render();
+      }
     };
     void compileSceneSafe(renderer, scene, camera);
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
+      detachContextGuards();
       unsubQuality();
       window.removeEventListener('resize', onResize);
       postRef.current = null;

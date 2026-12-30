@@ -7,6 +7,9 @@ export type SoundEffectId =
   | 'ui_cancel'
   | 'ui_reward'
   | 'ui_error'
+  | 'ui_contract'
+  | 'ui_upgrade'
+  | 'trophy_brass'
   | 'referee_whistle'
   | 'referee_kickoff'
   | 'referee_halftime'
@@ -63,6 +66,8 @@ class SportsSoundEngine {
   private crowdActive = false;
   private crowdPulseMultiplier = 1.0;
   private crowdIsDerby = false;
+  private crowdDuckRatio = 1.0;
+  private crowdDuckTimer: number | null = null;
 
   // Throttle menu click spam slightly (min 35ms between rapid clicks)
   private lastClickMs = 0;
@@ -477,7 +482,7 @@ class SportsSoundEngine {
     this.crowdActive = true;
   }
 
-  private syncAmbienceVolume(isDerby = this.crowdIsDerby): void {
+  private syncAmbienceVolume(isDerby = this.crowdIsDerby, timeConstant = 0.12): void {
     if (!this.crowdActive || !this.crowdGain || !this.ctx) return;
     const now = this.ctx.currentTime;
     const baseLevel = isDerby ? 0.14 : 0.09;
@@ -486,13 +491,40 @@ class SportsSoundEngine {
         ? 0.0001
         : Math.max(
             0.0001,
-            this.getEffectiveGain(Math.min(0.22, baseLevel * this.crowdPulseMultiplier), 'music')
+            this.getEffectiveGain(
+              Math.min(0.22, baseLevel * this.crowdPulseMultiplier) * this.crowdDuckRatio,
+              'music'
+            )
           );
     this.crowdGain.gain.cancelScheduledValues(now);
-    this.crowdGain.gain.setTargetAtTime(target, now, 0.12);
+    this.crowdGain.gain.setTargetAtTime(target, now, timeConstant);
+  }
+
+  /**
+   * Smoothly ducks the ambient stadium/music bed during commentary peaks,
+   * crowd roars, and cinematic reveals, then restores cleanly.
+   */
+  public duckAmbience(durationMs = 1500, targetRatio = 0.34): void {
+    if (!this.crowdActive || !this.crowdGain || !this.ctx || typeof window === 'undefined') return;
+    const clampedRatio = Math.max(0.12, Math.min(0.9, targetRatio));
+    this.crowdDuckRatio = Math.min(this.crowdDuckRatio, clampedRatio);
+    this.syncAmbienceVolume(this.crowdIsDerby, 0.08);
+    if (this.crowdDuckTimer !== null) {
+      window.clearTimeout(this.crowdDuckTimer);
+    }
+    this.crowdDuckTimer = window.setTimeout(() => {
+      this.crowdDuckTimer = null;
+      this.crowdDuckRatio = 1.0;
+      this.syncAmbienceVolume(this.crowdIsDerby, 0.28);
+    }, Math.max(250, durationMs));
   }
 
   public stopMatchAmbience(): void {
+    if (this.crowdDuckTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.crowdDuckTimer);
+      this.crowdDuckTimer = null;
+    }
+    this.crowdDuckRatio = 1.0;
     if (!this.crowdActive) return;
     const src = this.crowdSource;
     const g = this.crowdGain;
@@ -533,6 +565,21 @@ class SportsSoundEngine {
     if (!ctx) return;
     const t = ctx.currentTime;
     const vol = this.getEffectiveGain(1);
+
+    // Smoothly duck background ambience bed during loud peaks & cinematic reveals
+    if (
+      id === 'goal_celebration' ||
+      id === 'hockey_goal' ||
+      id === 'basket_celebration' ||
+      id === 'victory_fanfare' ||
+      id === 'trophy_brass' ||
+      id === 'walkout_reveal' ||
+      id === 'red_card'
+    ) {
+      this.duckAmbience(2000, 0.3);
+    } else if (id === 'coach_shout' || id === 'crowd_cheer' || id === 'volleyball_point') {
+      this.duckAmbience(1200, 0.48);
+    }
 
     switch (id) {
       case 'ui_click': {
@@ -602,6 +649,80 @@ class SportsSoundEngine {
             duration: 0.24,
             gain: vol * 0.16,
           });
+        });
+        break;
+      }
+
+      case 'ui_contract': {
+        // Crisp parchment/contract rustle followed by warm approval stamp
+        const rustle = ctx.createBufferSource();
+        rustle.buffer = this.getNoiseBuffer(ctx, false);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(3400, t);
+        bp.frequency.exponentialRampToValueAtTime(1600, t + 0.11);
+        bp.Q.value = 1.8;
+        const rg = ctx.createGain();
+        rg.gain.setValueAtTime(0.0001, t);
+        rg.gain.linearRampToValueAtTime(vol * 0.16, t + 0.02);
+        rg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+        rustle.connect(bp).connect(rg).connect(ctx.destination);
+        rustle.start(t);
+        rustle.stop(t + 0.14);
+
+        this.playTone(ctx, {
+          freq: 210,
+          endFreq: 95,
+          type: 'sine',
+          startTime: t + 0.09,
+          duration: 0.075,
+          gain: vol * 0.22,
+          attack: 0.003,
+        });
+        this.playTone(ctx, {
+          freq: 659.25,
+          type: 'triangle',
+          startTime: t + 0.12,
+          duration: 0.14,
+          gain: vol * 0.12,
+        });
+        break;
+      }
+
+      case 'ui_upgrade': {
+        // Ascending stadium steel/architectural chime
+        const notes = [440, 554.37, 659.25, 880];
+        notes.forEach((freq, idx) => {
+          this.playTone(ctx, {
+            freq,
+            type: 'triangle',
+            startTime: t + idx * 0.055,
+            duration: idx === 3 ? 0.34 : 0.16,
+            gain: vol * 0.15,
+            attack: 0.005,
+          });
+          this.playTone(ctx, {
+            freq: freq * 2,
+            type: 'sine',
+            startTime: t + idx * 0.055,
+            duration: 0.14,
+            gain: vol * 0.05,
+          });
+        });
+        break;
+      }
+
+      case 'trophy_brass': {
+        // Ceremonial championship horn swell + harmonic shimmer
+        this.playBrassChord(ctx, [196.0, 246.94, 293.66, 392.0], t, 0.48, vol * 0.17, 1950);
+        this.playBrassChord(ctx, [261.63, 329.63, 392.0, 523.25], t + 0.44, 1.15, vol * 0.22, 2650);
+        this.playTone(ctx, {
+          freq: 1046.5,
+          type: 'sine',
+          startTime: t + 0.52,
+          duration: 0.95,
+          gain: vol * 0.09,
+          attack: 0.08,
         });
         break;
       }

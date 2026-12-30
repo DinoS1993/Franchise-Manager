@@ -5,6 +5,7 @@ export type LocaleCode =
   | 'es'
   | 'it'
   | 'pt'
+  | 'pt-BR'
   | 'nl'
   | 'pl'
   | 'cs'

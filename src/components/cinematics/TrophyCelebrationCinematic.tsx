@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crown, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Crown, RotateCcw, Share2, Sparkles, X } from 'lucide-react';
 import type { ClubIdentity } from '../../types/game';
+import { hapticsService } from '../../services/hapticsService';
+import { shareBragCard } from '../../services/shareService';
 import { soundEngine } from '../../services/soundEngine';
 import { ClubShield } from '../shared/ClubShield';
 import type { TrophyCeremonyPayload } from './cinematicTypes';
@@ -63,14 +65,18 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
     return () => ctrl.abort();
   }, [payload.category, payload.sportId]);
 
-  // Synchronized stadium roar + trophy hoist brass fanfare + celebration chime
+  // Synchronized stadium roar + trophy hoist brass fanfare + celebration chime & haptics
   useEffect(() => {
     soundEngine.play('crowd_cheer');
+    hapticsService.medium();
     const fanfareTimer = window.setTimeout(() => {
+      soundEngine.play('trophy_brass');
       soundEngine.play('victory_fanfare');
+      hapticsService.celebrate();
     }, 2450);
     const cheerTimer = window.setTimeout(() => {
       soundEngine.play('crowd_cheer');
+      hapticsService.heavy();
     }, 3150);
     const finaleTimer = window.setTimeout(() => {
       soundEngine.play('ui_reward');
@@ -267,26 +273,56 @@ export const TrophyCelebrationCinematic: React.FC<TrophyCelebrationCinematicProp
               </div>
             </div>
 
-            {isFinished && (
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleReplay}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/20 [@media(max-height:540px)]:px-2 [@media(max-height:540px)]:py-1"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Replay</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-amber-500/30 transition hover:brightness-110 [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-1"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  <span>Continue</span>
-                </button>
-              </div>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void shareBragCard({
+                    kind: 'trophy',
+                    club,
+                    eyebrow: payload.trophyName,
+                    headline: payload.title,
+                    subtitle: payload.captainName
+                      ? `Captain ${payload.captainName} · Season ${payload.season}`
+                      : `Championship Season ${payload.season}`,
+                    highlightBadge: payload.scoreline
+                      ? `FINAL ${payload.scoreline}`
+                      : `SEASON ${payload.season} CHAMPIONS`,
+                    statPills: [
+                      payload.trophyName,
+                      `${club.name}`,
+                      `Season ${payload.season}`,
+                    ],
+                    accentHex: '#FBBF24',
+                  });
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 transition hover:bg-amber-500/25 [@media(max-height:540px)]:px-2 [@media(max-height:540px)]:py-1"
+                title="Share Trophy Highlight Card"
+              >
+                <Share2 className="h-3 w-3" />
+                <span>Share</span>
+              </button>
+              {isFinished && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleReplay}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/20 [@media(max-height:540px)]:px-2 [@media(max-height:540px)]:py-1"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Replay</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-amber-500/30 transition hover:brightness-110 [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-1"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Continue</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>

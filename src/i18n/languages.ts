@@ -61,6 +61,15 @@ export const SUPPORTED_LANGUAGES: LanguageInfo[] = [
     intlLocale: 'pt-PT',
   },
   {
+    code: 'pt-BR',
+    name: 'Portuguese (Brazil)',
+    nativeName: 'Português (Brasil)',
+    shortLabel: 'PT-BR',
+    flag: '🇧🇷',
+    region: 'western_southern_europe',
+    intlLocale: 'pt-BR',
+  },
+  {
     code: 'nl',
     name: 'Dutch',
     nativeName: 'Nederlands',

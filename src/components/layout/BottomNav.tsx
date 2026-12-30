@@ -11,6 +11,7 @@ import {
 import { useGame } from '../../context/GameContext';
 import { getDynastyRank } from '../../engine/clubOps';
 import { useI18n } from '../../i18n';
+import { hapticsService } from '../../services/hapticsService';
 import { ClubShield } from '../shared/ClubShield';
 
 export type NavTab = 'hq' | 'campus' | 'roster' | 'market' | 'league' | 'pvp' | 'store';
@@ -110,7 +111,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               id={`nav-tab-${item.id}`}
               type="button"
               data-sfx="tab"
-              onClick={() => onChange(item.id)}
+              onClick={() => {
+                hapticsService.light();
+                onChange(item.id);
+              }}
               className={`group relative flex min-h-[40px] w-full flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-center transition-all [@media(max-height:420px)]:min-h-[34px] [@media(max-height:420px)]:py-0.5 ${
                 isActive
                   ? isShop

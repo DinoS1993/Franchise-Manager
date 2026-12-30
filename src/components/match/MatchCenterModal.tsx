@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   Scale,
+  Share2,
   Shield,
   SkipForward,
   Star,
@@ -48,10 +49,14 @@ import {
   soundEngine,
   type SoundEffectId,
 } from '../../services/soundEngine';
+import { emitFloatingFeedback } from '../../services/feedbackBus';
+import { hapticsService } from '../../services/hapticsService';
 import { registerBackHandler, subscribeAppVisibility } from '../../services/nativeLifecycle';
+import { shareBragCard } from '../../services/shareService';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 import { preloadCustomArena } from '../../three/customArenaLoader';
+import { RollingNumber } from '../shared/RollingNumber';
 import { Match3DScene, type CameraMode } from './Match3DScene';
 import { MatchBroadcastView } from './MatchBroadcastView';
 import { MatchPenaltyOverlay } from './MatchPenaltyOverlay';
@@ -304,6 +309,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       const impactDelayMs = speedRef.current <= 1 ? 1550 : 200;
       const timer = window.setTimeout(() => {
         soundEngine.play(soundId);
+        if (latestEvent.type === 'score') {
+          hapticsService.heavy();
+        } else {
+          hapticsService.medium();
+        }
       }, impactDelayMs);
       return () => window.clearTimeout(timer);
     }
@@ -311,7 +321,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     soundEngine.play(soundId);
   }, [latestEvent, playing, isReplay, visibleCount, config.id, match.userIsHome]);
 
-  // Full-time victory fanfare right after the final whistle/buzzer
+  // Full-time victory fanfare & celebratory double-pulse haptic right after the final whistle/buzzer
   useEffect(() => {
     if (!isFinished || playedVictoryRef.current) return;
     playedVictoryRef.current = true;
@@ -320,6 +330,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     if (finalUser > finalOpp) {
       const timer = window.setTimeout(() => {
         soundEngine.play('victory_fanfare');
+        hapticsService.celebrate();
       }, 550);
       return () => window.clearTimeout(timer);
     }
@@ -525,6 +536,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     if (formationId === liveFormation || isFinished || isReplay) return;
     const preset = formations.find((f) => f.id === formationId);
     if (!preset) return;
+    hapticsService.medium();
+    emitFloatingFeedback(`FORMATION · ${preset.name}`, 'sync');
     setLiveFormation(formationId);
     if (!session.previewDivision) {
       updateDetailedTactics(session.sportId, { formation: formationId });
@@ -541,6 +554,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
 
   const handleShout = (shout: LiveShoutType) => {
     if (shoutUsedPeriod >= currentPeriod || isFinished || isReplay) return;
+    hapticsService.medium();
+    emitFloatingFeedback('SHOUT ACTIVE', 'shout');
     setShoutUsedPeriod(currentPeriod);
     setActiveShout(shout);
     window.setTimeout(() => {
@@ -592,6 +607,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
 
   const handleTimeout = () => {
     if (timeoutsUsed >= subRules.timeoutsPerMatch || isFinished || isReplay) return;
+    hapticsService.medium();
+    emitFloatingFeedback('TIMEOUT · +3 ATT/DEF', 'shout');
     setTimeoutsUsed((t) => t + 1);
     const nextAtt = attackDelta + 3;
     const nextDef = defenseDelta + 3;
@@ -862,6 +879,15 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             playbackSpeed={speed}
             onLowFpsDetected={() => {
               if (!lowFpsDismissed) setLowFpsToastVisible(true);
+            }}
+            onWebGLFallbackTo2D={(reason) => {
+              setVisualEngine('broadcast');
+              setBannerAlert(
+                reason === 'context_lost'
+                  ? '3D WebGL context interrupted — switched smoothly to 2D TV Broadcast'
+                  : '3D WebGL unavailable — playing in 2D TV Broadcast'
+              );
+              window.setTimeout(() => setBannerAlert(null), 3200);
             }}
             suppressLoadingOverlay={!teamTalkDone && !isReplay && !isFinished && !playing}
           />
@@ -1791,29 +1817,40 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                 <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5">
                   <Users className="mx-auto h-3 w-3 text-slate-400" />
                   <p className="font-mono-num text-xs font-bold text-white">
-                    {match.financials.attendance.toLocaleString()}
+                    <RollingNumber value={match.financials.attendance} durationMs={520} />
                   </p>
                   <p className="text-[9px] text-slate-400">Crowd</p>
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5">
                   <Ticket className="mx-auto h-3 w-3 text-emerald-400" />
                   <p className="font-mono-num text-xs font-bold text-emerald-300">
-                    +{formatCurrency(match.financials.ticketIncome, true)}
+                    <RollingNumber
+                      value={match.financials.ticketIncome}
+                      durationMs={560}
+                      format={(v) => `+${formatCurrency(v, true)}`}
+                    />
                   </p>
                   <p className="text-[9px] text-slate-400">Tickets</p>
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5">
                   <TrendingUp className="mx-auto h-3 w-3 text-sky-400" />
                   <p className="font-mono-num text-xs font-bold text-slate-200">
-                    {match.financials.netProfit >= 0 ? '+' : ''}
-                    {formatCurrency(match.financials.netProfit, true)}
+                    <RollingNumber
+                      value={match.financials.netProfit}
+                      durationMs={600}
+                      format={(v) => `${v >= 0 ? '+' : ''}${formatCurrency(v, true)}`}
+                    />
                   </p>
                   <p className="text-[9px] text-slate-400">Net Gate</p>
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5">
                   <Award className="mx-auto h-3 w-3 text-amber-400" />
                   <p className="font-mono-num text-xs font-bold text-amber-300">
-                    +{match.financials.prestigeDelta}
+                    <RollingNumber
+                      value={match.financials.prestigeDelta}
+                      durationMs={520}
+                      format={(v) => `+${v}`}
+                    />
                   </p>
                   <p className="text-[9px] text-slate-400">Prestige</p>
                 </div>
@@ -1862,6 +1899,36 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
               )}
 
               <div className="flex items-center gap-2">
+                {userScore > oppScore && franchise && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void shareBragCard({
+                        kind: 'rivalry',
+                        club: franchise.club,
+                        eyebrow: match.isDerby
+                          ? `${config.shortName} · Rivalry Victory`
+                          : `${config.shortName} · Full-Time Victory`,
+                        headline: `${match.homeTeamName} ${liveHomeScore} – ${liveAwayScore} ${match.awayTeamName}`,
+                        subtitle: `${config.name} · Attendance ${match.financials.attendance.toLocaleString()}`,
+                        highlightBadge: match.isDerby
+                          ? `DERBY TRIUMPH · +${match.financials.prestigeDelta} PRESTIGE`
+                          : `VICTORY · +${formatCurrency(match.financials.ticketIncome, true)} GATE`,
+                        statPills: [
+                          config.shortName,
+                          `Crowd ${match.financials.attendance.toLocaleString()}`,
+                          `+${match.financials.prestigeDelta} Prestige`,
+                        ],
+                        accentHex: match.isDerby ? '#F59E0B' : '#38BDF8',
+                      });
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2.5 text-xs font-extrabold text-sky-200 transition hover:bg-sky-500/25"
+                    title="Share Match Victory Card"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Share</span>
+                  </button>
+                )}
                 {matchDeskReport?.recommendedAction && onNavigateTab && !isReplay && (
                   <button
                     type="button"

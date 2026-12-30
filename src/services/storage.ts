@@ -60,6 +60,46 @@ export interface StorageAdapter {
 const LOCAL_STORAGE_KEY = 'franchise_manager_save_v1';
 const LOCAL_ASSOCIATIONS_KEY = 'franchise_manager_associations_v1';
 const LOCAL_DEMO_UID = 'local-demo-manager';
+const OFFLINE_PENDING_SAVE_KEY = 'fm_offline_pending_save_v1';
+
+export interface OfflinePendingSave {
+  uid: string;
+  savedAt: number;
+  state: FranchiseState;
+}
+
+export function saveOfflinePendingState(uid: string, state: FranchiseState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload: OfflinePendingSave = { uid, savedAt: Date.now(), state };
+    window.localStorage.setItem(OFFLINE_PENDING_SAVE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadOfflinePendingState(uid?: string): OfflinePendingSave | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_PENDING_SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as OfflinePendingSave;
+    if (!parsed?.state || !parsed.uid) return null;
+    if (uid && parsed.uid !== uid) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearOfflinePendingState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(OFFLINE_PENDING_SAVE_KEY);
+  } catch {
+    // Ignore
+  }
+}
 
 function readLocalAssociations(): Record<string, ClubAssociation> {
   try {

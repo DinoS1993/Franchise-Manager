@@ -4,10 +4,8 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
 import {
-  bindClipToSkeleton,
   findBestClip,
   instantiateNormalizedPlayer,
-  loadSharedAnimationClips,
   pickSquadModelEntries,
   preloadPlayerModels,
 } from '../../three/playerAssetManager';
@@ -21,6 +19,7 @@ import {
   type TennisSurfacePreset,
 } from '../../three/customArenaLoader';
 import {
+  attachWebGLContextGuards,
   compileSceneSafe,
   createStudioEnvironment,
   getDeveloperModeEnabled,
@@ -34,12 +33,21 @@ import {
   yieldToMainFrame,
 } from '../../three/renderCore';
 import {
+  getSharedBoundClip,
+  loadSportAnimationClips,
+  resolveSportActionClip,
+  SportPlayerAnimator,
+  type SportActionState,
+} from '../../three/sportPlayerAnimator';
+import {
   mountArenaJumbotron3D,
   mountBasketballHoops3D,
   mountSportGoals3D,
   type StadiumFixtureHandle,
 } from '../../three/stadiumFixtures';
 import { createWaterPoloPool3D, type WaterPool3DHandle, type WaterRippleSource } from '../../three/waterPool3D';
+import { getCameraShakeEnabled, subscribeCameraShake } from '../../services/feedbackBus';
+import { telemetryService } from '../../services/telemetryService';
 import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../types/game';
 
 export type CameraMode = 'broadcast' | 'tactical' | 'endzone' | 'close';
@@ -148,6 +156,7 @@ interface Match3DSceneProps {
   isPlaying: boolean;
   playbackSpeed?: number;
   onLowFpsDetected?: () => void;
+  onWebGLFallbackTo2D?: (reason: 'context_lost' | 'init_error') => void;
   suppressLoadingOverlay?: boolean;
 }
 
@@ -1058,6 +1067,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   isPlaying,
   playbackSpeed = 1,
   onLowFpsDetected,
+  onWebGLFallbackTo2D,
   suppressLoadingOverlay = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1102,6 +1112,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     eventPulseAt: 0,
     lastEventId: '',
     onLowFpsDetected,
+    onWebGLFallbackTo2D,
     perfDebugEnabled: devMode && perfDebugEnabled,
     perfToggles,
   });
@@ -1124,6 +1135,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   stateRef.current.awayScore = awayScore;
   stateRef.current.clockLabel = clockLabel;
   stateRef.current.onLowFpsDetected = onLowFpsDetected;
+  stateRef.current.onWebGLFallbackTo2D = onWebGLFallbackTo2D;
   stateRef.current.perfDebugEnabled = devMode && perfDebugEnabled;
   stateRef.current.perfToggles = perfToggles;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
@@ -1155,9 +1167,36 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     camera.position.set(0, arenaSpec.camera.broadcastY, arenaSpec.camera.broadcastZ);
 
     const isMobileGpu = isLikelyMobileDevice();
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isMobileGpu,
-      powerPreference: 'high-performance',
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isMobileGpu,
+        powerPreference: 'high-performance',
+      });
+    } catch (err) {
+      telemetryService.logWebGLInitError('Match3DScene', err);
+      telemetryService.logAutoFallbackTo2D('init_error', sportId);
+      stateRef.current.onWebGLFallbackTo2D?.('init_error');
+      return;
+    }
+
+    let contextLostPaused = false;
+    const detachContextGuards = attachWebGLContextGuards(renderer, {
+      surface: 'Match3DScene',
+      sportId,
+      restoreTimeoutMs: 2600,
+      onContextLost: () => {
+        contextLostPaused = true;
+      },
+      onContextRestored: () => {
+        contextLostPaused = false;
+        void compileSceneSafe(renderer, scene, camera);
+      },
+      onFallback: () => {
+        if (!disposed) {
+          stateRef.current.onWebGLFallbackTo2D?.('context_lost');
+        }
+      },
     });
     // Mobile DPR capped at 1.0 (Performance) / 1.35 (High); Desktop capped at 1.5
     const baseDpr = Math.min(
@@ -2441,23 +2480,48 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       if (!hasExplicitCustom) {
         const squadEntries = pickSquadModelEntries(sportId, allPlayers.length, `${sportId}_match`);
         const [sharedClips] = await Promise.all([
-          loadSharedAnimationClips(),
+          loadSportAnimationClips(sportId),
           preloadPlayerModels(squadEntries, 'match'),
         ]);
         if (disposed) return;
 
-        const locoRole = dims.isPool ? 'swimming' : 'run';
+        const runState: SportActionState = dims.isPool
+          ? 'SwimTread'
+          : dims.isIce
+            ? 'Skate'
+            : 'Run';
+        const actionState: SportActionState =
+          sportId === 'basketball'
+            ? 'JumpShot'
+            : sportId === 'volleyball'
+              ? 'Spike'
+              : sportId === 'handball'
+                ? 'JumpThrow'
+                : sportId === 'water_polo'
+                  ? 'WaterThrow'
+                  : sportId === 'tennis'
+                    ? 'Forehand'
+                    : sportId === 'ice_hockey'
+                      ? 'SlapShot'
+                      : 'Shoot';
+
         const runRaw =
-          findBestClip(sharedClips, locoRole, 0) ??
-          findBestClip(sharedClips, 'jog', 0) ??
-          findBestClip(sharedClips, 'walk', 0) ??
+          resolveSportActionClip(sportId, runState, sharedClips) ??
+          findBestClip(sharedClips, dims.isPool ? 'swimming' : 'run', 0) ??
           sharedClips[0] ??
           null;
-        const jogRaw = !dims.isPool ? findBestClip(sharedClips, 'jog', 0) ?? findBestClip(sharedClips, 'walk', 0) : null;
-        const idleRaw = !dims.isPool ? findBestClip(sharedClips, 'idle', 0) : null;
-        const kickRaw = findBestClip(sharedClips, 'kick', 0);
+        const jogRaw = !dims.isPool
+          ? resolveSportActionClip(sportId, 'Dribble', sharedClips) ??
+            resolveSportActionClip(sportId, 'Jog', sharedClips)
+          : null;
+        const idleRaw = !dims.isPool
+          ? resolveSportActionClip(sportId, 'Idle', sharedClips)
+          : null;
+        const kickRaw =
+          resolveSportActionClip(sportId, actionState, sharedClips) ??
+          findBestClip(sharedClips, 'kick', 0);
         const celebrateRaw = !dims.isPool
-          ? findBestClip(sharedClips, 'cheering', 0) ?? findBestClip(sharedClips, 'victory', 0)
+          ? resolveSportActionClip(sportId, 'Celebrate', sharedClips)
           : null;
 
         let loadedAny = false;
@@ -2540,32 +2604,32 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           p.mixer = rig.mixer;
 
           if (runRaw) {
-            const boundRun = bindClipToSkeleton(runRaw, rig.modelRoot, { stripAllPosition: true });
+            const boundRun = getSharedBoundClip(runRaw, rig.modelRoot, { stripAllPosition: true });
             const runAct = rig.mixer.clipAction(boundRun);
             runAct.setLoop(THREE.LoopRepeat, Infinity);
             p.actionPools.run = [runAct];
           }
           if (jogRaw && jogRaw !== runRaw) {
-            const boundJog = bindClipToSkeleton(jogRaw, rig.modelRoot, { stripAllPosition: true });
+            const boundJog = getSharedBoundClip(jogRaw, rig.modelRoot, { stripAllPosition: true });
             const jogAct = rig.mixer.clipAction(boundJog);
             jogAct.setLoop(THREE.LoopRepeat, Infinity);
             p.actionPools.jog = [jogAct];
           }
           if (idleRaw) {
-            const boundIdle = bindClipToSkeleton(idleRaw, rig.modelRoot, { stripAllPosition: true });
+            const boundIdle = getSharedBoundClip(idleRaw, rig.modelRoot, { stripAllPosition: true });
             const idleAct = rig.mixer.clipAction(boundIdle);
             idleAct.setLoop(THREE.LoopRepeat, Infinity);
             p.actionPools.idle = [idleAct];
           }
           if (kickRaw) {
-            const boundKick = bindClipToSkeleton(kickRaw, rig.modelRoot, { stripAllPosition: true });
+            const boundKick = getSharedBoundClip(kickRaw, rig.modelRoot, { stripAllPosition: true });
             const kickAct = rig.mixer.clipAction(boundKick);
             kickAct.setLoop(THREE.LoopOnce, 1);
             kickAct.clampWhenFinished = false;
             p.actionPools.tackle = [kickAct];
           }
           if (celebrateRaw) {
-            const boundCel = bindClipToSkeleton(celebrateRaw, rig.modelRoot, { stripAllPosition: true });
+            const boundCel = getSharedBoundClip(celebrateRaw, rig.modelRoot, { stripAllPosition: true });
             const celAct = rig.mixer.clipAction(boundCel);
             celAct.setLoop(THREE.LoopRepeat, Infinity);
             p.actionPools.celebrate = [celAct];
@@ -3903,13 +3967,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       beginInvasionEvent(ev);
     };
 
-    // Reusable zero-GC math scratch objects for broadcast quaternion slerp, sprint lean & frustum-culled mixers
+    // Reusable zero-GC math scratch objects for broadcast quaternion slerp, sprint lean & 3-tier throttled mixers
     const camFrustum = new THREE.Frustum();
     const projScreenMatrix = new THREE.Matrix4();
-    const frustumSphere = new THREE.Sphere(new THREE.Vector3(), 2.8);
     const UP_AXIS = new THREE.Vector3(0, 1, 0);
     const targetFacingQuat = new THREE.Quaternion();
     const prevEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const sportAnimator = new SportPlayerAnimator();
 
     const applyBroadcastAnimPose = (
       p: ArticulatedPlayer,
@@ -3965,11 +4029,37 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
       switchPlayerAnim(p, desiredState, tempo);
 
-      // Skip bone-skinning CPU work for athletes outside the active broadcast camera frustum
-      frustumSphere.center.set(p.root.position.x, 1.0, p.root.position.z);
-      if (camFrustum.intersectsSphere(frustumSphere)) {
-        p.mixer.update(dt);
+      // 3-Tier Distance & Relevance AnimationMixer Throttling (60Hz carrier/nearby, 30Hz support, 15Hz distant / 0Hz off-frustum)
+      const isActiveActor =
+        forcedState === 'celebrate' ||
+        forcedState === 'tackle' ||
+        activePlay?.carrier === p ||
+        activePlay?.shooter === p ||
+        activePlay?.passer === p;
+      const tier = sportAnimator.classifyTier(
+        p.root.position.x,
+        p.root.position.z,
+        ball.position.x,
+        ball.position.z,
+        isActiveActor,
+        speedPerSec
+      );
+      sportAnimator.updateAgentMixer(p, dt, tier, camFrustum, p.playerIdx);
+    };
+
+    // Capped, damped micro-camera-shake (zero allocations, toggleable in Settings)
+    let shakeEnabled = getCameraShakeEnabled();
+    const unsubCameraShake = subscribeCameraShake((next) => {
+      shakeEnabled = next;
+      if (!next) {
+        shakeIntensity = 0;
       }
+    });
+    let shakeIntensity = 0;
+    let shakePhase = 0;
+    const triggerMicroCameraShake = (strength: number) => {
+      if (!shakeEnabled) return;
+      shakeIntensity = Math.min(0.42, Math.max(shakeIntensity, strength));
     };
 
     let perfFrames = 0;
@@ -3983,6 +4073,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, Math.max(0.001, (timeMs - prevFrameMs) / 1000));
       prevFrameMs = timeMs;
+      if (contextLostPaused) return;
+      sportAnimator.beginFrame();
       const cur = stateRef.current;
 
       // Refresh camera frustum once per frame for off-screen AnimationMixer culling
@@ -4048,6 +4140,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       if (cur.latestEvent && cur.latestEvent.id !== lastEventIdSeen) {
         lastEventIdSeen = cur.latestEvent.id;
         startPlayForEvent(cur.latestEvent);
+        if (cur.latestEvent.type === 'score') {
+          triggerMicroCameraShake(0.32);
+        } else if (cur.latestEvent.type === 'defense') {
+          triggerMicroCameraShake(0.16);
+        } else if (cur.latestEvent.type === 'drama') {
+          triggerMicroCameraShake(0.2);
+        }
       }
 
       // Drain queued key highlights cleanly once the active play & wipe finish
@@ -5409,6 +5508,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       }
       camera.position.lerp(camTarget, camAlpha);
       lookTarget.lerp(desiredLook, lookAlpha);
+      if (shakeEnabled && shakeIntensity > 0.002) {
+        shakePhase += dt * 48;
+        const amp = shakeIntensity * (dims.length > 45 ? 0.55 : 0.32);
+        camera.position.x += Math.sin(shakePhase * 1.13) * amp;
+        camera.position.y += Math.cos(shakePhase * 1.47) * amp * 0.72;
+        shakeIntensity *= Math.exp(-9.5 * dt);
+        if (shakeIntensity < 0.002) shakeIntensity = 0;
+      }
       camera.lookAt(lookTarget);
 
       // Update live custom arena scoreboard, scrolling LED ribbons, drifting pool water, roof/jumbotron auto-hide & event FX
@@ -5490,6 +5597,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             lowFpsConsecutiveSec += perfElapsed / 1000;
             if (lowFpsConsecutiveSec >= 5) {
               lowFpsNotified = true;
+              telemetryService.logAutoFallbackTo2D('low_fps', sportId);
               cur.onLowFpsDetected?.();
             }
           } else {
@@ -5556,6 +5664,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
     return () => {
       disposed = true;
+      detachContextGuards();
+      unsubCameraShake();
       window.cancelAnimationFrame(rafId);
       container.removeEventListener('wheel', onWheel);
       container.removeEventListener('touchstart', onTouchStart);

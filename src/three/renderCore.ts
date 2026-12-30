@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { telemetryService } from '../services/telemetryService';
 
 export type GraphicsQuality = 'performance' | 'high';
 
@@ -478,9 +479,74 @@ export async function compileSceneSafe(
     if (typeof ext.compileAsync === 'function') {
       await ext.compileAsync(scene, camera);
     }
-  } catch {
-    // Ignore shader pre-compile errors on older WebGL drivers
+  } catch (err) {
+    telemetryService.logShaderError('compileSceneSafe', err);
   }
+}
+
+export interface WebGLContextGuardOptions {
+  surface: string;
+  sportId?: string;
+  restoreTimeoutMs?: number;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+  onFallback?: () => void;
+}
+
+/**
+ * Attaches `webglcontextlost` and `webglcontextrestored` listeners to any Three.js canvas:
+ * - Calls `event.preventDefault()` on loss so the browser can attempt recovery.
+ * - Notifies caller to pause simulation cleanly and logs telemetry.
+ * - If restoration fails to fire within `restoreTimeoutMs`, invokes `onFallback` so a live
+ *   match can seamlessly drop to 2D TV Broadcast instead of freezing on a black screen.
+ */
+export function attachWebGLContextGuards(
+  renderer: THREE.WebGLRenderer,
+  opts: WebGLContextGuardOptions
+): () => void {
+  const canvas = renderer.domElement;
+  let restoreTimer: number | null = null;
+  let fallbackTriggered = false;
+
+  const clearTimer = () => {
+    if (restoreTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(restoreTimer);
+      restoreTimer = null;
+    }
+  };
+
+  const handleLost = (event: Event) => {
+    event.preventDefault();
+    telemetryService.logWebGLContextLost(opts.surface, opts.sportId);
+    opts.onContextLost?.();
+    clearTimer();
+    const timeoutMs = opts.restoreTimeoutMs ?? 2600;
+    if (typeof window !== 'undefined' && opts.onFallback && !fallbackTriggered) {
+      restoreTimer = window.setTimeout(() => {
+        restoreTimer = null;
+        if (!fallbackTriggered) {
+          fallbackTriggered = true;
+          telemetryService.logAutoFallbackTo2D('context_lost', opts.sportId);
+          opts.onFallback?.();
+        }
+      }, timeoutMs);
+    }
+  };
+
+  const handleRestored = () => {
+    clearTimer();
+    telemetryService.logWebGLContextRestored(opts.surface, opts.sportId);
+    opts.onContextRestored?.();
+  };
+
+  canvas.addEventListener('webglcontextlost', handleLost, false);
+  canvas.addEventListener('webglcontextrestored', handleRestored, false);
+
+  return () => {
+    clearTimer();
+    canvas.removeEventListener('webglcontextlost', handleLost, false);
+    canvas.removeEventListener('webglcontextrestored', handleRestored, false);
+  };
 }
 
 const SHARED_ASSETS = new WeakSet<object>();

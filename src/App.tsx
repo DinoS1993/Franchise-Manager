@@ -14,11 +14,13 @@ import {
   type FtueStepId,
 } from './components/onboarding/FtueGuideOverlay';
 import { OnboardingScreen } from './components/onboarding/OnboardingScreen';
+import { FloatingFeedbackOverlay } from './components/shared/FloatingFeedbackOverlay';
 import { SeasonRolloverRevealModal } from './components/shared/SeasonRolloverRevealModal';
 import { ToastStack } from './components/shared/ToastStack';
 import { useGame } from './context/GameContext';
 import { FACILITY_ORDER, getFacilityRemainingMs } from './engine/facilities';
 import { useI18n } from './i18n';
+import { hapticsService } from './services/hapticsService';
 import {
   exitNativeApp,
   isNativeAndroidPlatform,
@@ -26,6 +28,7 @@ import {
   subscribeAppVisibility,
 } from './services/nativeLifecycle';
 import { ensureUmpConsent, logFtueAnalyticsEvent } from './services/nativeServices';
+import { notificationService } from './services/notificationService';
 import { soundEngine, type SoundEffectId } from './services/soundEngine';
 import { prewarmShared3DAssets } from './three/playerAssetManager';
 import { CampusView } from './views/CampusView';
@@ -42,6 +45,8 @@ const DATA_SFX_MAP: Record<string, SoundEffectId> = {
   confirm: 'ui_confirm',
   cancel: 'ui_cancel',
   reward: 'ui_reward',
+  contract: 'ui_contract',
+  upgrade: 'ui_upgrade',
 };
 
 export const App: React.FC = () => {
@@ -108,10 +113,14 @@ export const App: React.FC = () => {
     }
   }, [ftueStep, activeCinematic]);
 
-  // Capacitor Android & Web background/foreground lifecycle: suspend/resume audio cleanly
+  // Capacitor Android & Web background/foreground lifecycle: suspend/resume audio & clear stale local reminders
   useEffect(() => {
+    void notificationService.cancelAllTracked();
     return subscribeAppVisibility((isActive) => {
       soundEngine.setAppActive(isActive);
+      if (isActive) {
+        void notificationService.cancelAllTracked();
+      }
     });
   }, []);
 
@@ -177,6 +186,11 @@ export const App: React.FC = () => {
 
       const soundId = (sfxAttr && DATA_SFX_MAP[sfxAttr]) || 'ui_click';
       soundEngine.play(soundId);
+      if (sfxAttr === 'confirm' || sfxAttr === 'contract' || sfxAttr === 'upgrade') {
+        hapticsService.medium();
+      } else if (sfxAttr === 'tab' || interactive.getAttribute('role') === 'tab') {
+        hapticsService.light();
+      }
     };
 
     document.addEventListener('click', handleGlobalClick);
@@ -269,6 +283,7 @@ export const App: React.FC = () => {
           />
         )}
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
+        <FloatingFeedbackOverlay />
         {exitPromptVisible && (
           <div className="pointer-events-none fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-xl border border-sky-400/50 bg-slate-950/95 px-4 py-2 text-xs font-bold text-white shadow-2xl">
             Press Back again to exit Franchise Manager
@@ -277,7 +292,10 @@ export const App: React.FC = () => {
 
         {/* Locked Zero-Scroll Landscape Viewport Canvas */}
         <main className="safe-pad-right safe-pad-bottom relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pl-2 py-1.5 sm:pl-3 sm:py-2">
-          <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden">
+          <div
+            key={activeTab}
+            className="fm-view-enter mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden"
+          >
             {activeTab === 'hq' && (
               <DashboardView
                 onNavigate={setActiveTab}

@@ -96,6 +96,7 @@ import {
   claimDailyLoginReward,
   claimDailyQuest,
   consumeMatchEnergy,
+  getNextEnergyMs,
   recordQuestProgress,
   syncDailyState,
   syncEnergy,
@@ -138,20 +139,30 @@ import {
   type RealisticBidInput,
 } from '../engine/transfers';
 import {
+  clearOfflinePendingState,
   createStorageAdapter,
+  loadOfflinePendingState,
+  saveOfflinePendingState,
   type AuthUserInfo,
   type StorageAdapter,
   type StorageMode,
 } from '../services/storage';
 import {
-  cancelLocalNotification,
-  getFacilityNotificationId,
   purchaseNativePlaySku,
-  scheduleLocalNotification,
   showNativeRewardedAd,
 } from '../services/nativeServices';
 import { assignHqDirective, HQ_DIRECTIVE_SPECS } from '../engine/clubCulture';
-import { DOCTRINE_PERKS, unlockDoctrinePerk } from '../engine/clubDepthPhase2';
+import {
+  computeDivisionUnitSync,
+  DOCTRINE_PERKS,
+  unlockDoctrinePerk,
+} from '../engine/clubDepthPhase2';
+import { emitFloatingFeedback } from '../services/feedbackBus';
+import { hapticsService } from '../services/hapticsService';
+import { notificationService } from '../services/notificationService';
+import { playGamesService } from '../services/playGamesService';
+import { soundEngine } from '../services/soundEngine';
+import { telemetryService } from '../services/telemetryService';
 import type {
   CampusDirectiveId,
   ClubAssociation,
@@ -209,6 +220,8 @@ export interface PendingRewardedAd {
 export interface GameContextValue {
   loading: boolean;
   saving: boolean;
+  isOffline: boolean;
+  hasPendingOfflineSync: boolean;
   storageMode: StorageMode;
   user: AuthUserInfo | null;
   franchise: FranchiseState | null;
@@ -351,6 +364,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const adapterRef = useRef<StorageAdapter>(createStorageAdapter());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
+  const [hasPendingOfflineSync, setHasPendingOfflineSync] = useState<boolean>(() =>
+    Boolean(loadOfflinePendingState())
+  );
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const [franchise, setFranchise] = useState<FranchiseState | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -396,26 +415,60 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const flushPendingSave = useCallback(async () => {
     const pending = pendingSaveRef.current;
     if (!pending) return;
-    pendingSaveRef.current = null;
+
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+
+    // If offline in Firebase mode, keep save safely queued locally without blocking gameplay
+    if (
+      adapterRef.current.mode === 'firebase' &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false
+    ) {
+      saveOfflinePendingState(pending.uid, pending.state);
+      setIsOffline(true);
+      setHasPendingOfflineSync(true);
+      telemetryService.record('offline_save_queued', 'info', 'Queued save while offline');
+      return;
+    }
+
+    pendingSaveRef.current = null;
     setSaving(true);
     try {
       await adapterRef.current.saveFranchise(pending.uid, pending.state);
+      clearOfflinePendingState();
+      setHasPendingOfflineSync(false);
     } catch {
-      pushToast('Could not sync franchise save.', 'error');
+      // Protect local progress & queue for automatic sync once connection recovers
+      pendingSaveRef.current = pending;
+      saveOfflinePendingState(pending.uid, pending.state);
+      setHasPendingOfflineSync(true);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOffline(true);
+      }
+      telemetryService.record('offline_save_queued', 'warn', 'Save queued after network error');
     } finally {
       setSaving(false);
     }
-  }, [pushToast]);
+  }, []);
 
   const persistState = useCallback(
     (next: FranchiseState) => {
       const uid = user?.uid;
       if (!uid) return;
       pendingSaveRef.current = { uid, state: next };
+      // Mirror locally right away when offline so closing the app offline never loses progress
+      if (
+        adapterRef.current.mode === 'firebase' &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine === false
+      ) {
+        saveOfflinePendingState(uid, next);
+        setIsOffline(true);
+        setHasPendingOfflineSync(true);
+      }
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       // Local mode saves immediately (300ms); Firebase batches rapid taps into 1 write per 4.5s
       // (and flushes immediately on tab hide/close so zero progress is ever lost!)
@@ -426,6 +479,34 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [user?.uid, flushPendingSave]
   );
+
+  // Offline Grace: monitor browser network status & auto-flush queued saves on reconnect
+  useEffect(() => {
+    const onOffline = () => {
+      setIsOffline(true);
+    };
+    const onOnline = () => {
+      setIsOffline(false);
+      const stored = loadOfflinePendingState(user?.uid);
+      if (stored && !pendingSaveRef.current) {
+        pendingSaveRef.current = { uid: stored.uid, state: stored.state };
+      }
+      if (pendingSaveRef.current) {
+        void flushPendingSave().then(() => {
+          if (!pendingSaveRef.current) {
+            telemetryService.record('offline_save_synced', 'info', 'Offline save synced on reconnect');
+            pushToast('Back online — club progress synced automatically.', 'success');
+          }
+        });
+      }
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [user?.uid, flushPendingSave, pushToast]);
 
   // Flush any queued cloud save immediately when switching apps/tabs or closing browser
   useEffect(() => {
@@ -578,13 +659,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = startFacilityUpgrade(current, facilityId, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Upgrade unavailable.', 'error');
       commitFranchise(res.state);
+      hapticsService.medium();
+      soundEngine.play('ui_upgrade');
       const spec = FACILITY_SPECS[facilityId];
       const endsAt = res.state.facilities[facilityId]?.upgradeEndsAt;
       if (endsAt) {
-        void scheduleLocalNotification(
-          getFacilityNotificationId(facilityId),
-          `${spec.shortName} Complete!`,
-          `${current.club.name}: ${spec.shortName} construction has finished on Campus.`,
+        void notificationService.scheduleFacilityUpgradeComplete(
+          facilityId,
+          current.club.name,
+          spec.shortName,
           endsAt
         );
       }
@@ -600,6 +683,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = upgradeFacilitySubWing(current, facilityId, subId, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Sub-upgrade locked.', 'error');
       commitFranchise(evaluateBoardObjectives(res.state));
+      hapticsService.medium();
+      soundEngine.play('ui_upgrade');
       pushToast(`Campus Department upgraded to Lv.${res.newLevel}! (+8 Prestige)`, 'success');
     },
     [commitFranchise, pushToast]
@@ -695,7 +780,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const prevLevel = current.facilities[facilityId]?.level ?? 0;
       const newLevel = res.state.facilities[facilityId]?.level ?? prevLevel;
       commitFranchise(res.state);
-      void cancelLocalNotification(getFacilityNotificationId(facilityId));
+      void notificationService.cancelFacilityUpgrade(facilityId);
       pushToast(`${FACILITY_SPECS[facilityId].shortName} finished instantly! (-${tokenCost} Tokens)`, 'success');
       if (newLevel > prevLevel) {
         setActiveCinematic(
@@ -924,7 +1009,18 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (sportId: SportId, patch: Partial<DivisionTactics>) => {
       const current = franchiseRef.current;
       if (!current) return;
-      commitFranchise(updateDivisionDetailedTactics(current, sportId, patch, Date.now()));
+      const beforeDiv = current.sports[sportId];
+      const beforeSync = beforeDiv ? computeDivisionUnitSync(beforeDiv).averageScore : 0;
+      const next = updateDivisionDetailedTactics(current, sportId, patch, Date.now());
+      commitFranchise(next);
+      hapticsService.medium();
+      const afterDiv = next.sports[sportId];
+      const afterSync = afterDiv ? computeDivisionUnitSync(afterDiv).averageScore : beforeSync;
+      if (afterSync > beforeSync) {
+        emitFloatingFeedback(`UNIT SYNC +${afterSync - beforeSync}%`, 'sync');
+      } else if (patch.formation) {
+        emitFloatingFeedback(`FORMATION · ${patch.formation}`, 'sync');
+      }
     },
     [commitFranchise]
   );
@@ -1092,11 +1188,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = placeAuctionBid(current, auctionId, buyout, Date.now());
       if (!res.ok) return pushToast(res.reason ?? 'Bid rejected.', 'error');
       commitFranchise(res.state);
+      hapticsService.medium();
+      soundEngine.play('ui_contract');
       pushToast(res.summary ?? 'Bid placed!', 'success');
       if (auction) {
         const joinedRoster = res.state.sports[auction.athlete.sportId]?.roster.some(
           (a) => a.id === auction.athlete.id
         );
+        if (!joinedRoster && !buyout && auction.endsAt) {
+          void notificationService.scheduleAuctionEndingSoon(
+            auction.id,
+            auction.athlete.name,
+            auction.endsAt
+          );
+        }
         if (joinedRoster && shouldTriggerStarSigningCinematic(auction.athlete)) {
           setActiveCinematic({
             kind: 'signing',
@@ -1475,6 +1580,25 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setActiveMatchSession((prev) =>
         prev ? { ...prev, match: { ...finalMatch, id: prev.match.id }, committed: true } : null
       );
+
+      // Schedule next League match cooldown reminder & quietly sync Play Games achievements
+      const latestState = franchiseRef.current;
+      if (latestState) {
+        if (sess.mode === 'league' && !latestState.devFastMode) {
+          const nextEnergyMs = getNextEnergyMs(latestState, ts);
+          if (nextEnergyMs > 15_000) {
+            void notificationService.scheduleNextLeagueMatchReady(
+              sess.sportId,
+              latestState.club.name,
+              getSportConfig(sess.sportId).shortName,
+              ts + nextEnergyMs
+            );
+          }
+        }
+        if (playGamesService.getState().signedIn) {
+          void playGamesService.syncAchievements(latestState);
+        }
+      }
     },
     [commitFranchise]
   );
@@ -2274,6 +2398,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       loading,
       saving,
+      isOffline,
+      hasPendingOfflineSync,
       storageMode: adapterRef.current.mode,
       user,
       franchise,
@@ -2388,7 +2514,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       signOutUser,
     }),
     [
-      loading, saving, user, franchise, now, toasts, activeMatchSession, onlineClubs,
+      loading, saving, isOffline, hasPendingOfflineSync, user, franchise, now, toasts, activeMatchSession, onlineClubs,
       loadingOnlineClubs, association, loadingAssociation, pendingAd, activeCinematic, pendingSeasonReveal, triggerCinematic, dismissCinematic,
       dismissToast, openMatchReplay, closeActiveMatch,
       recalculateLiveMatch, finalizeLiveMatch, createClub, resetClub, setActiveSport,

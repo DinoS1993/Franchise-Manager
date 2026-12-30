@@ -17,6 +17,8 @@ async function importLocaleBundle(code: LocaleCode): Promise<LocaleBundle> {
       return (await import('./locales/it')).default;
     case 'pt':
       return (await import('./locales/pt')).default;
+    case 'pt-BR':
+      return (await import('./locales/pt-BR')).default;
     case 'nl':
       return (await import('./locales/nl')).default;
     case 'pl':

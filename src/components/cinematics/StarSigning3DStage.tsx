@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import {
+  attachWebGLContextGuards,
   compileSceneSafe,
   createMobileRenderer,
   createPostProcessingPipeline,
@@ -412,6 +413,18 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
     const renderer = createMobileRenderer(container, {
       exposure: isHockeyVenue ? 0.93 : 0.96,
       enableShadows: true,
+    });
+    let contextLostPaused = false;
+    const detachContextGuards = attachWebGLContextGuards(renderer, {
+      surface: 'StarSigning3DStage',
+      sportId: payload.athlete.sportId,
+      onContextLost: () => {
+        contextLostPaused = true;
+      },
+      onContextRestored: () => {
+        contextLostPaused = false;
+        void compileSceneSafe(renderer, scene, camera);
+      },
     });
     const envRT = createStudioEnvironment(renderer, scene, isHockeyVenue ? 0.58 : 0.78);
     const activeQuality = quality ?? getGraphicsQuality();
@@ -830,7 +843,9 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
         arenaRoot.visible = true;
       }
 
-      post.render();
+      if (!contextLostPaused) {
+        post.render();
+      }
 
       if (doingArenaPreWarm) {
         arenaPreWarmFrames--;
@@ -844,6 +859,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
 
     return () => {
       disposed = true;
+      detachContextGuards();
       window.clearTimeout(arenaWarmTimer);
       unsubQuality();
       window.removeEventListener('resize', onResize);

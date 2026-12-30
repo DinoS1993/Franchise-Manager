@@ -17,11 +17,11 @@ import {
 
 registerFallbackUi(EN_UI);
 
-describe('26-language pan-European + East Asian i18n system', () => {
-  it('defaults strictly to English and includes full Europe + Chinese + Japanese', () => {
+describe('27-language pan-European, Brazilian Portuguese & East Asian i18n system', () => {
+  it('defaults strictly to English and includes full Europe + pt-BR + Chinese + Japanese', () => {
     expect(DEFAULT_LOCALE).toBe('en');
     expect(getStoredLocale()).toBe('en');
-    expect(SUPPORTED_LANGUAGES.length).toBe(26);
+    expect(SUPPORTED_LANGUAGES.length).toBe(27);
 
     const codes = SUPPORTED_LANGUAGES.map((l) => l.code);
     for (const required of [
@@ -31,6 +31,7 @@ describe('26-language pan-European + East Asian i18n system', () => {
       'es',
       'it',
       'pt',
+      'pt-BR',
       'nl',
       'pl',
       'cs',

@@ -29,6 +29,7 @@ import type { SportId } from '../types/game';
 import { AssociationPanel } from '../components/pvp/AssociationPanel';
 import { OmniShowdownPanel } from '../components/pvp/OmniShowdownPanel';
 import { ClubShield } from '../components/shared/ClubShield';
+import { RollingNumber } from '../components/shared/RollingNumber';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCurrency } from '../utils/format';
 
@@ -166,7 +167,7 @@ export const PvpView: React.FC = () => {
         <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
           <span className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 font-mono-num font-bold text-white">
             <Trophy className="h-3 w-3 text-amber-400" />
-            {franchise.pvp.elo}
+            <RollingNumber value={franchise.pvp.elo} durationMs={480} />
             <span className="text-emerald-300">{franchise.pvp.wins}W</span>
           </span>
           <button

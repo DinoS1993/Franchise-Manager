@@ -28,6 +28,7 @@ import {
   type TrophyCategory,
 } from '../../engine/trophies';
 import { buildTrophyCeremonyPayload } from '../cinematics/cinematicTypes';
+import { Trophy3DPreview } from './Trophy3DPreview';
 import type { FranchiseState, PublicClubSnapshot } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
 
@@ -69,6 +70,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
   const [wonOnly, setWonOnly] = useState(false);
   const [selectedTrophyId, setSelectedTrophyId] = useState<string>('league_football');
   const [inspectOpen, setInspectOpen] = useState(false);
+  const [inspect3D, setInspect3D] = useState(true);
   const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
 
   const panelTab = mode ?? internalTab;
@@ -565,7 +567,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
 
             {/* Spacious 2-Column Exhibition Body */}
             <div className="grid min-h-0 flex-1 grid-cols-[0.88fr_1.32fr] gap-4 overflow-hidden p-4">
-              {/* Left Full Trophy Pedestal Artwork */}
+              {/* Left Full Trophy Pedestal Showcase (3D GLB Registry + Shipped Artwork Toggle) */}
               <div className="relative flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-amber-400/35 bg-[#060b16] p-3">
                 <div
                   className="pointer-events-none absolute inset-0 opacity-35"
@@ -573,13 +575,24 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                     background: `radial-gradient(circle at 50% 45%, ${selectedSlot.spec.accentColor}, transparent 72%)`,
                   }}
                 />
-                <img
-                  src={selectedSlot.spec.imageUrl}
-                  alt={selectedSlot.spec.officialName}
-                  className={`relative z-10 max-h-full w-auto rounded-xl object-contain shadow-2xl ${
-                    selectedSlot.unlocked ? '' : 'opacity-70 saturate-50'
-                  }`}
-                />
+                {inspect3D ? (
+                  <Trophy3DPreview
+                    sportId={selectedSlot.spec.sportId}
+                    category={selectedSlot.spec.category}
+                    divisionTier={selectedSlot.highestTier ?? 1}
+                    fallbackImageUrl={selectedSlot.spec.imageUrl}
+                    alt={selectedSlot.spec.officialName}
+                    className="relative z-10 h-full w-full"
+                  />
+                ) : (
+                  <img
+                    src={selectedSlot.spec.imageUrl}
+                    alt={selectedSlot.spec.officialName}
+                    className={`relative z-10 max-h-full w-auto rounded-xl object-contain shadow-2xl ${
+                      selectedSlot.unlocked ? '' : 'opacity-70 saturate-50'
+                    }`}
+                  />
+                )}
                 <div className="absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5">
                   <span
                     className="rounded-md px-2 py-0.5 text-[10px] font-black uppercase text-slate-950"
@@ -591,6 +604,26 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                 <span className="absolute right-2.5 top-2.5 z-20 rounded-md border border-amber-400/50 bg-slate-950/90 px-2 py-0.5 font-mono-num text-xs font-black text-amber-300">
                   {selectedSlot.unlocked ? `Won ×${selectedSlot.wonCount}` : 'Locked'}
                 </span>
+                <div className="absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/90 p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setInspect3D(true)}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      inspect3D ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    3D Model
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspect3D(false)}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      !inspect3D ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Artwork
+                  </button>
+                </div>
               </div>
 
               {/* Right Complete Information Plaque */}

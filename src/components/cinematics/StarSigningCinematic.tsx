@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, CheckCircle2, Pause, Play, RotateCcw, Sparkles, Star, X } from 'lucide-react';
+import { Award, CheckCircle2, Pause, Play, RotateCcw, Share2, Sparkles, Star, X } from 'lucide-react';
 import { getSportConfig } from '../../data/sports';
 import {
   computeStarRating,
@@ -7,6 +7,8 @@ import {
   inferOriginForAthlete,
 } from '../../engine/athlete';
 import { getAthleteRarity, SPECIAL_ABILITY_META } from '../../engine/tactics';
+import { hapticsService } from '../../services/hapticsService';
+import { shareBragCard } from '../../services/shareService';
 import { soundEngine } from '../../services/soundEngine';
 import type { ClubIdentity } from '../../types/game';
 import { formatCurrency, formatStars } from '../../utils/format';
@@ -89,14 +91,18 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
     return () => ctrl.abort();
   }, [athlete.sportId]);
 
-  // Synchronized broadcast audio across all 3 signing acts
+  // Synchronized broadcast audio & tactile haptics across all 3 signing acts
   useEffect(() => {
+    soundEngine.play('ui_contract');
     soundEngine.play('derby_hype');
+    hapticsService.medium();
     const presentTimer = window.setTimeout(() => {
       soundEngine.play('walkout_reveal');
+      hapticsService.celebrate();
     }, 3600);
     const arenaTimer = window.setTimeout(() => {
       soundEngine.play('crowd_cheer');
+      hapticsService.heavy();
     }, 6800);
     const finishTimer = window.setTimeout(() => {
       soundEngine.play('ui_reward');
@@ -281,6 +287,30 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               {quality === 'high' ? 'Bloom: High' : 'Bloom: Off'}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              void shareBragCard({
+                kind: 'signing',
+                club,
+                eyebrow: payload.sourceLabel,
+                headline: athlete.name,
+                subtitle: `${sportConfig.shortName} · ${athlete.position} · Age ${athlete.age} · ${origin.countryName}`,
+                highlightBadge: `${athlete.overall} OVR · ${athlete.potential} POT`,
+                statPills: [
+                  `#${athlete.jerseyNumber ?? 10} ${rarity.label}`,
+                  payload.feeLabel || 'New Signing',
+                  sportConfig.shortName,
+                ],
+                accentHex: tier.accentFrom,
+              });
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30"
+            title="Share Star Signing Card"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>Share</span>
+          </button>
           <button
             type="button"
             onClick={onClose}

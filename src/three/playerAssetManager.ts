@@ -1418,25 +1418,13 @@ export function preloadPlayerModels(
 let prewarmStarted = false;
 
 /**
- * Gently pre-fetches & parses core shared 3D GLBs one-by-one during browser idle time after
- * initial app boot so opening 3D Match, Trophy Lift, or Star Signing hits warm parse caches
- * instead of stalling on cold binary glTF parsing + image decoding.
+ * Gently pre-fetches & parses ONLY the shared core player animation clip pack during idle time.
+ * All 7 sport arenas and cinematic sets (trophy podium, press studio, crowd fans) remain strictly
+ * lazy-loaded on demand when entering a match or cinematic to minimize Android WebView boot RAM.
  */
 export function prewarmShared3DAssets(): void {
   if (prewarmStarted || typeof window === 'undefined') return;
   prewarmStarted = true;
-
-  const queue: (() => Promise<unknown>)[] = [
-    () => loadSharedAnimationClips(),
-    () => loadCachedGLB(BAKED_SET_PATHS.crowdFan1),
-    () => loadCachedGLB(BAKED_SET_PATHS.crowdFan2),
-    () => loadCachedGLB(BAKED_SET_PATHS.crowdFan3),
-    () => loadCachedGLB(BAKED_SET_PATHS.stadiumGrandstand),
-    () => loadCachedGLB(BAKED_SET_PATHS.indoorGrandstand),
-    () => loadCachedGLB(BAKED_SET_PATHS.trophyPrimary),
-    () => loadCachedGLB(BAKED_SET_PATHS.trophyPodium),
-    () => loadCachedGLB(BAKED_SET_PATHS.pressStudio),
-  ];
 
   const scheduleIdle = (cb: () => void) => {
     const win = window as Window & {
@@ -1445,23 +1433,14 @@ export function prewarmShared3DAssets(): void {
     if (typeof win.requestIdleCallback === 'function') {
       win.requestIdleCallback(cb, { timeout: 2500 });
     } else {
-      window.setTimeout(cb, 180);
+      window.setTimeout(cb, 250);
     }
   };
 
-  let idx = 0;
-  const runNext = () => {
-    if (idx >= queue.length) return;
-    const task = queue[idx++];
-    void task()
-      .catch(() => {})
-      .finally(() => {
-        if (idx < queue.length) {
-          window.setTimeout(() => scheduleIdle(runNext), 260);
-        }
-      });
-  };
-
-  window.setTimeout(() => scheduleIdle(runNext), 1800);
+  window.setTimeout(() => {
+    scheduleIdle(() => {
+      void loadSharedAnimationClips().catch(() => undefined);
+    });
+  }, 1800);
 }
 
