@@ -737,12 +737,19 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     [division?.roster, liveStarterIds]
   );
 
-  const resolvedKits = franchise ? getResolvedClubKits(franchise.club) : null;
-  const userActiveKit = resolvedKits
-    ? match.userIsHome
-      ? resolvedKits.home
-      : resolvedKits.away
-    : null;
+  const resolvedKits = useMemo(
+    () => (franchise ? getResolvedClubKits(franchise.club) : null),
+    [franchise?.club]
+  );
+  const userActiveKit = useMemo(
+    () =>
+      resolvedKits
+        ? match.userIsHome
+          ? resolvedKits.home
+          : resolvedKits.away
+        : null,
+    [resolvedKits, match.userIsHome]
+  );
   const effectiveHomeColor =
     match.userIsHome && userActiveKit
       ? userActiveKit.primary
@@ -826,6 +833,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             latestEvent={latestEvent}
             isPlaying={playing && !isFinished}
             isFinished={isFinished}
+            playbackSpeed={speed}
           />
         ) : (
           <Match3DScene

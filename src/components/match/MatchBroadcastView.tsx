@@ -19,6 +19,7 @@ interface MatchBroadcastViewProps {
   latestEvent: MatchEvent | null;
   isPlaying: boolean;
   isFinished: boolean;
+  playbackSpeed?: number;
 }
 
 interface SimDot {
@@ -262,6 +263,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   latestEvent,
   isPlaying,
   isFinished,
+  playbackSpeed = 1,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdrop = useMemo(() => getSportVenueBackdrop(sportId), [sportId]);
@@ -269,14 +271,22 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   const startersRef = useRef(userStarters);
   startersRef.current = userStarters;
 
+  // Extract primitive kit fields so unmemoized parent objects NEVER tear down the RAF loop!
+  const kitPattern = userKit?.pattern ?? 'solid';
+  const kitSecondary = userKit?.secondary ?? '#F59E0B';
+
   const stateRef = useRef({
     userTactic,
+    userFormation,
+    playbackSpeed,
     latestEvent,
     isPlaying,
     eventPulseAt: 0,
     lastEventId: '',
   });
   stateRef.current.userTactic = userTactic;
+  stateRef.current.userFormation = userFormation;
+  stateRef.current.playbackSpeed = playbackSpeed;
   stateRef.current.isPlaying = isPlaying;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
     stateRef.current.lastEventId = latestEvent.id;
@@ -316,12 +326,88 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       drawSportSurface(pitchCtx, sportId, W, H, homeColor);
     }
 
+    // Pre-bake glossy athlete disc sprites (with kit pattern) ONCE so renderFrame avoids
+    // 22 radial gradients + 22 save/clip/restore passes every single frame!
+    const DISC_SPRITE_SIZE = 32;
+    const DISC_HALF = DISC_SPRITE_SIZE / 2;
+    const bakeDiscSprite = (
+      col: string,
+      pattern: ClubKitStyle['pattern'] | 'solid',
+      secondary: string
+    ): HTMLCanvasElement => {
+      const spr = document.createElement('canvas');
+      spr.width = DISC_SPRITE_SIZE;
+      spr.height = DISC_SPRITE_SIZE;
+      const sctx = spr.getContext('2d');
+      if (!sctx) return spr;
+      const cx = DISC_HALF;
+      const cy = DISC_HALF;
+
+      const discGrad = sctx.createRadialGradient(cx - 3, cy - 4, 2, cx, cy, 12);
+      discGrad.addColorStop(0, '#FFFFFF');
+      discGrad.addColorStop(0.28, col);
+      discGrad.addColorStop(1, '#0F172A');
+      sctx.fillStyle = discGrad;
+      sctx.beginPath();
+      sctx.arc(cx, cy, 11.5, 0, Math.PI * 2);
+      sctx.fill();
+
+      if (pattern !== 'solid') {
+        sctx.save();
+        sctx.beginPath();
+        sctx.arc(cx, cy, 11.2, 0, Math.PI * 2);
+        sctx.clip();
+        sctx.fillStyle = secondary;
+        sctx.globalAlpha = 0.72;
+        if (pattern === 'stripes') {
+          sctx.fillRect(cx - 7, cy - 12, 3.2, 24);
+          sctx.fillRect(cx - 1.6, cy - 12, 3.2, 24);
+          sctx.fillRect(cx + 3.8, cy - 12, 3.2, 24);
+        } else if (pattern === 'hoops') {
+          sctx.fillRect(cx - 12, cy - 6.5, 24, 3.2);
+          sctx.fillRect(cx - 12, cy + 2.5, 24, 3.2);
+        } else if (pattern === 'sash') {
+          sctx.beginPath();
+          sctx.moveTo(cx - 11, cy - 9);
+          sctx.lineTo(cx - 5, cy - 12);
+          sctx.lineTo(cx + 12, cy + 8);
+          sctx.lineTo(cx + 6, cy + 12);
+          sctx.closePath();
+          sctx.fill();
+        } else if (pattern === 'chevron') {
+          sctx.beginPath();
+          sctx.moveTo(cx - 12, cy - 4);
+          sctx.lineTo(cx, cy + 4);
+          sctx.lineTo(cx + 12, cy - 4);
+          sctx.lineTo(cx + 12, cy);
+          sctx.lineTo(cx, cy + 8);
+          sctx.lineTo(cx - 12, cy);
+          sctx.closePath();
+          sctx.fill();
+        }
+        sctx.restore();
+      }
+      return spr;
+    };
+
+    const homeDiscSprite = bakeDiscSprite(
+      homeColor,
+      userIsHome ? kitPattern : 'solid',
+      kitSecondary
+    );
+    const awayDiscSprite = bakeDiscSprite(
+      awayColor,
+      !userIsHome ? kitPattern : 'solid',
+      kitSecondary
+    );
+    const homeLiberoSprite = bakeDiscSprite('#F8FAFC', 'solid', kitSecondary);
+    const awayLiberoSprite = bakeDiscSprite('#1E293B', 'solid', kitSecondary);
+    const nameWidthCache = new Map<string, number>();
+
     const pad = 34;
     const fw = W - pad * 2;
     const fh = H - pad * 2;
     const perSide = getPlayersPerSide(sportId);
-    const formation = getFormationPreset(sportId, userFormation);
-    const slots = formation.slots;
     const hasGk = sportId !== 'basketball' && sportId !== 'volleyball' && sportId !== 'tennis';
     const hasNetCenter = sportId === 'volleyball' || sportId === 'tennis';
     const isTennis = sportId === 'tennis';
@@ -329,39 +415,49 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     const isIceHockey = sportId === 'ice_hockey';
     const isBasketball = sportId === 'basketball';
 
+    const computeSlotBasePos = (
+      isHome: boolean,
+      i: number,
+      slots: { x: number; y: number }[]
+    ): { bx: number; by: number } => {
+      const slot = slots[i];
+      const fracX = slot ? slot.x / 100 : 0.25 + (i % 3) * 0.22;
+      const fracY = slot ? slot.y / 100 : (i + 1) / (perSide + 1);
+      let bx = isHome ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
+      let by = pad + fh * (0.1 + fracY * 0.8);
+      if (isTennis) {
+        bx = isHome
+          ? i === 0
+            ? pad + 34
+            : W / 2 - fw * 0.16
+          : i === 0
+            ? W - pad - 34
+            : W / 2 + fw * 0.16;
+        by = i === 0 ? (isHome ? H * 0.62 : H * 0.38) : isHome ? H * 0.32 : H * 0.68;
+      } else if (isVolleyball) {
+        // Authentic 6v6 Pro Volleyball rows strictly on own side of center net (4 = back-row center Libero!)
+        const isFront = i < 3;
+        const lane = (i % 3) - 1;
+        bx = isHome
+          ? W / 2 - (isFront ? fw * 0.11 : fw * 0.3)
+          : W / 2 + (isFront ? fw * 0.11 : fw * 0.3);
+        by = H / 2 + lane * (fh * 0.28);
+      } else if (isIceHockey && i === 0) {
+        bx = isHome ? pad + 44 : W - pad - 44;
+        by = H / 2;
+      }
+      return { bx, by };
+    };
+
+    let appliedFormation = stateRef.current.userFormation;
+    const initialSlots = getFormationPreset(sportId, appliedFormation).slots;
+
     const dots: SimDot[] = [];
     for (let side = 0; side < 2; side++) {
       const isHome = side === 0;
       const isUserSide = (isHome && userIsHome) || (!isHome && !userIsHome);
       for (let i = 0; i < perSide; i++) {
-        const slot = slots[i];
-        const fracX = slot ? slot.x / 100 : 0.25 + (i % 3) * 0.22;
-        const fracY = slot ? slot.y / 100 : (i + 1) / (perSide + 1);
-        let bx = isHome ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
-        let by = pad + fh * (0.1 + fracY * 0.8);
-        if (isTennis) {
-          // Player 0 = Singles / Baseline specialist; Player 1 = Doubles net specialist (active in Rubber 5)
-          bx = isHome
-            ? i === 0
-              ? pad + 34
-              : W / 2 - fw * 0.16
-            : i === 0
-              ? W - pad - 34
-              : W / 2 + fw * 0.16;
-          by = i === 0 ? (isHome ? H * 0.62 : H * 0.38) : isHome ? H * 0.32 : H * 0.68;
-        } else if (isVolleyball) {
-          // Authentic 6v6 Olympic Volleyball rows strictly on own side of center net (4 = back-row center Libero!)
-          const isFront = i < 3;
-          const lane = (i % 3) - 1; // -1, 0, +1
-          bx = isHome
-            ? W / 2 - (isFront ? fw * 0.11 : fw * 0.3)
-            : W / 2 + (isFront ? fw * 0.11 : fw * 0.3);
-          by = H / 2 + lane * (fh * 0.28);
-        } else if (isIceHockey && i === 0) {
-          // Anchor hockey goaltender inside the blue crease in front of the red goal line
-          bx = isHome ? pad + 44 : W - pad - 44;
-          by = H / 2;
-        }
+        const { bx, by } = computeSlotBasePos(isHome, i, initialSlots);
         const athlete = isUserSide ? startersRef.current[i] : undefined;
         dots.push({
           x: bx,
@@ -372,7 +468,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           vy: 0,
           isHome,
           jersey: athlete?.jerseyNumber ?? i + 1,
-          name: athlete ? athlete.name.split(' ').slice(-1)[0] : `${isHome ? homeTeamName.slice(0, 3) : awayTeamName.slice(0, 3)} #${i + 1}`,
+          name: athlete
+            ? athlete.name.split(' ').slice(-1)[0]
+            : `${isHome ? homeTeamName.slice(0, 3) : awayTeamName.slice(0, 3)} #${i + 1}`,
           condition: athlete?.condition ?? 90,
           phase: i * 1.15 + side * 2.4,
         });
@@ -939,11 +1037,27 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
     const renderFrame = (nowTs: number) => {
       rafId = requestAnimationFrame(renderFrame);
-      const dt = Math.min(0.05, Math.max(0.001, (nowTs - prevTs) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0.001, (nowTs - prevTs) / 1000));
       prevTs = nowTs;
       const st = stateRef.current;
+      const speedScale = st.playbackSpeed >= 4 ? 2.1 : st.playbackSpeed >= 2 ? 1.45 : 1.0;
+      const dt = rawDt * speedScale;
       const currentRubber = st.latestEvent?.period ?? 1;
       const isDoublesRubber = isTennis && currentRubber >= 5;
+
+      // Smoothly transition base slots on mid-match formation changes without tearing down the canvas!
+      if (st.userFormation !== appliedFormation) {
+        appliedFormation = st.userFormation;
+        const nextSlots = getFormationPreset(sportId, appliedFormation).slots;
+        const userBase = userIsHome ? 0 : perSide;
+        for (let i = 0; i < perSide; i++) {
+          const d = dots[userBase + i];
+          if (!d) continue;
+          const { bx, by } = computeSlotBasePos(userIsHome, i, nextSlots);
+          d.baseX = bx;
+          d.baseY = by;
+        }
+      }
 
       // Keep starter labels/condition fresh without tearing down the canvas loop
       if (isTennis) {
@@ -1507,20 +1621,20 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         }
       }
 
-      // 6. Draw sleek FM broadcast tactical athlete discs
+      // 6. Draw sleek broadcast tactical athlete discs using pre-baked offscreen sprites (zero per-frame gradient allocations!)
       dots.forEach((d, idx) => {
         if (isTennis && !isDoublesRubber && idx % perSide > 0) return;
 
         const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
         const isCarrier = idx === carrierIdx && !isShotPhase;
         const isLibero = sportId === 'volleyball' && idx % perSide === 4;
-        const col = isLibero
+        const discSprite = isLibero
           ? d.isHome
-            ? '#F8FAFC'
-            : '#1E293B'
+            ? homeLiberoSprite
+            : awayLiberoSprite
           : d.isHome
-            ? homeColor
-            : awayColor;
+            ? homeDiscSprite
+            : awayDiscSprite;
 
         ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
         ctx.beginPath();
@@ -1550,51 +1664,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ctx.arc(d.x, d.y, 13, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * d.condition) / 100);
         ctx.stroke();
 
-        const discGrad = ctx.createRadialGradient(d.x - 3, d.y - 4, 2, d.x, d.y, 12);
-        discGrad.addColorStop(0, '#FFFFFF');
-        discGrad.addColorStop(0.28, col);
-        discGrad.addColorStop(1, '#0F172A');
-        ctx.fillStyle = discGrad;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, 11.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Render custom Home/Away Kit pattern trim on user's player discs (keep Libero strictly distinct)
-        if (isUserSide && !isLibero && userKit && userKit.pattern !== 'solid') {
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(d.x, d.y, 11.2, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.fillStyle = userKit.secondary;
-          ctx.globalAlpha = 0.72;
-          if (userKit.pattern === 'stripes') {
-            ctx.fillRect(d.x - 7, d.y - 12, 3.2, 24);
-            ctx.fillRect(d.x - 1.6, d.y - 12, 3.2, 24);
-            ctx.fillRect(d.x + 3.8, d.y - 12, 3.2, 24);
-          } else if (userKit.pattern === 'hoops') {
-            ctx.fillRect(d.x - 12, d.y - 6.5, 24, 3.2);
-            ctx.fillRect(d.x - 12, d.y + 2.5, 24, 3.2);
-          } else if (userKit.pattern === 'sash') {
-            ctx.beginPath();
-            ctx.moveTo(d.x - 11, d.y - 9);
-            ctx.lineTo(d.x - 5, d.y - 12);
-            ctx.lineTo(d.x + 12, d.y + 8);
-            ctx.lineTo(d.x + 6, d.y + 12);
-            ctx.closePath();
-            ctx.fill();
-          } else if (userKit.pattern === 'chevron') {
-            ctx.beginPath();
-            ctx.moveTo(d.x - 12, d.y - 4);
-            ctx.lineTo(d.x, d.y + 4);
-            ctx.lineTo(d.x + 12, d.y - 4);
-            ctx.lineTo(d.x + 12, d.y);
-            ctx.lineTo(d.x, d.y + 8);
-            ctx.lineTo(d.x - 12, d.y);
-            ctx.closePath();
-            ctx.fill();
-          }
-          ctx.restore();
-        }
+        ctx.drawImage(discSprite, d.x - DISC_HALF, d.y - DISC_HALF);
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
@@ -1604,7 +1674,11 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
         if (isCarrier || isTennis || (isUserSide && perSide <= 7)) {
           ctx.font = '600 9px system-ui, sans-serif';
-          const tw = ctx.measureText(d.name).width + 8;
+          let tw = nameWidthCache.get(d.name);
+          if (tw === undefined) {
+            tw = ctx.measureText(d.name).width + 8;
+            nameWidthCache.set(d.name, tw);
+          }
           ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
           ctx.fillRect(d.x - tw / 2, d.y + 14, tw, 13);
           ctx.fillStyle = isCarrier ? '#FDE047' : '#E2E8F0';
@@ -1649,7 +1723,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       ctx.stroke();
 
       if (sportId === 'volleyball') {
-        // Blue FIVB panel stripe across the yellow volleyball
+        // Blue panel stripe across the yellow volleyball
         ctx.strokeStyle = '#1D4ED8';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
@@ -1741,7 +1815,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [sportId, homeColor, awayColor, userKit, homeTeamName, awayTeamName, userIsHome, userFormation]);
+  }, [sportId, homeColor, awayColor, kitPattern, kitSecondary, homeTeamName, awayTeamName, userIsHome]);
 
   const showHighlightCard = latestEvent?.type === 'score' && !isFinished;
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
@@ -1799,6 +1873,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             width: `${fitSize.w}px`,
             height: `${fitSize.h}px`,
             transform: 'perspective(1200px) rotateX(6deg)',
+            willChange: 'transform',
           }}
         >
           <canvas ref={canvasRef} className="block h-full w-full" />
@@ -1808,7 +1883,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       {/* Photorealistic Scorer TV Cut-In Highlight Overlay */}
       {showHighlightCard && latestEvent && (
         <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center">
-          <div className="flex max-w-md items-center gap-2.5 rounded-xl border border-amber-400/80 bg-slate-950/94 px-3 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.85)] backdrop-blur-md">
+          <div className="flex max-w-md items-center gap-2.5 rounded-xl border border-amber-400/80 bg-slate-950/95 px-3 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.85)]">
             {highlightScorer && (
               <AthletePortrait
                 athlete={highlightScorer}
