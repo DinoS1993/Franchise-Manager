@@ -256,8 +256,8 @@ export const LeagueView: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
-      {/* Compact Header: Sport Pills + 5 Competition Sub-Tabs + Play Match CTA */}
+    <div className="flex h-full min-h-0 flex-col gap-1.5 overflow-hidden">
+      {/* Row 1: Full-Width Sport Switcher + Pinned Play Match CTA */}
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <SportPills
@@ -267,66 +267,67 @@ export const LeagueView: React.FC = () => {
           />
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex items-center gap-0.5 rounded-xl border border-slate-800 bg-slate-950/90 p-0.5 text-[11px]">
-            {([
-              { id: 'standings', label: 'Standings', icon: Trophy },
-              { id: 'matchday', label: division.pendingSeasonSummary ? 'Season End!' : 'Matchday', icon: Eye },
-              { id: 'fixtures', label: 'Fixtures', icon: Calendar },
-              {
-                id: 'cup',
-                label: activeCupTie ? `Cup (${activeCupTie.match.stage === 'quarterfinal' ? 'QF' : activeCupTie.match.stage === 'semifinal' ? 'SF' : 'Final'})` : 'Cup',
-                icon: Crown,
-              },
-              {
-                id: 'continental',
-                label: activeContTie
-                  ? `Cont (${activeContTie.match.stage === 'quarterfinal' ? 'QF' : activeContTie.match.stage === 'semifinal' ? 'SF' : 'Final'})`
-                  : 'Continental',
-                icon: Globe2,
-              },
-              { id: 'leaders', label: 'Leaders', icon: Star },
-            ] as const).map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  data-sfx="tab"
-                  onClick={() => setSubTab(t.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold transition ${
-                    subTab === t.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
+        {!division.pendingSeasonSummary &&
+          (nextWaitMs > 0 ? (
+            <button
+              type="button"
+              onClick={() => playMatch(sportId, true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+              title={`Next match in ${formatCountdown(nextWaitMs)} · Play early with ${EXPRESS_MATCH_TOKEN_COST} Tokens`}
+            >
+              <Coins className="h-3.5 w-3.5" />
+              <span>{formatCountdown(nextWaitMs)} · {EXPRESS_MATCH_TOKEN_COST}T</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => playMatch(sportId)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              <span>Play R{division.currentRound}/{totalRounds}</span>
+            </button>
+          ))}
+      </div>
 
-          {!division.pendingSeasonSummary &&
-            (nextWaitMs > 0 ? (
-              <button
-                type="button"
-                onClick={() => playMatch(sportId, true)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
-                title={`Next match in ${formatCountdown(nextWaitMs)} · Play early with ${EXPRESS_MATCH_TOKEN_COST} Tokens`}
-              >
-                <Coins className="h-3.5 w-3.5" />
-                <span>{formatCountdown(nextWaitMs)} · {EXPRESS_MATCH_TOKEN_COST}T</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => playMatch(sportId)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Play R{division.currentRound}/{totalRounds}</span>
-              </button>
-            ))}
-        </div>
+      {/* Row 2: Full-Width 6-Tab Competition Navigation Bar */}
+      <div className="grid shrink-0 grid-cols-6 gap-0.5 rounded-xl border border-slate-800 bg-slate-950/90 p-0.5 text-[11px]">
+        {([
+          { id: 'standings', label: 'Standings', icon: Trophy },
+          { id: 'matchday', label: division.pendingSeasonSummary ? 'Season End!' : 'Matchday', icon: Eye },
+          { id: 'fixtures', label: 'Fixtures', icon: Calendar },
+          {
+            id: 'cup',
+            label: activeCupTie
+              ? `Cup (${activeCupTie.match.stage === 'quarterfinal' ? 'QF' : activeCupTie.match.stage === 'semifinal' ? 'SF' : 'Final'})`
+              : 'Cup',
+            icon: Crown,
+          },
+          {
+            id: 'continental',
+            label: activeContTie
+              ? `Cont (${activeContTie.match.stage === 'quarterfinal' ? 'QF' : activeContTie.match.stage === 'semifinal' ? 'SF' : 'Final'})`
+              : 'Continental',
+            icon: Globe2,
+          },
+          { id: 'leaders', label: 'Leaders', icon: Star },
+        ] as const).map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              data-sfx="tab"
+              onClick={() => setSubTab(t.id)}
+              className={`inline-flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-1 font-bold transition ${
+                subTab === t.id ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* TAB 1: PAGINATED LEAGUE STANDINGS (Zero-Scroll) */}
