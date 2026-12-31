@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getFormationPreset } from '../../engine/tactics';
 import {
@@ -21,6 +21,7 @@ import {
 import {
   attachWebGLContextGuards,
   compileSceneSafe,
+  createConfiguredGltfLoader,
   createStudioEnvironment,
   getDeveloperModeEnabled,
   getGraphicsQuality,
@@ -53,7 +54,7 @@ import type { MatchEvent, SportId, StadiumThemeId, TacticStyle } from '../../typ
 export type CameraMode = 'broadcast' | 'tactical' | 'endzone' | 'close';
 
 // Session-wide parsed GLTF cache so /models/*.glb files load ONCE and clone instantaneously every match
-const sharedGltfLoader = new GLTFLoader();
+const sharedGltfLoader = createConfiguredGltfLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
 
 function loadCachedGltf(url: string): Promise<GLTF> {

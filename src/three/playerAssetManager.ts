@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { SportId } from '../types/game';
-import { markSharedAsset, resolveAssetUrl } from './renderCore';
+import { createConfiguredGltfLoader, markSharedAsset, resolveAssetUrl } from './renderCore';
 
 /**
  * Exact asset catalog matching the user's `public/models/players/`, `public/models/stadiums/`,
@@ -125,7 +125,7 @@ interface BaseSourcePBRData {
   bumpMap: THREE.CanvasTexture;
 }
 
-const sharedLoader = new GLTFLoader();
+const sharedLoader = createConfiguredGltfLoader();
 const gltfCache = new Map<string, Promise<GLTF | null>>();
 let sharedAnimPackPromise: Promise<THREE.AnimationClip[]> | null = null;
 const baseSourcePbrCache = new Map<string, BaseSourcePBRData>();

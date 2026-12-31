@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -7,6 +9,17 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { telemetryService } from '../services/telemetryService';
 
 export type GraphicsQuality = 'performance' | 'high';
+
+/**
+ * Returns a GLTFLoader pre-configured with Three.js's built-in MeshoptDecoder
+ * so both raw `.glb` files and Meshopt-compressed `.glb` assets from
+ * `scripts/optimize-glbs.mjs` load seamlessly with zero extra runtime dependencies.
+ */
+export function createConfiguredGltfLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return loader;
+}
 
 const QUALITY_STORAGE_KEY = 'fm_graphics_quality_v1';
 const QUALITY_CHANGE_EVENT = 'fm-graphics-quality-change';

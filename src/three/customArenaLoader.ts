@@ -1,8 +1,13 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SportId, StadiumThemeId } from '../types/game';
 import type { GrandstandLayoutData, WorldSeatSlot } from './crowd3D';
-import { getGraphicsQuality, resolveAssetUrl, yieldToMainFrame } from './renderCore';
+import {
+  createConfiguredGltfLoader,
+  getGraphicsQuality,
+  resolveAssetUrl,
+  yieldToMainFrame,
+} from './renderCore';
 import {
   createWaterPoloPool3D,
   type WaterPool3DHandle,
@@ -975,7 +980,7 @@ export async function loadCustomArena(
 
   let gltf: GLTF;
   try {
-    const loader = new GLTFLoader();
+    const loader = createConfiguredGltfLoader();
     gltf = await new Promise<GLTF>((resolve, reject) => {
       loader.parse(binary.slice(0), '', resolve, reject);
     });

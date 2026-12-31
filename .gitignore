@@ -16,3 +16,6 @@ trailer_assets/audio/sfx/*
 trailer_assets/output/*
 __pycache__/
 *.pyc
+models_backup/
+public/models_optimized/
+
