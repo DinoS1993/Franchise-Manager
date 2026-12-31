@@ -8,7 +8,12 @@ import {
   loadCachedGLB,
   loadSharedAnimationClips,
 } from './playerAssetManager';
-import { markSharedAsset, yieldToMainFrame } from './renderCore';
+import { getGraphicsQuality, isLikelyMobileDevice, markSharedAsset, yieldToMainFrame } from './renderCore';
+import {
+  assignSpatialChunkIndex,
+  computeCrowdLodPlan,
+  computeFrontRowCutoffY,
+} from './crowdLodPolicy';
 
 export interface BaySeatSlot {
   /** Local coordinates inside a single bay template */
@@ -628,159 +633,10 @@ interface ExtractedFanPart {
 }
 
 /**
- * Builds a clean, anatomically proportioned 3D human spectator (head, hair, neck, tapered jersey torso,
- * posed cheering/clapping/watching arms, shorts & legs) used ONLY if a crowd-fan `.glb` is missing
- * or contains no valid human-proportioned mesh. Never spheres, never pills.
- */
-function buildFallbackHumanFanParts(
-  poseIdx: number,
-  targetHeight: number
-): ExtractedFanPart[] {
-  const s = targetHeight / 1.82;
-  const mergeStatic = (meshes: THREE.Mesh[]): THREE.BufferGeometry => {
-    let total = 0;
-    const geos: THREE.BufferGeometry[] = [];
-    for (const m of meshes) {
-      m.updateMatrixWorld(true);
-      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      g.applyMatrix4(m.matrixWorld);
-      if (!g.getAttribute('normal')) g.computeVertexNormals();
-      total += g.getAttribute('position').count;
-      geos.push(g);
-    }
-    const posArr = new Float32Array(total * 3);
-    const normArr = new Float32Array(total * 3);
-    let off = 0;
-    for (const g of geos) {
-      const p = g.getAttribute('position');
-      const n = g.getAttribute('normal');
-      for (let i = 0; i < p.count; i++) {
-        const d = (off + i) * 3;
-        posArr[d] = p.getX(i);
-        posArr[d + 1] = p.getY(i);
-        posArr[d + 2] = p.getZ(i);
-        normArr[d] = n.getX(i);
-        normArr[d + 1] = n.getY(i);
-        normArr[d + 2] = n.getZ(i);
-      }
-      off += p.count;
-      g.dispose();
-    }
-    const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-    out.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
-    out.scale(s, s, s);
-    out.computeBoundingBox();
-    out.computeBoundingSphere();
-    return out;
-  };
-
-  // Jersey upper body + sleeves (tinted per-instance to home/away/neutral club colors)
-  const jerseyMeshes: THREE.Mesh[] = [];
-  const dummyMat = new THREE.MeshBasicMaterial();
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.54, 10), dummyMat);
-  torso.scale.set(1.12, 1, 0.68);
-  torso.position.set(0, 1.16, 0);
-  jerseyMeshes.push(torso);
-
-  const shoulderBar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.44, 8), dummyMat);
-  shoulderBar.rotation.z = Math.PI / 2;
-  shoulderBar.position.set(0, 1.38, 0);
-  jerseyMeshes.push(shoulderBar);
-
-  // Dark shorts + trousers/legs
-  const bottomMeshes: THREE.Mesh[] = [];
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.18, 0.24, 10), dummyMat);
-  pelvis.scale.set(1.08, 1, 0.72);
-  pelvis.position.set(0, 0.80, 0);
-  bottomMeshes.push(pelvis);
-
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.74, 8), dummyMat);
-    leg.position.set(side * 0.105, 0.37, 0.04);
-    bottomMeshes.push(leg);
-  }
-
-  // Skin head, neck, and posed arms (watching / clapping / cheering overhead)
-  const skinMeshes: THREE.Mesh[] = [];
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.10, 8), dummyMat);
-  neck.position.set(0, 1.48, 0);
-  skinMeshes.push(neck);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 10), dummyMat);
-  head.scale.set(0.88, 1.08, 0.94);
-  head.position.set(0, 1.66, 0.01);
-  skinMeshes.push(head);
-
-  for (const side of [-1, 1]) {
-    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.34, 8), dummyMat);
-    const foreArm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.30, 8), dummyMat);
-    if (poseIdx === 2) {
-      // Cheering with both arms raised high!
-      upperArm.position.set(side * 0.28, 1.54, 0.04);
-      upperArm.rotation.set(-0.2, 0, -side * 0.32);
-      foreArm.position.set(side * 0.34, 1.80, 0.08);
-      foreArm.rotation.set(-0.15, 0, -side * 0.12);
-    } else if (poseIdx === 1) {
-      // Clapping hands in front of chest!
-      upperArm.position.set(side * 0.24, 1.24, 0.10);
-      upperArm.rotation.set(0.65, 0, side * 0.28);
-      foreArm.position.set(side * 0.12, 1.26, 0.28);
-      foreArm.rotation.set(1.15, 0, -side * 0.55);
-    } else {
-      // Relaxed watching match
-      upperArm.position.set(side * 0.26, 1.20, 0.02);
-      upperArm.rotation.set(0.15, 0, side * 0.14);
-      foreArm.position.set(side * 0.28, 0.96, 0.10);
-      foreArm.rotation.set(0.45, 0, side * 0.06);
-    }
-    skinMeshes.push(upperArm, foreArm);
-  }
-
-  // Dark hair cap
-  const hairMeshes: THREE.Mesh[] = [];
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.142, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    dummyMat
-  );
-  hair.scale.set(0.90, 1.06, 0.96);
-  hair.position.set(0, 1.68, 0.0);
-  hairMeshes.push(hair);
-
-  dummyMat.dispose();
-
-  const skinPalette = ['#E8BA94', '#D69E72', '#C28558'][poseIdx % 3];
-  const hairPalette = ['#1F1A17', '#3B281B', '#111827'][poseIdx % 3];
-
-  return [
-    {
-      geometry: mergeStatic(jerseyMeshes),
-      material: new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.68, metalness: 0.04 }),
-      tintable: true,
-    },
-    {
-      geometry: mergeStatic(bottomMeshes),
-      material: new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.82, metalness: 0.04 }),
-      tintable: false,
-    },
-    {
-      geometry: mergeStatic(skinMeshes),
-      material: new THREE.MeshStandardMaterial({ color: skinPalette, roughness: 0.62, metalness: 0.02 }),
-      tintable: false,
-    },
-    {
-      geometry: mergeStatic(hairMeshes),
-      material: new THREE.MeshStandardMaterial({ color: hairPalette, roughness: 0.78, metalness: 0.02 }),
-      tintable: false,
-    },
-  ];
-}
-
-/**
  * Extracts ONLY true human-proportioned meshes from a decimated 3D fan `.glb`
  * (`public/models/baked/crowd-fan-1/2/3.glb`), explicitly stripping out Blender's
  * glTF bone-shape `Icosphere` balloons! If a GLB contains only sphere/non-human meshes,
- * returns `null` so the caller uses `buildFallbackHumanFanParts` instead of balloons.
+ * returns `null` so the caller uses `buildCompact3DFanLOD` instead of balloons.
  */
 function extractFanParts(
   root: THREE.Object3D,
@@ -843,7 +699,10 @@ function extractFanParts(
     const d = Math.max(0.001, bb.max.z - bb.min.z);
 
     const rawMat = Array.isArray(m.material) ? m.material[0] : m.material;
-    const hasMap = Boolean(rawMat instanceof THREE.MeshStandardMaterial && rawMat.map);
+    const hasMap = Boolean(
+      (rawMat instanceof THREE.MeshStandardMaterial || rawMat instanceof THREE.MeshLambertMaterial) &&
+        rawMat.map
+    );
 
     // Reject spherical / balloon-shaped meshes (a real standing human is NEVER as deep front-to-back as tall!)
     const isBalloonShape = h / d < 1.45 && h / w < 1.35;
@@ -852,15 +711,7 @@ function extractFanParts(
       return;
     }
 
-    const mat =
-      rawMat instanceof THREE.MeshStandardMaterial
-        ? rawMat.clone()
-        : new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.72, metalness: 0.04 });
-    if (mat instanceof THREE.MeshStandardMaterial) {
-      mat.roughness = Math.max(0.62, mat.roughness);
-      mat.metalness = Math.min(0.08, mat.metalness);
-      attachCrowdWaveShader(mat);
-    }
+    const mat = createCrowdLambertMaterial(rawMat);
     candidates.push({ geo, mat, hasMap, w, h, d, name: nameLower });
   });
 
@@ -924,12 +775,46 @@ const CROWD_SHADER_UNIFORMS = {
 };
 
 /**
+ * Converts a crowd fan material to lightweight `MeshLambertMaterial` (zero PMREM IBL
+ * cubemap fetches, zero normal/roughness/metalness map sampling, zero GGX specular ALU)
+ * while keeping diffuse textures, club colors, jeans/sneakers tailoring, and GPU wave animation.
+ */
+function createCrowdLambertMaterial(rawMat?: THREE.Material | null): THREE.MeshLambertMaterial {
+  let map: THREE.Texture | null = null;
+  let color = new THREE.Color('#F1F5F9');
+  let side: THREE.Side = THREE.FrontSide;
+  let alphaTest = 0;
+
+  if (
+    rawMat instanceof THREE.MeshStandardMaterial ||
+    rawMat instanceof THREE.MeshLambertMaterial ||
+    rawMat instanceof THREE.MeshBasicMaterial
+  ) {
+    map = rawMat.map ?? null;
+    color = rawMat.color.clone();
+    side = rawMat.side;
+    alphaTest = rawMat.alphaTest;
+  }
+
+  const mat = new THREE.MeshLambertMaterial({
+    color,
+    map,
+    side,
+    alphaTest,
+    envMap: null,
+    reflectivity: 0,
+  });
+  attachCrowdWaveShader(mat);
+  return mat;
+}
+
+/**
  * Injects a lightweight GPU vertex+fragment shader onto instanced 3D human fans:
  * - Vertex: Feet stay planted (`y < 0.45m`), upper torso sways in rolling waves, raised arms wave out-of-phase!
  * - Fragment: Cleanly tailors lower-body vertices (`aClothMask`) into real-world jeans/trousers/chinos & sneakers
  *   while leaving faces, hair, arms, and club jersey / casual tops 100% photorealistic!
  */
-function attachCrowdWaveShader(mat: THREE.MeshStandardMaterial): void {
+function attachCrowdWaveShader(mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial): void {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCrowdTime = CROWD_SHADER_UNIFORMS.uCrowdTime;
     shader.uniforms.uCrowdExcite = CROWD_SHADER_UNIFORMS.uCrowdExcite;
@@ -980,7 +865,216 @@ if (vClothMask > 0.01) {
 }`
       );
   };
-  mat.customProgramCacheKey = () => 'crowd_fan_wave_cloth_v3';
+  mat.customProgramCacheKey = () => 'crowd_fan_lambert_wave_cloth_v4';
+}
+
+/**
+ * Injects selective per-instance jersey tinting (`aTintMask`) + GPU wave animation onto
+ * our ~200-tri single-draw-call sculpted 3D human LOD material. Only the jersey/top receives
+ * `instanceColor`, keeping head, hair, arms, denim/trousers, and sneakers natural!
+ */
+function attachCompactLodCrowdShader(mat: THREE.MeshLambertMaterial): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uCrowdTime = CROWD_SHADER_UNIFORMS.uCrowdTime;
+    shader.uniforms.uCrowdExcite = CROWD_SHADER_UNIFORMS.uCrowdExcite;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uCrowdTime;
+uniform float uCrowdExcite;
+attribute float aTintMask;`
+      )
+      .replace(
+        '#include <color_vertex>',
+        `#if defined( USE_COLOR_ALPHA )
+  vColor = vec4( 1.0 );
+#elif defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
+  vColor = vec3( 1.0 );
+#endif
+#ifdef USE_COLOR
+  vColor.xyz *= color.xyz;
+#endif
+#ifdef USE_INSTANCING_COLOR
+  float cfTone = 0.92 + 0.16 * fract(sin(instanceMatrix[3].x * 12.9898 + instanceMatrix[3].z * 78.233) * 43758.5453);
+  vColor.xyz *= mix( vec3( cfTone ), instanceColor.xyz, aTintMask );
+#endif`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
+float cfPhase = uCrowdTime + cfSeed;
+float cfUpper = smoothstep(0.42, 1.45, transformed.y);
+float cfArm = smoothstep(0.19, 0.46, abs(transformed.x)) * smoothstep(0.95, 1.48, transformed.y);
+float cfWave = sin(cfPhase * 1.55);
+float cfSway = sin(cfPhase * 0.92);
+transformed.y += cfArm * cfWave * (0.044 + uCrowdExcite * 0.048);
+transformed.x += cfUpper * cfSway * (0.045 + uCrowdExcite * 0.036)
+               + cfArm * cos(cfPhase * 1.55) * (0.032 + uCrowdExcite * 0.038) * sign(transformed.x);
+transformed.z += cfUpper * sin(cfPhase * 1.2) * (0.035 + uCrowdExcite * 0.04);
+#endif`
+      );
+  };
+  mat.customProgramCacheKey = () => 'crowd_fan_compact_lod_v1';
+}
+
+/**
+ * Builds a crisp, single-draw-call volumetric 3D sculpted human spectator (~200 triangles)
+ * for mid/upper stadium tiers so 2,000+ fans render at locked 60 FPS on mobile GPUs
+ * with true 3D human silhouettes, club jersey tinting, natural skin/hair/jeans, and GPU waving.
+ */
+function buildCompact3DFanLOD(poseIdx: number, targetHeight: number): ExtractedFanPart {
+  const s = targetHeight / 1.82;
+  const dummyMat = new THREE.MeshBasicMaterial();
+
+  interface TaggedMesh {
+    mesh: THREE.Mesh;
+    color: THREE.Color;
+    tintMask: number;
+  }
+  const pieces: TaggedMesh[] = [];
+  const pushPiece = (geo: THREE.BufferGeometry, hex: string, tintMask: number, setup: (m: THREE.Mesh) => void) => {
+    const m = new THREE.Mesh(geo, dummyMat);
+    setup(m);
+    pieces.push({ mesh: m, color: new THREE.Color(hex), tintMask });
+  };
+
+  const skinHex = ['#E8BA94', '#D49A6E', '#BA7D52'][poseIdx % 3];
+  const hairHex = ['#1C1714', '#382518', '#111827'][poseIdx % 3];
+  const pantsHex = ['#253A59', '#1F2937', '#4B4539'][poseIdx % 3];
+  const shoeHex = ['#DCE2EA', '#1E242E', '#CBD5E1'][poseIdx % 3];
+
+  // Jersey upper torso + shoulder yoke + short sleeves (tinted per-instance to Home / Away / Casual!)
+  pushPiece(new THREE.CylinderGeometry(0.215, 0.17, 0.54, 6, 1, false), '#F8FAFC', 1.0, (m) => {
+    m.scale.set(1.12, 1, 0.68);
+    m.position.set(0, 1.15, 0);
+  });
+  pushPiece(new THREE.CylinderGeometry(0.105, 0.105, 0.44, 5, 1, false), '#F1F5F9', 1.0, (m) => {
+    m.rotation.z = Math.PI / 2;
+    m.position.set(0, 1.37, 0);
+  });
+
+  // Pelvis + jeans/trousers + sneakers
+  pushPiece(new THREE.CylinderGeometry(0.17, 0.18, 0.22, 5, 1, false), pantsHex, 0.0, (m) => {
+    m.scale.set(1.06, 1, 0.72);
+    m.position.set(0, 0.8, 0);
+  });
+  for (const side of [-1, 1]) {
+    pushPiece(new THREE.CylinderGeometry(0.075, 0.058, 0.64, 5, 1, true), pantsHex, 0.0, (m) => {
+      m.position.set(side * 0.105, 0.42, 0.03);
+    });
+    pushPiece(new THREE.BoxGeometry(0.1, 0.11, 0.19), shoeHex, 0.0, (m) => {
+      m.position.set(side * 0.105, 0.055, 0.06);
+    });
+  }
+
+  // Neck, sculpted 3D head, hair cap
+  pushPiece(new THREE.CylinderGeometry(0.052, 0.064, 0.1, 4, 1, true), skinHex, 0.0, (m) => {
+    m.position.set(0, 1.48, 0);
+  });
+  pushPiece(new THREE.SphereGeometry(0.135, 6, 4), skinHex, 0.0, (m) => {
+    m.scale.set(0.88, 1.08, 0.94);
+    m.position.set(0, 1.66, 0.01);
+  });
+  pushPiece(new THREE.SphereGeometry(0.143, 6, 2, 0, Math.PI * 2, 0, Math.PI * 0.56), hairHex, 0.0, (m) => {
+    m.scale.set(0.9, 1.06, 0.96);
+    m.position.set(0, 1.68, 0.0);
+  });
+
+  // Posed 3D sleeves + forearms (0: watching, 1: clapping, 2: cheering arms high!)
+  for (const side of [-1, 1]) {
+    if (poseIdx === 2) {
+      pushPiece(new THREE.CylinderGeometry(0.062, 0.054, 0.24, 4, 1, true), '#F8FAFC', 1.0, (m) => {
+        m.position.set(side * 0.27, 1.49, 0.04);
+        m.rotation.set(-0.2, 0, -side * 0.34);
+      });
+      pushPiece(new THREE.CylinderGeometry(0.046, 0.038, 0.32, 4, 1, true), skinHex, 0.0, (m) => {
+        m.position.set(side * 0.34, 1.74, 0.07);
+        m.rotation.set(-0.15, 0, -side * 0.14);
+      });
+    } else if (poseIdx === 1) {
+      pushPiece(new THREE.CylinderGeometry(0.062, 0.054, 0.24, 4, 1, true), '#F8FAFC', 1.0, (m) => {
+        m.position.set(side * 0.24, 1.27, 0.09);
+        m.rotation.set(0.58, 0, side * 0.26);
+      });
+      pushPiece(new THREE.CylinderGeometry(0.046, 0.038, 0.28, 4, 1, true), skinHex, 0.0, (m) => {
+        m.position.set(side * 0.13, 1.26, 0.25);
+        m.rotation.set(1.12, 0, -side * 0.52);
+      });
+    } else {
+      pushPiece(new THREE.CylinderGeometry(0.062, 0.054, 0.24, 4, 1, true), '#F8FAFC', 1.0, (m) => {
+        m.position.set(side * 0.26, 1.24, 0.02);
+        m.rotation.set(0.14, 0, side * 0.14);
+      });
+      pushPiece(new THREE.CylinderGeometry(0.046, 0.038, 0.28, 4, 1, true), skinHex, 0.0, (m) => {
+        m.position.set(side * 0.28, 0.99, 0.09);
+        m.rotation.set(0.42, 0, side * 0.06);
+      });
+    }
+  }
+
+  let totalVerts = 0;
+  const prepared: { geo: THREE.BufferGeometry; color: THREE.Color; tintMask: number }[] = [];
+  for (const p of pieces) {
+    p.mesh.updateMatrixWorld(true);
+    const g = p.mesh.geometry.index ? p.mesh.geometry.toNonIndexed() : p.mesh.geometry.clone();
+    p.mesh.geometry.dispose();
+    g.applyMatrix4(p.mesh.matrixWorld);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    totalVerts += g.getAttribute('position').count;
+    prepared.push({ geo: g, color: p.color, tintMask: p.tintMask });
+  }
+  dummyMat.dispose();
+
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  const colArr = new Float32Array(totalVerts * 3);
+  const maskArr = new Float32Array(totalVerts);
+
+  let off = 0;
+  for (const p of prepared) {
+    const pos = p.geo.getAttribute('position');
+    const norm = p.geo.getAttribute('normal');
+    for (let i = 0; i < pos.count; i++) {
+      const idx3 = (off + i) * 3;
+      const py = pos.getY(i);
+      posArr[idx3] = pos.getX(i) * s;
+      posArr[idx3 + 1] = py * s;
+      posArr[idx3 + 2] = pos.getZ(i) * s;
+      normArr[idx3] = norm.getX(i);
+      normArr[idx3 + 1] = norm.getY(i);
+      normArr[idx3 + 2] = norm.getZ(i);
+      // Subtle vertical AO gradient so shoulders & head pop naturally in 3D without PBR overhead
+      const ao = 0.78 + 0.24 * Math.max(0, Math.min(1, py / 1.78));
+      colArr[idx3] = Math.min(1, p.color.r * ao);
+      colArr[idx3 + 1] = Math.min(1, p.color.g * ao);
+      colArr[idx3 + 2] = Math.min(1, p.color.b * ao);
+      maskArr[off + i] = p.tintMask;
+    }
+    off += pos.count;
+    p.geo.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+  merged.setAttribute('aTintMask', new THREE.BufferAttribute(maskArr, 1));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+
+  const mat = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    envMap: null,
+    reflectivity: 0,
+  });
+  attachCompactLodCrowdShader(mat);
+
+  markSharedAsset(merged);
+  markSharedAsset(mat);
+  return { geometry: merged, material: mat, tintable: true };
 }
 
 type CrowdFanRole = 'home' | 'away' | 'casual';
@@ -988,6 +1082,34 @@ type CrowdFanRole = 'home' | 'away' | 'casual';
 interface CrowdFanVariant {
   role: CrowdFanRole;
   parts: ExtractedFanPart[];
+}
+
+const compactLodVariantsCache = new Map<number, CrowdFanVariant[]>();
+
+function getCachedCompact3DFanLODVariants(targetHeight: number): CrowdFanVariant[] {
+  const key = Math.round(targetHeight * 100);
+  const existing = compactLodVariantsCache.get(key);
+  if (existing) return existing;
+  const variants: CrowdFanVariant[] = [0, 1, 2].map((poseIdx) => ({
+    role: 'casual' as CrowdFanRole,
+    parts: [buildCompact3DFanLOD(poseIdx, targetHeight)],
+  }));
+  compactLodVariantsCache.set(key, variants);
+  return variants;
+}
+
+function countFanPartsTriangles(parts: ExtractedFanPart[]): number {
+  let tris = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const g = parts[i].geometry;
+    if (g.index) {
+      tris += Math.floor(g.index.count / 3);
+    } else {
+      const pos = g.getAttribute('position');
+      if (pos) tris += Math.floor(pos.count / 3);
+    }
+  }
+  return Math.max(1, tris);
 }
 
 const extractedFanPartsCache = new Map<string, ExtractedFanPart[] | null>();
@@ -1005,11 +1127,11 @@ function getCachedExtractedFanParts(
     for (const p of parts) {
       markSharedAsset(p.geometry);
       markSharedAsset(p.material);
-      if (p.material instanceof THREE.MeshStandardMaterial) {
+      if (
+        p.material instanceof THREE.MeshLambertMaterial ||
+        p.material instanceof THREE.MeshStandardMaterial
+      ) {
         markSharedAsset(p.material.map);
-        markSharedAsset(p.material.normalMap);
-        markSharedAsset(p.material.roughnessMap);
-        markSharedAsset(p.material.metalnessMap);
       }
     }
   }
@@ -1373,19 +1495,8 @@ function bakeRealPlayerCrowdVariants(
             if (bakedGeo.boundingBox) fullBox.union(bakedGeo.boundingBox);
 
             const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-            const mat =
-              rawMat instanceof THREE.MeshStandardMaterial
-                ? rawMat.clone()
-                : new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.65, metalness: 0.04 });
-            if (mat instanceof THREE.MeshStandardMaterial) {
-              mat.roughness = Math.max(0.56, mat.roughness);
-              mat.metalness = Math.min(0.08, mat.metalness);
-              attachCrowdWaveShader(mat);
-              markSharedAsset(mat.map);
-              markSharedAsset(mat.normalMap);
-              markSharedAsset(mat.roughnessMap);
-              markSharedAsset(mat.metalnessMap);
-            }
+            const mat = createCrowdLambertMaterial(rawMat);
+            markSharedAsset(mat.map);
             markSharedAsset(bakedGeo);
             markSharedAsset(mat);
 
@@ -1525,6 +1636,9 @@ export function createReal3DInstancedCrowd(params: {
       ]);
       if (disposed) return;
 
+      const isMobile = isLikelyMobileDevice();
+      const quality = getGraphicsQuality();
+
       // Priority 1: Clean Blender-baked `crowd-fan-1/2/3.glb` (passes real-human silhouette check, cached per session!)
       const fanPaths = [
         BAKED_SET_PATHS.crowdFan1,
@@ -1538,13 +1652,12 @@ export function createReal3DInstancedCrowd(params: {
         )
         .filter((x): x is ExtractedFanPart[] => x !== null && x.length > 0);
 
-      let variants: CrowdFanVariant[];
-      let ownsResources = true;
+      const compactVariants = getCachedCompact3DFanLODVariants(fanHeight);
+      let glbVariants: CrowdFanVariant[] = [];
       let isHighPolyRuntime = false;
 
       if (cleanBaked.length > 0) {
-        variants = cleanBaked.map((parts) => ({ role: 'casual' as CrowdFanRole, parts }));
-        ownsResources = false; // Shared across matches/ceremonies in `extractedFanPartsCache`
+        glbVariants = cleanBaked.map((parts) => ({ role: 'casual' as CrowdFanRole, parts }));
       } else {
         // Priority 2: Reuse the user's ACTUAL photorealistic `public/models/players/*.glb` models
         // dressed in real-world jeans/chinos/sneakers + club top jerseys OR normal street clothes!
@@ -1556,36 +1669,32 @@ export function createReal3DInstancedCrowd(params: {
         );
         if (disposed) return;
         if (runtimePlayers && runtimePlayers.length > 0) {
-          variants = runtimePlayers;
-          ownsResources = false; // Shared across matches/ceremonies in `bakedPlayerCrowdCache`
+          glbVariants = runtimePlayers;
           const samplePos = runtimePlayers[0].parts[0]?.geometry.getAttribute('position');
           isHighPolyRuntime = Boolean(samplePos && samplePos.count > 4500);
-        } else {
-          // Priority 3: Last-resort fallback only if zero player/crowd GLBs exist on disk
-          variants = [0, 1, 2].map((poseIdx) => ({
-            role: 'casual' as CrowdFanRole,
-            parts: buildFallbackHumanFanParts(poseIdx, fanHeight),
-          }));
         }
       }
 
-      if (ownsResources) {
-        variants.forEach((v) => v.parts.forEach((p) => disposables.push(p.geometry, p.material)));
-      }
+      const glbTrisPerFan =
+        glbVariants.length > 0
+          ? Math.round(
+              glbVariants.reduce((sum, v) => sum + countFanPartsTriangles(v.parts), 0) /
+                glbVariants.length
+            )
+          : 200;
 
-      // Build role-indexed lookup so Home fans & Away fans sit grouped in their own sections
-      // while normal street-clothes spectators mix naturally across every stand!
+      // Build role-indexed lookup for GLB variants so Home & Away fans sit grouped in their own sections
       const homeIndices: number[] = [];
       const awayIndices: number[] = [];
       const casualIndices: number[] = [];
-      variants.forEach((v, i) => {
+      glbVariants.forEach((v, i) => {
         if (v.role === 'home') homeIndices.push(i);
         else if (v.role === 'away') awayIndices.push(i);
         else casualIndices.push(i);
       });
-      const allIndices = variants.map((_, i) => i);
+      const allGlbIndices = glbVariants.map((_, i) => i);
 
-      // Crisp jersey / casual top colors (used if Priority 1/3 tintable meshes are active)
+      // Crisp jersey / casual top colors (used for tintable GLB fans and compact 3D LOD fans)
       const homeCol = new THREE.Color(homeColor || '#2563EB').lerp(new THREE.Color('#FFFFFF'), 0.2);
       const awayCol = new THREE.Color(awayColor || '#DC2626').lerp(new THREE.Color('#FFFFFF'), 0.2);
       const casualCols = [
@@ -1596,69 +1705,14 @@ export function createReal3DInstancedCrowd(params: {
         new THREE.Color('#64748B'),
       ];
 
-      const perSidePose: Record<keyof typeof sides, SeatSpot[][]> = {
-        north: variants.map(() => []),
-        south: variants.map(() => []),
-        west: variants.map(() => []),
-        east: variants.map(() => []),
-      };
-
-      let idx = 0;
-      const pushSeat = (
-        sideKey: keyof typeof sides,
-        x: number,
-        y: number,
-        z: number,
-        yaw: number
-      ) => {
-        // Real-world fan segregation:
-        // - Ceremonies (Arena Debut / Trophy Lift): Home jerseys + normal streetwear only!
-        // - Live 3D Match: Away fans grouped strictly in the Away End (`east` + right/away wing of `north`/`south`),
-        //   Home fans grouped in Home stands (`west` + Home two-thirds of `north`/`south`),
-        //   while normal casual spectators mix organically everywhere!
-        const isAwayZone =
-          !isHomeCeremony &&
-          (sideKey === 'east' || ((sideKey === 'north' || sideKey === 'south') && x >= halfL * 0.34));
-
-        const roll = ((idx * 43 + 17) % 100) / 100;
-        let chosenRole: CrowdFanRole;
-        if (isHomeCeremony) {
-          chosenRole = roll < 0.52 ? 'home' : 'casual';
-        } else if (isAwayZone) {
-          chosenRole = roll < 0.66 ? 'away' : 'casual';
-        } else {
-          chosenRole = roll < 0.64 ? 'home' : 'casual';
-        }
-
-        const rolePool =
-          chosenRole === 'home' && homeIndices.length > 0
-            ? homeIndices
-            : chosenRole === 'away' && awayIndices.length > 0
-              ? awayIndices
-              : casualIndices.length > 0
-                ? casualIndices
-                : allIndices;
-        const variantIdx = rolePool[idx % rolePool.length];
-        const color =
-          chosenRole === 'home'
-            ? homeCol
-            : chosenRole === 'away'
-              ? awayCol
-              : casualCols[idx % casualCols.length];
-
-        perSidePose[sideKey][variantIdx].push({
-          x,
-          y,
-          z,
-          yaw: yaw + (((idx * 13) % 9) - 4) * 0.055,
-          scale: 0.94 + ((idx * 29) % 15) * 0.008,
-          phase: idx * 0.57,
-          speedMul: 0.86 + ((idx * 19) % 13) * 0.025,
-          activeBias: ((idx * 11) % 10) / 10,
-          color,
-        });
-        idx++;
-      };
+      interface CandidateSeat {
+        sideKey: keyof typeof sides;
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+      }
+      const candidates: CandidateSeat[] = [];
 
       if (layout?.worldSeats && layout.worldSeats.length > 0) {
         // EXACT 1:1 SEAT SNAPPING onto custom full-arena GLB seat tiers (`M_Seats_Lower` / `M_Seats_Upper`)!
@@ -1666,32 +1720,37 @@ export function createReal3DInstancedCrowd(params: {
           const seatHash = (si * 23 + 7) % 100;
           if (seatHash < 2) continue;
           const ws = layout.worldSeats[si];
-          pushSeat(ws.sideKey, ws.x, ws.y, ws.z, ws.yaw);
+          candidates.push({ sideKey: ws.sideKey, x: ws.x, y: ws.y, z: ws.z, yaw: ws.yaw });
         }
       } else if (layout && layout.bays.length > 0 && layout.seatSlots.length > 0) {
         // EXACT 1:1 SEAT SNAPPING — transform every geometry-sampled bay seat slot into world space!
+        let jitterSeq = 0;
         for (let bi = 0; bi < layout.bays.length; bi++) {
           const bay = layout.bays[bi];
           const cosR = Math.cos(bay.rotY);
           const sinR = Math.sin(bay.rotY);
           for (let si = 0; si < layout.seatSlots.length; si++) {
-            // Scatter natural empty seats evenly inside EVERY bay (~96% sold-out on ceremonies, ~90–92% in matches)
             const seatHash = (bi * 37 + si * 19 + 11) % 100;
             const skipEmpty = isHomeCeremony
               ? seatHash < 4
               : isHighPolyRuntime
                 ? seatHash < 10
                 : seatHash < 8;
-            if (skipEmpty) {
-              continue;
-            }
+            if (skipEmpty) continue;
             const slot = layout.seatSlots[si];
-            const jitterX = (((idx * 17) % 7) - 3) * 0.025;
+            const jitterX = (((jitterSeq * 17) % 7) - 3) * 0.025;
+            jitterSeq++;
             const lx = slot.lx + jitterX;
             const lz = slot.lz;
             const wx = bay.x + lx * cosR + lz * sinR;
             const wz = bay.z - lx * sinR + lz * cosR;
-            pushSeat(bay.sideKey, wx, bay.y + slot.ly, wz, bay.rotY);
+            candidates.push({
+              sideKey: bay.sideKey,
+              x: wx,
+              y: bay.y + slot.ly,
+              z: wz,
+              yaw: bay.rotY,
+            });
           }
         }
       } else {
@@ -1705,7 +1764,7 @@ export function createReal3DInstancedCrowd(params: {
           const ry = baseY + r * rowDy;
           const rz = -(halfW + standGap + 0.85 + r * rowDz);
           for (let x = -halfL - 2; x <= halfL + 2; x += seatSpacing) {
-            pushSeat('north', x, ry, rz, 0);
+            candidates.push({ sideKey: 'north', x, y: ry, z: rz, yaw: 0 });
           }
         }
         if (includeSouth) {
@@ -1713,7 +1772,7 @@ export function createReal3DInstancedCrowd(params: {
             const ry = baseY + r * rowDy;
             const rz = halfW + standGap + 0.85 + r * rowDz;
             for (let x = -halfL - 2; x <= halfL + 2; x += seatSpacing * 1.15) {
-              pushSeat('south', x, ry, rz, Math.PI);
+              candidates.push({ sideKey: 'south', x, y: ry, z: rz, yaw: Math.PI });
             }
           }
         }
@@ -1722,52 +1781,211 @@ export function createReal3DInstancedCrowd(params: {
             const ry = baseY + r * rowDy;
             const rxOff = halfL + standGap + 0.85 + r * rowDz;
             for (let z = -halfW - 1; z <= halfW + 1; z += seatSpacing * 1.15) {
-              pushSeat('west', -rxOff, ry, z, Math.PI / 2);
-              pushSeat('east', rxOff, ry, z, -Math.PI / 2);
+              candidates.push({ sideKey: 'west', x: -rxOff, y: ry, z, yaw: Math.PI / 2 });
+              candidates.push({ sideKey: 'east', x: rxOff, y: ry, z, yaw: -Math.PI / 2 });
             }
           }
         }
       }
 
+      if (disposed || candidates.length === 0) return;
+
+      // Compute adaptive 2-tier LOD + spatial frustum-culling plan from actual GLB triangle weight
+      const lodPlan = computeCrowdLodPlan({
+        halfL,
+        halfW,
+        totalSeats: candidates.length,
+        glbTrisPerFan,
+        isMobile,
+        quality,
+        isHomeCeremony,
+      });
+
+      const eligibleForGlbY: number[] = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        if (lodPlan.useCompactLodForSouth && c.sideKey === 'south') continue;
+        eligibleForGlbY.push(c.y);
+      }
+      const glbBudget = glbVariants.length > 0 ? lodPlan.glbSeatBudget : 0;
+      const frontCutoffY = computeFrontRowCutoffY(eligibleForGlbY, glbBudget);
+
+      const getChunkCount = (sideKey: keyof typeof sides) =>
+        sideKey === 'north' || sideKey === 'south' ? lodPlan.xChunks : lodPlan.zChunks;
+
+      // Partition both tiers into (sideKey -> chunkIdx -> variantIdx -> SeatSpot[])
+      const makePartition = (variantCount: number): Record<keyof typeof sides, SeatSpot[][][]> => ({
+        north: Array.from({ length: getChunkCount('north') }, () =>
+          Array.from({ length: variantCount }, () => [])
+        ),
+        south: Array.from({ length: getChunkCount('south') }, () =>
+          Array.from({ length: variantCount }, () => [])
+        ),
+        west: Array.from({ length: getChunkCount('west') }, () =>
+          Array.from({ length: variantCount }, () => [])
+        ),
+        east: Array.from({ length: getChunkCount('east') }, () =>
+          Array.from({ length: variantCount }, () => [])
+        ),
+      });
+
+      const glbPartition = makePartition(glbVariants.length);
+      const compactPartition = makePartition(compactVariants.length);
+
+      let glbPlaced = 0;
+      for (let idx = 0; idx < candidates.length; idx++) {
+        const c = candidates[idx];
+        const isAwayZone =
+          !isHomeCeremony &&
+          (c.sideKey === 'east' ||
+            ((c.sideKey === 'north' || c.sideKey === 'south') && c.x >= halfL * 0.34));
+
+        const roll = ((idx * 43 + 17) % 100) / 100;
+        let chosenRole: CrowdFanRole;
+        if (isHomeCeremony) {
+          chosenRole = roll < 0.52 ? 'home' : 'casual';
+        } else if (isAwayZone) {
+          chosenRole = roll < 0.66 ? 'away' : 'casual';
+        } else {
+          chosenRole = roll < 0.64 ? 'home' : 'casual';
+        }
+
+        const color =
+          chosenRole === 'home'
+            ? homeCol
+            : chosenRole === 'away'
+              ? awayCol
+              : casualCols[idx % casualCols.length];
+
+        const spot: SeatSpot = {
+          x: c.x,
+          y: c.y,
+          z: c.z,
+          yaw: c.yaw + (((idx * 13) % 9) - 4) * 0.055,
+          scale: 0.94 + ((idx * 29) % 15) * 0.008,
+          phase: idx * 0.57,
+          speedMul: 0.86 + ((idx * 19) % 13) * 0.025,
+          activeBias: ((idx * 11) % 10) / 10,
+          color,
+        };
+
+        const chunkIdx = assignSpatialChunkIndex(
+          c.sideKey,
+          c.x,
+          c.z,
+          halfL,
+          halfW,
+          lodPlan.xChunks,
+          lodPlan.zChunks
+        );
+
+        const canUseGlb =
+          glbBudget > 0 &&
+          glbPlaced < glbBudget &&
+          !(lodPlan.useCompactLodForSouth && c.sideKey === 'south') &&
+          c.y <= frontCutoffY;
+
+        if (canUseGlb) {
+          const rolePool =
+            chosenRole === 'home' && homeIndices.length > 0
+              ? homeIndices
+              : chosenRole === 'away' && awayIndices.length > 0
+                ? awayIndices
+                : casualIndices.length > 0
+                  ? casualIndices
+                  : allGlbIndices;
+          const variantIdx = rolePool[idx % rolePool.length];
+          glbPartition[c.sideKey][chunkIdx][variantIdx].push(spot);
+          glbPlaced++;
+        } else {
+          const poseIdx = idx % compactVariants.length;
+          compactPartition[c.sideKey][chunkIdx][poseIdx].push(spot);
+        }
+      }
+
       if (disposed) return;
+
+      const mountTierChunks = (
+        sideKey: keyof typeof sides,
+        tierVariants: CrowdFanVariant[],
+        sideChunks: SeatSpot[][][]
+      ) => {
+        const padXZ = Math.max(1.2, fanHeight * 0.85);
+        const padTopY = fanHeight * 1.45 + 0.6;
+        const padBottomY = 0.25;
+
+        for (let ci = 0; ci < sideChunks.length; ci++) {
+          const chunkByVariant = sideChunks[ci];
+          for (let vi = 0; vi < tierVariants.length; vi++) {
+            const spots = chunkByVariant[vi];
+            if (!spots || spots.length === 0) continue;
+
+            // Compute exact chunk bounding box/sphere so Three.js frustum-culls off-screen wings cleanly!
+            let minX = Infinity;
+            let minY = Infinity;
+            let minZ = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            let maxZ = -Infinity;
+            for (let i = 0; i < spots.length; i++) {
+              const sp = spots[i];
+              if (sp.x < minX) minX = sp.x;
+              if (sp.x > maxX) maxX = sp.x;
+              if (sp.y < minY) minY = sp.y;
+              if (sp.y > maxY) maxY = sp.y;
+              if (sp.z < minZ) minZ = sp.z;
+              if (sp.z > maxZ) maxZ = sp.z;
+            }
+            const chunkBox = new THREE.Box3(
+              new THREE.Vector3(minX - padXZ, minY - padBottomY, minZ - padXZ),
+              new THREE.Vector3(maxX + padXZ, maxY + padTopY, maxZ + padXZ)
+            );
+            const chunkSphere = chunkBox.getBoundingSphere(new THREE.Sphere());
+
+            const variant = tierVariants[vi];
+            const poseMeshes: THREE.InstancedMesh[] = variant.parts.map((part) => {
+              const im = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
+              for (let i = 0; i < spots.length; i++) {
+                const sp = spots[i];
+                dummy.position.set(sp.x, sp.y, sp.z);
+                dummy.rotation.set(0, sp.yaw, 0);
+                dummy.scale.setScalar(sp.scale);
+                dummy.updateMatrix();
+                im.setMatrixAt(i, dummy.matrix);
+                if (part.tintable) {
+                  im.setColorAt(i, sp.color);
+                }
+              }
+              im.instanceMatrix.needsUpdate = true;
+              if (part.tintable && im.instanceColor) im.instanceColor.needsUpdate = true;
+              im.boundingBox = chunkBox.clone();
+              im.boundingSphere = chunkSphere.clone();
+              im.frustumCulled = true;
+              sides[sideKey].add(im);
+              return im;
+            });
+            buckets.push({ sideKey, meshes: poseMeshes, spots });
+          }
+        }
+      };
 
       const sideOrder: (keyof typeof sides)[] = ['north', 'west', 'east', 'south'];
       for (let si = 0; si < sideOrder.length; si++) {
         const sideKey = sideOrder[si];
-        const hasAny = perSidePose[sideKey].some((s) => s.length > 0);
-        if (!hasAny) continue;
         await yieldToMainFrame();
         if (disposed) return;
-
-        variants.forEach((variant, bi) => {
-          const spots = perSidePose[sideKey][bi];
-          if (spots.length === 0) return;
-          const poseMeshes: THREE.InstancedMesh[] = variant.parts.map((part) => {
-            const im = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
-            im.frustumCulled = false;
-            for (let i = 0; i < spots.length; i++) {
-              const sp = spots[i];
-              dummy.position.set(sp.x, sp.y, sp.z);
-              dummy.rotation.set(0, sp.yaw, 0);
-              dummy.scale.setScalar(sp.scale);
-              dummy.updateMatrix();
-              im.setMatrixAt(i, dummy.matrix);
-              if (part.tintable) {
-                im.setColorAt(i, sp.color);
-              }
-            }
-            im.instanceMatrix.needsUpdate = true;
-            if (part.tintable && im.instanceColor) im.instanceColor.needsUpdate = true;
-            sides[sideKey].add(im);
-            return im;
-          });
-          buckets.push({ sideKey, meshes: poseMeshes, spots });
-        });
+        if (glbVariants.length > 0) {
+          mountTierChunks(sideKey, glbVariants, glbPartition[sideKey]);
+        }
+        mountTierChunks(sideKey, compactVariants, compactPartition[sideKey]);
       }
     } catch {
       // Never leave an unhandled promise rejection from async crowd hydration
     }
   })();
+
+  // Hoist mobile check once outside the 60fps loop (zero per-frame matchMedia queries!)
+  const isMobileTouch = isLikelyMobileDevice();
 
   return {
     group,
@@ -1776,13 +1994,13 @@ export function createReal3DInstancedCrowd(params: {
       reaction = Math.min(1.35, Math.max(reaction, intensity));
     },
     update: (_sec: number, dt: number) => {
-      if (buckets.length === 0) return;
+      if (!group.visible || buckets.length === 0) return;
       const safeDt = Math.min(0.05, Math.max(0, dt));
       if (reaction > 0.001) {
         reaction = Math.max(0, reaction - safeDt * 0.36);
       }
       // Integrate phase incrementally so reaction decay NEVER causes sec * d(speed)/dt strobing!
-      // Energetic stadium rhythm (~45% livelier than before) driving GPU arm-waving + rolling wave jumps!
+      // Energetic stadium rhythm driving GPU arm-waving + rolling wave jumps at 0 CPU cost on mobile!
       const bounceSpeed = 3.25 + reaction * 2.4;
       const swaySpeed = 1.95 + reaction * 1.05;
       const amp = 0.14 + reaction * 0.28;
@@ -1795,10 +2013,6 @@ export function createReal3DInstancedCrowd(params: {
 
       // GPU vertex shader (uCrowdTime / uCrowdExcite) already animates every fan at 60 FPS with 0 CPU cost!
       // Skip per-frame CPU instanceMatrix buffer re-uploads on mobile so Adreno/Mali GPUs stay locked at 60 FPS.
-      const isMobileTouch =
-        typeof window !== 'undefined' &&
-        (window.matchMedia?.('(pointer: coarse)').matches ||
-          Math.min(window.innerWidth, window.innerHeight) <= 560);
       if (isMobileTouch) return;
 
       cpuMatrixAccum += safeDt;
@@ -1830,6 +2044,13 @@ export function createReal3DInstancedCrowd(params: {
     },
     dispose: () => {
       disposed = true;
+      for (let b = 0; b < buckets.length; b++) {
+        const meshes = buckets[b].meshes;
+        for (let m = 0; m < meshes.length; m++) {
+          meshes[m].dispose();
+        }
+      }
+      buckets.length = 0;
       for (const d of disposables) d.dispose();
     },
   };

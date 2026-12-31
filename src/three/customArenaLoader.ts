@@ -5,6 +5,7 @@ import type { GrandstandLayoutData, WorldSeatSlot } from './crowd3D';
 import {
   createConfiguredGltfLoader,
   getGraphicsQuality,
+  isLikelyMobileDevice,
   resolveAssetUrl,
   yieldToMainFrame,
 } from './renderCore';
@@ -712,27 +713,24 @@ async function sampleSeatsFromCustomArenaAsync(
   const dedupCell = cellSpacing * 0.72;
   const cellY = 0.42;
 
-  const isMobileGpu =
-    typeof window !== 'undefined' &&
-    (window.matchMedia?.('(pointer: coarse)').matches ||
-      Math.min(window.innerWidth, window.innerHeight) <= 560);
+  const isMobileGpu = isLikelyMobileDevice();
 
   const maxFans = isMobileGpu
     ? isFootball
       ? ceremonyMode
         ? isHighGfx
-          ? 3000
-          : 2400
+          ? 2600
+          : 2100
         : isHighGfx
-          ? 2800
-          : 2200
+          ? 2400
+          : 1950
       : ceremonyMode
         ? isHighGfx
-          ? 1650
-          : 1250
-        : isHighGfx
           ? 1500
           : 1150
+        : isHighGfx
+          ? 1400
+          : 1100
     : isFootball
       ? ceremonyMode
         ? 4800
