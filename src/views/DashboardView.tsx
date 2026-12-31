@@ -255,20 +255,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* PANORAMIC FULL-WIDTH LANDSCAPE LOBBY: Full-Width Club Hero -> Horizontal Match/PvP Action Row -> 8-Tile Dock */}
         <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between gap-1.5 overflow-hidden px-2.5 py-1 sm:gap-2 sm:px-3.5 sm:py-1.5">
-          {/* 1. FULL-WIDTH DOMINANT CLUB HERO SHOWCASE (Left: Club Identity + KPIs + Sponsor | Right: Full-Height Big Captain Card) */}
-          <div className="fm-scroll-pane relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_220px] items-stretch gap-2.5 rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/88 via-[#09152b]/84 to-[#071124]/94 p-2.5 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:grid-cols-[minmax(0,1fr)_260px] sm:gap-3 sm:p-3 lg:grid-cols-[minmax(0,1fr)_315px]">
+          {/* 1. FULL-WIDTH DOMINANT CLUB HERO SHOWCASE (Fixed in place — zero scroll!) */}
+          <div className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_220px] items-stretch gap-2 overflow-hidden rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/88 via-[#09152b]/84 to-[#071124]/94 p-2 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:grid-cols-[minmax(0,1fr)_258px] sm:gap-2.5 sm:p-2.5 lg:grid-cols-[minmax(0,1fr)_315px]">
             {/* LEFT ZONE: Club Identity -> 4 Live Club Snapshot KPI Tiles -> Sponsor & Last Match Bar */}
-            <div className="flex min-h-0 min-w-0 flex-col justify-between gap-2">
+            <div className="flex min-h-0 min-w-0 flex-col justify-between gap-1 overflow-hidden sm:gap-1.5">
               {/* Top Row: Club Shield + Full Unobstructed Club Name + Status Pills + Dynasty T# */}
-              <div className="flex min-w-0 items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                   <div className="shrink-0">
                     <ClubShield
                       shortCode={franchise.club.shortCode}
                       primaryColor={franchise.club.primaryColor}
                       secondaryColor={franchise.club.secondaryColor}
                       crest={franchise.club.crest}
-                      size={compact ? 'md' : 'lg'}
+                      size="md"
                     />
                   </div>
 
@@ -276,17 +276,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <h2
                       data-i18n-ignore="true"
                       title={franchise.club.name}
-                      className={`line-clamp-2 break-words font-display font-black uppercase leading-tight tracking-wide text-white drop-shadow ${
+                      className={`truncate font-display font-black uppercase leading-none tracking-wide text-white drop-shadow ${
                         franchise.club.name.length > 26
-                          ? 'text-base sm:text-xl lg:text-2xl'
+                          ? 'text-sm sm:text-lg lg:text-2xl'
                           : franchise.club.name.length > 16
-                            ? 'text-lg sm:text-2xl lg:text-3xl'
-                            : 'text-xl sm:text-2xl lg:text-3xl'
+                            ? 'text-base sm:text-xl lg:text-2xl'
+                            : 'text-lg sm:text-2xl lg:text-3xl'
                       }`}
                     >
                       {franchise.club.name}
                     </h2>
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px] sm:gap-1.5 sm:text-[10px]">
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] sm:text-[10px]">
                       <span className="rounded-md border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-extrabold uppercase text-sky-200">
                         {activeConfig.shortName}
                       </span>
@@ -328,7 +328,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setHqTab('dynasty')}
-                  className={`relative shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black uppercase transition ${
+                  className={`relative shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black uppercase transition sm:gap-1.5 sm:px-2.5 sm:py-1.5 ${
                     claimableAchievementsCount > 0
                       ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-amber-100 shadow'
                       : 'border-amber-400/40 bg-[#122242]/90 text-amber-200 hover:border-amber-300'
@@ -344,7 +344,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </button>
               </div>
 
-              {/* Middle Band: 4 Interactive Club Snapshot KPI Tiles (Fills center void purposefully!) */}
+              {/* Middle Band: 4 Interactive Club Snapshot KPI Tiles */}
               {(() => {
                 const userRow = activeStandings.find((s) => s.isUser);
                 const recentForm = (userRow?.form ?? []).slice(-5);
@@ -358,16 +358,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('league')}
-                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-left transition hover:border-amber-400/45"
+                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1 text-left transition hover:border-amber-400/45"
                     >
-                      <span className="truncate text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="truncate text-[8px] font-bold uppercase tracking-wider text-slate-400">
                         League Rank
                       </span>
                       <div className="mt-0.5 flex items-baseline gap-1">
-                        <span className="font-mono-num text-sm font-black leading-none text-amber-300">
+                        <span className="font-mono-num text-xs font-black leading-none text-amber-300 sm:text-sm">
                           {`#${userRank || '-'}`}
                         </span>
-                        <span className="truncate text-[9.5px] font-bold text-slate-300">
+                        <span className="truncate text-[9px] font-bold text-slate-300">
                           {activeTierMeta.shortName}
                         </span>
                       </div>
@@ -376,13 +376,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('league')}
-                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-left transition hover:border-emerald-400/45"
+                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1 text-left transition hover:border-emerald-400/45"
                     >
-                      <span className="truncate text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="truncate text-[8px] font-bold uppercase tracking-wider text-slate-400">
                         Season Form
                       </span>
                       <div className="mt-0.5 flex items-center gap-1.5">
-                        <span className="truncate font-mono-num text-xs font-black leading-none text-white">
+                        <span className="truncate font-mono-num text-[11px] font-black leading-none text-white sm:text-xs">
                           {recText}
                         </span>
                         {recentForm.length > 0 && (
@@ -407,16 +407,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('roster')}
-                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-left transition hover:border-sky-400/45"
+                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1 text-left transition hover:border-sky-400/45"
                     >
-                      <span className="truncate text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="truncate text-[8px] font-bold uppercase tracking-wider text-slate-400">
                         Starting Lineup
                       </span>
                       <div className="mt-0.5 flex items-baseline gap-1">
-                        <span className="font-mono-num text-sm font-black leading-none text-sky-300">
+                        <span className="font-mono-num text-xs font-black leading-none text-sky-300 sm:text-sm">
                           {activeOvr}
                         </span>
-                        <span className="truncate text-[9.5px] font-bold text-slate-300">
+                        <span className="truncate text-[9px] font-bold text-slate-300">
                           {activeDivision.formation || 'OVR'}
                         </span>
                       </div>
@@ -425,16 +425,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setHqTab('dynasty')}
-                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-left transition hover:border-amber-400/45"
+                      className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1 text-left transition hover:border-amber-400/45"
                     >
-                      <span className="truncate text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="truncate text-[8px] font-bold uppercase tracking-wider text-slate-400">
                         Museum
                       </span>
                       <div className="mt-0.5 flex items-baseline gap-1">
-                        <span className="font-mono-num text-sm font-black leading-none text-amber-200">
+                        <span className="font-mono-num text-xs font-black leading-none text-amber-200 sm:text-sm">
                           {trophies.length}
                         </span>
-                        <span className="truncate text-[9.5px] font-bold text-slate-300">
+                        <span className="truncate text-[9px] font-bold text-slate-300">
                           {`${unlockedTrophyTypes}/17 Cups`}
                         </span>
                       </div>
@@ -444,7 +444,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })()}
 
               {/* Bottom Band: Sponsor Payout Bar + Last Match Replay Pill */}
-              <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/25 bg-[#0a162c]/90 px-2.5 py-1 text-[10px] sm:gap-2 sm:py-1.5 sm:text-[10.5px]">
+              <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/25 bg-[#0a162c]/90 px-2 py-1 text-[10px] sm:gap-2 sm:px-2.5">
                 <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                   <span data-i18n-ignore="true" className="truncate font-extrabold text-amber-300">
                     {franchise.sponsor.name}
@@ -457,7 +457,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     type="button"
                     disabled={!sponsorReady}
                     onClick={claimSponsor}
-                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-black uppercase transition sm:px-2.5 sm:py-1 ${
+                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-black uppercase transition sm:px-2.5 ${
                       sponsorReady
                         ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
                         : 'bg-slate-800 text-slate-300'
@@ -530,14 +530,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('roster')}
-                  className="group relative flex h-full min-h-0 flex-row items-center gap-2.5 overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-[#12264d]/95 via-[#0b1933]/95 to-[#071022]/98 p-2.5 text-left shadow-[0_8px_24px_rgba(2,6,23,0.5)] transition hover:border-amber-300/80 sm:gap-3 sm:p-3"
+                  className="group relative flex h-full min-h-0 flex-row items-center gap-2 overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-[#12264d]/95 via-[#0b1933]/95 to-[#071022]/98 p-2 text-left shadow-[0_8px_24px_rgba(2,6,23,0.5)] transition hover:border-amber-300/80 sm:gap-2.5 sm:p-2.5"
                   style={{
                     backgroundImage: `radial-gradient(circle at 22% 32%, ${franchise.club.primaryColor}45 0%, rgba(11,25,51,0.92) 60%, rgba(7,16,34,0.98) 100%)`,
                   }}
                   title="Inspect Star Captain & Squad Tactics"
                 >
                   <div className="shrink-0 transition-transform duration-200 group-hover:scale-[1.04]">
-                    <div className="lg:hidden">
+                    <div className="xl:hidden">
                       <AthletePortrait
                         athlete={starCaptain}
                         clubPrimary={franchise.club.primaryColor}
@@ -545,7 +545,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         size="lg"
                       />
                     </div>
-                    <div className="hidden lg:block">
+                    <div className="hidden xl:block">
                       <AthletePortrait
                         athlete={starCaptain}
                         clubPrimary={franchise.club.primaryColor}
