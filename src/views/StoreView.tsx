@@ -429,13 +429,13 @@ export const StoreView: React.FC = () => {
 
       {/* SUB-PAGE 1: PRESIDENT'S ROAD — 12-TIER SEASON PASS + BONUS VAULT */}
       {subTab === 'pass' && (
-        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden rounded-2xl border-amber-500/40 p-3">
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-1.5 overflow-hidden rounded-2xl border-amber-500/40 p-2.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+              <p className="text-[9.5px] font-bold uppercase leading-none tracking-wider text-amber-400">
                 {`Season ${pass.seasonNumber} · ${pass.xp.toLocaleString()} / ${SEASON_PASS_MAX_XP.toLocaleString()} XP · 12 Tiers`}
               </p>
-              <h2 className="font-display text-base font-extrabold uppercase text-white sm:text-lg">
+              <h2 className="mt-0.5 font-display text-sm font-extrabold uppercase leading-tight text-white sm:text-base">
                 President’s Road (Free + Premium Track)
               </h2>
             </div>
@@ -445,7 +445,7 @@ export const StoreView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => scrollPassTrack(-1)}
-                  className="p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  className="p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
                   aria-label="Scroll Season Pass left"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
@@ -453,15 +453,15 @@ export const StoreView: React.FC = () => {
                 <button
                   type="button"
                   onClick={jumpToCurrentTier}
-                  className="inline-flex items-center gap-1 border-x border-slate-700/80 bg-sky-950/50 px-2.5 py-1.5 text-[10px] font-bold text-sky-200 hover:bg-sky-900/60"
+                  className="inline-flex items-center gap-1 border-x border-slate-700/80 bg-sky-950/50 px-2 py-1 text-[10px] font-bold text-sky-200 hover:bg-sky-900/60"
                 >
-                  <Target className="h-3.5 w-3.5" />
+                  <Target className="h-3 w-3" />
                   <span>{`Tier ${currentTierNumber}`}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => scrollPassTrack(1)}
-                  className="p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  className="p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
                   aria-label="Scroll Season Pass right"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -471,13 +471,13 @@ export const StoreView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => purchaseStoreSku('season_pass_premium')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-300"
+                  className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1 text-[10.5px] font-bold text-slate-950 hover:bg-amber-300"
                 >
                   <Crown className="h-3.5 w-3.5" />
                   <span>Unlock Premium Pass (€7.99)</span>
                 </button>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-bold text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Premium Pass Active</span>
                 </span>
@@ -485,7 +485,7 @@ export const StoreView: React.FC = () => {
             </div>
           </div>
 
-          {/* Horizontal Scrollable 12-Tier Track */}
+          {/* Horizontal Scrollable 12-Tier Track (Uniform Fixed-Height Cards — Zero Bottom Clipping) */}
           <div
             ref={passTrackRef}
             onWheel={(e) => {
@@ -493,7 +493,7 @@ export const StoreView: React.FC = () => {
                 passTrackRef.current.scrollLeft += e.deltaY;
               }
             }}
-            className="fm-scroll-x flex min-h-0 flex-1 items-stretch gap-2.5 pb-1.5"
+            className="fm-scroll-x flex min-h-0 flex-1 items-stretch gap-2 pb-1"
           >
             {SEASON_PASS_TIERS.map((t) => {
               const unlocked = pass.xp >= t.xpRequired;
@@ -508,7 +508,7 @@ export const StoreView: React.FC = () => {
                   ref={(el) => {
                     tierRefs.current[t.tier] = el;
                   }}
-                  className={`flex w-[184px] shrink-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-xs transition sm:w-[196px] ${
+                  className={`flex h-full min-h-0 w-[196px] shrink-0 flex-col justify-between gap-1.5 overflow-hidden rounded-xl border p-2 text-xs transition sm:w-[208px] ${
                     isCurrent
                       ? 'border-amber-400/80 bg-slate-900 shadow-lg shadow-amber-500/10'
                       : unlocked
@@ -516,27 +516,30 @@ export const StoreView: React.FC = () => {
                         : 'border-slate-800 bg-slate-950/65 opacity-80'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex shrink-0 items-center justify-between gap-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold uppercase text-white">
+                      <span className="font-display text-xs font-bold uppercase leading-none text-white sm:text-sm">
                         {`Tier ${t.tier}`}
                       </span>
                       {isCurrent && (
-                        <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[8px] font-extrabold uppercase text-amber-300">
+                        <span className="rounded bg-amber-400/20 px-1 py-0.5 text-[8px] font-extrabold uppercase leading-none text-amber-300">
                           Now
                         </span>
                       )}
                     </div>
-                    <span className="font-mono-num text-[10px] text-slate-300">
+                    <span className="font-mono-num text-[9.5px] leading-none text-slate-300">
                       {t.xpRequired.toLocaleString()} XP
                     </span>
                   </div>
 
                   {/* Free Track Cell */}
-                  <div className="flex flex-1 flex-col justify-between rounded-lg border border-slate-800 bg-slate-950/85 p-2">
-                    <div>
-                      <p className="text-[9px] font-bold uppercase text-slate-400">Free</p>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold leading-tight text-slate-100">
+                  <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-slate-800 bg-slate-950/85 px-2 py-1.5">
+                    <div className="min-w-0">
+                      <p className="text-[8.5px] font-bold uppercase leading-none text-slate-400">Free</p>
+                      <p
+                        title={t.freeLabel}
+                        className="mt-1 truncate text-[10.5px] font-semibold leading-tight text-slate-100"
+                      >
                         {t.freeLabel}
                       </p>
                     </div>
@@ -544,7 +547,7 @@ export const StoreView: React.FC = () => {
                       type="button"
                       disabled={!unlocked || freeClaimed}
                       onClick={() => claimPassTier(t.tier, 'free')}
-                      className="mt-1.5 w-full rounded bg-emerald-500/25 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/35 disabled:opacity-35"
+                      className="mt-1 w-full shrink-0 rounded bg-emerald-500/25 py-1 text-[9.5px] font-bold leading-none text-emerald-300 hover:bg-emerald-500/35 disabled:opacity-35"
                     >
                       {freeClaimed ? 'Claimed' : unlocked ? 'Claim' : 'Locked'}
                     </button>
@@ -552,18 +555,23 @@ export const StoreView: React.FC = () => {
 
                   {/* Premium Track Cell */}
                   <div
-                    className={`flex flex-1 flex-col justify-between rounded-lg border p-2 ${
+                    className={`flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border px-2 py-1.5 ${
                       isHeadline
                         ? 'border-amber-400/60 bg-gradient-to-b from-amber-950/45 to-slate-950/80'
                         : 'border-amber-500/30 bg-amber-950/20'
                     }`}
                   >
-                    <div>
-                      <p className="flex items-center gap-1 text-[9px] font-bold uppercase text-amber-300">
-                        {!pass.premiumUnlocked && <Lock className="h-2.5 w-2.5" />}
-                        <span>{t.premiumProspectContract ? 'Premium · High-POT' : 'Premium'}</span>
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1 text-[8.5px] font-bold uppercase leading-none text-amber-300">
+                        {!pass.premiumUnlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                        <span className="truncate">
+                          {t.premiumProspectContract ? 'Premium · High-POT' : 'Premium'}
+                        </span>
                       </p>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold leading-tight text-amber-100">
+                      <p
+                        title={t.premiumLabel}
+                        className="mt-1 truncate text-[10.5px] font-semibold leading-tight text-amber-100"
+                      >
                         {t.premiumLabel}
                       </p>
                     </div>
@@ -584,7 +592,7 @@ export const StoreView: React.FC = () => {
                           claimPassTier(t.tier, 'premium');
                         }
                       }}
-                      className="mt-1.5 w-full rounded bg-amber-400 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
+                      className="mt-1 w-full shrink-0 rounded bg-amber-400 py-1 text-[9.5px] font-bold leading-none text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
                     >
                       {premClaimed
                         ? 'Claimed'
@@ -603,20 +611,20 @@ export const StoreView: React.FC = () => {
           </div>
 
           {/* Compact Overflow Bonus Vault Bar */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-slate-950/85 px-3 py-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-amber-500/15 text-amber-300">
-                <Vault className="h-4 w-4" />
+          <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-slate-950/85 px-2.5 py-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-amber-500/15 text-amber-300">
+                <Vault className="h-3.5 w-3.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                  <span className="font-bold text-white">
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <span className="truncate font-bold text-white">
                     Bonus Vault{' '}
                     <span className="font-normal text-slate-400">
-                      (Every +500 XP past 4,500 XP · Claimed ×{bonusVault.claimedCount})
+                      (+500 XP past 4,500 · ×{bonusVault.claimedCount})
                     </span>
                   </span>
-                  <span className="font-mono-num text-[10px] font-bold text-amber-300">
+                  <span className="shrink-0 font-mono-num text-[10px] font-bold text-amber-300">
                     Next: {bonusVault.nextRewardLabel}
                   </span>
                 </div>
@@ -629,7 +637,7 @@ export const StoreView: React.FC = () => {
                       }}
                     />
                   </div>
-                  <span className="font-mono-num text-[10px] text-slate-400">
+                  <span className="shrink-0 font-mono-num text-[9.5px] text-slate-400">
                     {pass.xp < SEASON_PASS_MAX_XP
                       ? `${pass.xp.toLocaleString()}/${SEASON_PASS_MAX_XP.toLocaleString()} XP`
                       : `${bonusVault.progressInStep}/${bonusVault.stepXp} XP`}
@@ -642,7 +650,7 @@ export const StoreView: React.FC = () => {
               type="button"
               disabled={bonusVault.availableCount <= 0}
               onClick={claimPassBonusVault}
-              className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+              className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[10.5px] font-bold transition ${
                 bonusVault.availableCount > 0
                   ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
                   : 'bg-slate-800 text-slate-400'
