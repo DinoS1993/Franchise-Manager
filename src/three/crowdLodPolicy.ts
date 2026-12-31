@@ -1,28 +1,26 @@
 import type { GraphicsQuality } from './renderCore';
 
 /**
- * Pure, deterministic 3D crowd LOD & spatial frustum-culling policy.
+ * Pure, deterministic 3D crowd spatial frustum-culling & budget policy.
  *
- * Strategy:
- * - Always render 100% REAL textured artist-modeled 3D fans (`crowd-fan-1/2/3.glb`)
- *   across the entire stadium whenever fan geometry is within normal crowd polygon weight
- *   (`<= 4,500` tris/fan), hitting 60 FPS on mobile via:
- *     1. Fast `MeshLambertMaterial` + stadium floodlight wrap (eliminating PBR/IBL overhead)
- *     2. Spatial chunking + tight bounding spheres (`im.frustumCulled = true`, culling ~55% off-screen)
- *     3. Balanced mobile seat density in `customArenaLoader.ts`
- * - Only fall back to the compact sculpted 3D human LOD for upper tiers when an un-decimated
- *   high-poly rigged player mesh (`> 4,500` tris/fan) is used on mobile, or if no GLBs exist.
+ * Keeps 100% visual parity between PC and mobile: whenever real textured 3D fan
+ * GLBs are available (`crowd-fan-1/2/3.glb` or baked `players/*.glb`), EVERY seat
+ * uses those real 3D fans (never mixing low-poly primitive dummies into the same stands).
+ * Mobile 60 FPS performance is achieved cleanly via:
+ *   1. Fast `MeshLambertMaterial` + stadium floodlight wrap (eliminating PBR/IBL overhead)
+ *   2. Spatial chunking + tight bounding spheres (`im.frustumCulled = true`, culling ~55% off-screen)
+ *   3. Balanced mobile seat density in `customArenaLoader.ts`
  */
 export interface CrowdLodPlan {
-  /** Number of lowest-elevation (pitch-side) seats using full-detail GLB meshes. */
+  /** Number of seats using the loaded real GLB fan variants (always 100% of seats when GLBs exist). */
   glbSeatBudget: number;
   /** Number of spatial frustum-culling chunks along X for North & South stands. */
   xChunks: number;
   /** Number of spatial frustum-culling chunks along Z for West & East stands. */
   zChunks: number;
-  /** Whether the camera-behind South stand uses compact 3D LOD exclusively (only for ultra-heavy meshes). */
+  /** Reserved: never splits South stand into a mismatched primitive style when real GLBs exist. */
   useCompactLodForSouth: boolean;
-  /** Estimated triangles for a single compact sculpted 3D human LOD fan. */
+  /** Estimated triangles for a single fallback compact 3D fan (used only if zero GLBs exist on disk). */
   compactLodTrisPerFan: number;
   /** Estimated total scene crowd triangles across all active seats. */
   estimatedTotalTris: number;
@@ -31,9 +29,6 @@ export interface CrowdLodPlan {
 }
 
 export const COMPACT_3D_FAN_LOD_TRIS = 210;
-
-/** Fan GLBs at or below this triangle count render across 100% of seats as real textured 3D fans. */
-export const REAL_GLB_FULL_STADIUM_MAX_TRIS = 4500;
 
 export function computeCrowdLodPlan(params: {
   halfL: number;
@@ -44,7 +39,7 @@ export function computeCrowdLodPlan(params: {
   quality: GraphicsQuality;
   isHomeCeremony: boolean;
 }): CrowdLodPlan {
-  const { halfL, halfW, totalSeats, isMobile, quality, isHomeCeremony } = params;
+  const { halfL, halfW, totalSeats } = params;
   const safeSeats = Math.max(0, Math.floor(totalSeats));
   const safeGlbTris = Math.max(1, Math.round(params.glbTrisPerFan));
 
@@ -56,43 +51,13 @@ export function computeCrowdLodPlan(params: {
   const zChunks = halfW >= 22 ? 2 : 1;
 
   const visibleFraction = halfL >= 35 ? 0.45 : halfL >= 18 ? 0.58 : 0.72;
-
-  // Normal crowd GLBs (e.g. `crowd-fan-1/2/3.glb`): keep 100% REAL textured 3D fans everywhere!
-  // GPU savings come from MeshLambertMaterial + 4-chunk frustum culling + tuned seat density.
-  if (safeGlbTris <= REAL_GLB_FULL_STADIUM_MAX_TRIS || !isMobile) {
-    const estimatedTotalTris = safeSeats * safeGlbTris;
-    return {
-      glbSeatBudget: safeSeats,
-      xChunks,
-      zChunks,
-      useCompactLodForSouth: false,
-      compactLodTrisPerFan: COMPACT_3D_FAN_LOD_TRIS,
-      estimatedTotalTris,
-      estimatedVisibleTris: Math.round(estimatedTotalTris * visibleFraction),
-    };
-  }
-
-  // Ultra-heavy fallback (e.g., 8k–15k tri full player rig used on mobile when crowd-fan GLBs are missing):
-  // Keep full-detail GLBs on the front/lower bowl within mobile GPU budget, compact 3D LOD on distant upper rows.
-  const glbTriBudget =
-    quality === 'high'
-      ? isHomeCeremony
-        ? 2_200_000
-        : 1_500_000
-      : isHomeCeremony
-        ? 1_400_000
-        : 900_000;
-
-  const glbSeatBudget = Math.min(safeSeats, Math.floor(glbTriBudget / safeGlbTris));
-  const compactSeats = Math.max(0, safeSeats - glbSeatBudget);
-  const estimatedTotalTris =
-    glbSeatBudget * safeGlbTris + compactSeats * COMPACT_3D_FAN_LOD_TRIS;
+  const estimatedTotalTris = safeSeats * safeGlbTris;
 
   return {
-    glbSeatBudget,
+    glbSeatBudget: safeSeats,
     xChunks,
     zChunks,
-    useCompactLodForSouth: !isHomeCeremony,
+    useCompactLodForSouth: false,
     compactLodTrisPerFan: COMPACT_3D_FAN_LOD_TRIS,
     estimatedTotalTris,
     estimatedVisibleTris: Math.round(estimatedTotalTris * visibleFraction),
@@ -125,9 +90,7 @@ export function assignSpatialChunkIndex(
 }
 
 /**
- * Computes the elevation (`y`) cutoff so the `glbSeatBudget` lowest-elevation
- * (closest pitch-side front-row) seats receive full-detail GLB fans while any
- * remaining upper rows use compact 3D LOD.
+ * Computes the elevation (`y`) cutoff for front-row selection.
  */
 export function computeFrontRowCutoffY(
   seatElevationsY: readonly number[],
