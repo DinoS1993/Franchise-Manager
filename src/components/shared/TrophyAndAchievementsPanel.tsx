@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   CheckCircle2,
@@ -534,19 +535,22 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
         </div>
       )}
 
-      {/* FULL-WINDOW MUSEUM EXHIBITION MODAL (100% of Trophy Information Visible!) */}
-      {inspectOpen && selectedSlot && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md"
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedSlot.spec.officialName}
-          onClick={() => setInspectOpen(false)}
-        >
+      {/* FULL-WINDOW MUSEUM EXHIBITION MODAL (Portaled to document.body so parent overflow/transforms never clip borders or X button!) */}
+      {inspectOpen &&
+        selectedSlot &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="surface-card flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-amber-400/45 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="safe-pad-all fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedSlot.spec.officialName}
+            onClick={() => setInspectOpen(false)}
           >
+            <div
+              className="surface-card flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-amber-400/45 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
             {/* Modal Header */}
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-400/20 bg-[#0b152a] px-4 py-2">
               <div className="flex items-center gap-2">
@@ -736,7 +740,8 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

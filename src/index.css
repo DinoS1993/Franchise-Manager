@@ -348,7 +348,7 @@
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
@@ -371,9 +371,9 @@
   }
 }
 
+/* Do NOT use will-change: transform or forwards fill here — keeping transform active traps position:fixed modals inside overflow-hidden view panes */
 .fm-view-enter {
-  animation: fmViewEnter 135ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: fmViewEnter 135ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .fm-float-popup {
