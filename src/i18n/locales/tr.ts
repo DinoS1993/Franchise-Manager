@@ -591,6 +591,7 @@ const tr: LocaleBundle = {
     "Welcome to the Squad": "Kadroya Hoş Geldin",
     "Haptics": "Titreşim",
     "Camera Shake": "Kamera Sars.",
+    "Cam Shake": "Kamera Sars.",
     "Smart Reminders": "Hatırlatıcı",
     "Offline · Syncs Automatically": "Çevrimdışı · Oto Senk.",
     "Share": "Paylaş",

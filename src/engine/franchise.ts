@@ -398,7 +398,11 @@ export function migrateFranchiseState(
     seasonPass: migratedPass,
     storeSeasonCaps: migratedSeasonCaps,
     campusRushCharges: raw.campusRushCharges ?? 0,
-    trophies: raw.trophies ?? [],
+    trophies: (raw.trophies ?? []).map((tr) =>
+      tr.title.includes('Continental Meisterschale')
+        ? { ...tr, title: tr.title.replace(/Continental Meisterschale/g, 'Continental Laurel Salver') }
+        : tr
+    ),
     hallOfFame: sanitizedHof,
     legacyMonumentLevel: raw.legacyMonumentLevel ?? 0,
     legendTrophies: raw.legendTrophies ?? 0,
@@ -413,7 +417,17 @@ export function migrateFranchiseState(
     rivalryLedger: migratedRivalryLedger,
     doctrine: raw.doctrine ?? { unlockedPerks: [] },
     seasonHonorsArchive: raw.seasonHonorsArchive ?? [],
-    inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
+    inbox:
+      raw.inbox && raw.inbox.length > 0
+        ? raw.inbox.map((msg) => {
+            const cleanBody = msg.body
+              .replace(/\bRed Medical Kits?\b/gi, (m) => (m.endsWith('s') ? 'Med-Lab Packs' : 'Med-Lab Pack'))
+              .replace(/\bMedical Kits?\b/gi, (m) => (m.endsWith('s') ? 'Med-Lab Packs' : 'Med-Lab Pack'))
+              .replace(/\bGreen Rest Packs?\b/gi, (m) => (m.endsWith('s') ? 'Recovery Kits' : 'Recovery Kit'))
+              .replace(/\bBlue Morale Packs?\b/gi, (m) => (m.endsWith('s') ? 'Morale Boosts' : 'Morale Boost'));
+            return cleanBody !== msg.body ? { ...msg, body: cleanBody } : msg;
+          })
+        : createInitialInbox(raw.club.name, now),
     board: raw.board ?? createInitialBoard(),
     energy: raw.energy ?? createInitialEnergy(now),
     daily: migratedDaily,

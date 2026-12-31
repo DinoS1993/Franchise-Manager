@@ -431,7 +431,7 @@ const de: LocaleBundle = {
 
     'Club Store & Season Pass': 'Club-Shop & Saisonpass',
     'Premium Pass Active': 'Premium-Pass aktiv',
-    'Unlock Premium Pass (€7.99)': 'Premium-Pass freischalten (7,99 €)',
+    'Unlock Premium Pass (€4.99)': 'Premium-Pass freischalten (4,99 €)',
     'VIP Chairman Pass': 'VIP-Präsidentenpass',
     'Remove Ads (VIP)': 'Werbung entfernen (VIP)',
     'Rewarded Sponsor Video': 'Belohntes Sponsor-Video',
@@ -780,6 +780,7 @@ const de: LocaleBundle = {
     "Welcome to the Squad": "Willkommen im Kader",
     "Haptics": "Haptik",
     "Camera Shake": "Kamera-Shake",
+    "Cam Shake": "Kamera-Shake",
     "Smart Reminders": "Erinnerungen",
     "Offline · Syncs Automatically": "Offline · Auto-Sync",
     "Share": "Teilen",

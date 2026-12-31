@@ -1036,7 +1036,7 @@ export const LeagueView: React.FC = () => {
               <div className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl p-3">
                 <div className="mb-2 flex shrink-0 items-center gap-1.5">
                   <Shield className="h-4 w-4 text-emerald-400" />
-                  <h3 className="font-display text-base font-bold uppercase text-white">Key Stops &amp; Saves</h3>
+                  <h3 className="font-display text-base font-bold uppercase text-white">Defensive Stops &amp; Saves</h3>
                 </div>
                 <div className="fm-scroll-pane min-h-0 flex-1 space-y-1.5 pr-1">
                   {topDefenders.map((entry, idx) => (

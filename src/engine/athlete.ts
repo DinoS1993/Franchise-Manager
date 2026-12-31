@@ -289,7 +289,7 @@ export const GLOBAL_COUNTRY_POOLS: CountryNamePool[] = [
     code: 'AU',
     name: 'Australia',
     region: 'oceania',
-    maleFirst: ['Lachlan', 'Jack', 'Riley', 'Cooper', 'Connor', 'Callum', 'Ethan'],
+    maleFirst: ['Lachlan', 'Jack', 'Riley', 'Harrison', 'Connor', 'Callum', 'Ethan'],
     femaleFirst: ['Ellie', 'Hayley', 'Chloe', 'Grace', 'Maddison', 'Zoe'],
     last: ['Ryan', 'Cooper', 'Reid', 'Campbell', 'Fraser', 'Kelly', 'Murray', 'Scott'],
   },
@@ -406,8 +406,13 @@ export function pickAthleteIdentity(
   const useFemale =
     gender === 'women' ? true : gender === 'men' ? false : rng.chance(0.5);
   const firstPool = useFemale ? country.femaleFirst : country.maleFirst;
+  const firstName = rng.pick(firstPool);
+  const distinctLastPool = country.last.filter(
+    (ln) => ln.toLowerCase() !== firstName.toLowerCase()
+  );
+  const lastName = rng.pick(distinctLastPool.length > 0 ? distinctLastPool : country.last);
   return {
-    name: `${rng.pick(firstPool)} ${rng.pick(country.last)}`,
+    name: `${firstName} ${lastName}`,
     nationality: country.code,
     countryName: country.name,
     region: country.region,

@@ -255,7 +255,7 @@ export const CAREER_ACHIEVEMENTS: CareerAchievementSpec[] = [
   {
     id: 'elite_star_75',
     category: 'squad',
-    title: 'Galactico Signing',
+    title: 'Marquee Signing',
     description: 'Have an athlete rated 75+ OVR in any active squad.',
     target: 75,
     rewardCash: 180_000,

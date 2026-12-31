@@ -1116,8 +1116,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
               <ChevronDown className="h-3 w-3 opacity-75" />
             </button>
 
-            {/* Subs Drawer Toggle (Compact: [swap icon] 5) */}
-            {!isFinished && !isReplay && (
+            {/* Subs Drawer Toggle (Compact: [swap icon] 5; hidden for Tennis where maxSubs === 0) */}
+            {!isFinished && !isReplay && subRules.maxSubs !== 0 && (
               <button
                 type="button"
                 disabled={!canSubMore || benchPlayers.length === 0}
@@ -1668,30 +1668,43 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             </div>
           )}
 
-          {/* Pre-Match Locker Room Team Talk + Kick Off Floating Card (Opaque solid surface — zero bleed-through) */}
-          {!pauseMenuOpen && !formationMenuOpen && !teamTalkDone && !isReplay && !isFinished && !playing && (
-            <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-400/60 bg-[#0a1222] p-2.5 shadow-[0_16px_44px_rgba(2,6,23,0.92)]">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                    Locker Room Team Talk · Ready for Kickoff
-                  </p>
-                  <p className="truncate text-[10px] text-slate-300">
-                    Pick a 1-time motivational boost or start straight away.
-                  </p>
+          {/* Pre-Match Locker Room Team Talk + Sport-Accurate Start CTA Floating Card (Opaque solid surface — zero bleed-through) */}
+          {!pauseMenuOpen && !formationMenuOpen && !teamTalkDone && !isReplay && !isFinished && !playing && (() => {
+            const startCopy =
+              config.id === 'basketball'
+                ? { ready: 'Ready for Tip-Off', cta: 'Tip Off' }
+                : config.id === 'ice_hockey'
+                  ? { ready: 'Ready for Faceoff', cta: 'Drop Puck' }
+                  : config.id === 'volleyball' || config.id === 'tennis'
+                    ? { ready: 'Ready for First Serve', cta: 'First Serve' }
+                    : config.id === 'water_polo'
+                      ? { ready: 'Ready for Swim-Off', cta: 'Swim Off' }
+                      : config.id === 'handball'
+                        ? { ready: 'Ready for Throw-Off', cta: 'Throw Off' }
+                        : { ready: 'Ready for Kickoff', cta: 'Kick Off' };
+            return (
+              <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-400/60 bg-[#0a1222] p-2.5 shadow-[0_16px_44px_rgba(2,6,23,0.92)]">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                      Locker Room Team Talk · {startCopy.ready}
+                    </p>
+                    <p className="truncate text-[10px] text-slate-300">
+                      Pick a 1-time motivational boost or start straight away.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeamTalkDone(true);
+                      setPlaying(true);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-green-500 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg hover:brightness-110"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>{startCopy.cta}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTeamTalkDone(true);
-                    setPlaying(true);
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-green-500 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-slate-950 shadow-lg hover:brightness-110"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Kick Off</span>
-                </button>
-              </div>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {TEAM_TALK_OPTIONS.map((opt: TeamTalkOption) => (
                   <button
@@ -1720,9 +1733,10 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                     </p>
                   </button>
                 ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Half-Time / Period-Break Auto-Pause Locker-Room Team Talk Panel */}
           {!pauseMenuOpen && !formationMenuOpen && periodBreakPrompt && !isFinished && !playing && (() => {

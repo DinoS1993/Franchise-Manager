@@ -30,6 +30,7 @@ const ptBR: LocaleBundle = {
     'Squad': 'Elenco',
     'Haptics': 'Vibração',
     'Camera Shake': 'Tremer Câmera',
+    'Cam Shake': 'Tremer Câmera',
     'Smart Reminders': 'Lembretes',
     'Offline · Syncs Automatically': 'Offline · Sincroniza Automaticamente',
     'Share': 'Compartilhar',

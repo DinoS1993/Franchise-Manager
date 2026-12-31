@@ -64,7 +64,7 @@ export const STAFF_ROLE_SPECS: Record<StaffRoleId, StaffRoleSpec> = {
   tactician: {
     role: 'tactician',
     title: 'Tactical Coach',
-    effect: '+1.5% Tactical Match IQ & Formation Chemistry per level across all sports',
+    effect: '+1.5% Tactical Match IQ & Unit Sync per level across all sports',
     baseHireCost: 180_000,
     baseWagePerMatch: 4_500,
     specialties: ['Set-Piece Architect', 'High-Press Triggers', 'Defensive Shape', 'Mid-Game Adaptor'],

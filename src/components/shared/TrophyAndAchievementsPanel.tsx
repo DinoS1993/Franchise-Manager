@@ -252,14 +252,14 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
           {/* LEFT: FULL-INFORMATION TROPHY PEDESTAL INSPECTOR */}
           {selectedSlot && (
             <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-amber-400/35 bg-gradient-to-b from-[#0f1d38] to-[#081124]">
-              <div className="fm-scroll-pane min-h-0 flex-1 space-y-2.5 p-3">
+              <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 p-2.5">
                 {/* Hero Artwork + Title Block */}
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-2.5">
                   <button
                     type="button"
                     onClick={() => setInspectOpen(true)}
                     title="Open Full Museum Showcase"
-                    className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-amber-300/35 bg-[#060b16] shadow-lg sm:h-28 sm:w-28"
+                    className="group relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-amber-300/35 bg-[#060b16] shadow-lg sm:h-24 sm:w-24"
                   >
                     <div
                       className="pointer-events-none absolute inset-0 opacity-30"
@@ -299,7 +299,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                       {selectedSlot.spec.officialName}
                     </h3>
 
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
                       <span className="rounded-md border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 font-mono-num text-amber-200">
                         {selectedSlot.spec.dynastyPointsLabel}
                       </span>
@@ -318,8 +318,8 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                   </div>
                 </div>
 
-                {/* Complete Craftsmanship Lore (Unclipped) */}
-                <p className="text-xs leading-relaxed text-slate-200">
+                {/* Crisp 3-Line Preview Lore (Full unclipped lore available in Full View) */}
+                <p className="line-clamp-3 text-[11.5px] leading-snug text-slate-200">
                   {selectedSlot.spec.craftsmanshipLore}
                 </p>
 

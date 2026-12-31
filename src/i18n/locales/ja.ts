@@ -429,7 +429,7 @@ const ja: LocaleBundle = {
 
     'Club Store & Season Pass': 'クラブショップ＆シーズンパス',
     'Premium Pass Active': 'プレミアムパス有効',
-    'Unlock Premium Pass (€7.99)': 'プレミアムパス解放 (€7.99)',
+    'Unlock Premium Pass (€4.99)': 'プレミアムパス解放 (€4.99)',
     'VIP Chairman Pass': 'VIP 会長パス',
     'Remove Ads (VIP)': '広告非表示 (VIP)',
     'Popular': '人気',

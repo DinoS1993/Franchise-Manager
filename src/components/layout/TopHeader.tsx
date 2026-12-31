@@ -585,8 +585,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                   </button>
                 </div>
 
-                {/* Native Tactile Haptics, 3D Camera Shake & Smart Local Reminders (overflow-safe) */}
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2">
+                {/* Native Tactile Haptics, 3D Camera Shake & Smart Local Reminders (2-col grid with clear ON/OFF badges) */}
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2">
                   <button
                     type="button"
                     data-sfx="none"
@@ -595,13 +595,20 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                       setHapticsEnabled(next);
                       soundEngine.play('ui_click');
                     }}
-                    className={`truncate rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
                       hapticsEnabled
-                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
                         : 'border-slate-700 bg-slate-900 text-slate-400'
                     }`}
                   >
-                    {tt('Haptics')}: {hapticsEnabled ? t('header.on') : t('header.off')}
+                    <span className="truncate">{tt('Haptics')}</span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                        hapticsEnabled ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {hapticsEnabled ? t('header.on') : t('header.off')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -612,13 +619,20 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                       hapticsService.light();
                       soundEngine.play('ui_click');
                     }}
-                    className={`truncate rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
                       cameraShakeEnabled
-                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
                         : 'border-slate-700 bg-slate-900 text-slate-400'
                     }`}
                   >
-                    {tt('Camera Shake')}: {cameraShakeEnabled ? t('header.on') : t('header.off')}
+                    <span className="truncate">{tt('Cam Shake')}</span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                        cameraShakeEnabled ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {cameraShakeEnabled ? t('header.on') : t('header.off')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -629,15 +643,22 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                       hapticsService.light();
                       soundEngine.play('ui_click');
                     }}
-                    className={`inline-flex items-center justify-center gap-1 truncate rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                    className={`col-span-2 flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
                       notificationsEnabled
-                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-100'
                         : 'border-slate-700 bg-slate-900 text-slate-400'
                     }`}
                   >
-                    <Bell className="h-3 w-3 shrink-0" />
-                    <span className="truncate">
-                      {tt('Smart Reminders')}: {notificationsEnabled ? t('header.on') : t('header.off')}
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <Bell className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{tt('Smart Reminders')}</span>
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                        notificationsEnabled ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {notificationsEnabled ? t('header.on') : t('header.off')}
                     </span>
                   </button>
                 </div>

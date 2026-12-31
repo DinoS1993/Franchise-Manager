@@ -23,8 +23,10 @@ import {
 import {
   getDeveloperModeEnabled,
   getGraphicsQuality,
+  getPerfDebugEnabled,
   setGraphicsQuality,
   subscribeDeveloperMode,
+  subscribePerfDebug,
   type GraphicsQuality,
 } from '../../three/renderCore';
 
@@ -54,11 +56,20 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
   const [assetStatus, setAssetStatus] = useState<string>('');
   const [quality, setQuality] = useState<GraphicsQuality>(() => getGraphicsQuality());
   const [devMode, setDevMode] = useState<boolean>(() => getDeveloperModeEnabled());
+  const [perfDebug, setPerfDebug] = useState<boolean>(() => getPerfDebugEnabled());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pausedRef = useRef(paused);
   const elapsedMsRef = useRef(0);
 
-  useEffect(() => subscribeDeveloperMode(setDevMode), []);
+  useEffect(() => {
+    const unsubDev = subscribeDeveloperMode(setDevMode);
+    const unsubPerf = subscribePerfDebug(setPerfDebug);
+    return () => {
+      unsubDev();
+      unsubPerf();
+    };
+  }, []);
+  const showDevPills = devMode && perfDebug;
 
   const toggleQuality = () => {
     const next: GraphicsQuality = quality === 'high' ? 'performance' : 'high';
@@ -266,7 +277,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             </div>
           )}
 
-          {devMode && assetStatus && (
+          {showDevPills && assetStatus && (
             <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200 lg:inline-flex">
               {assetStatus}
             </span>
@@ -274,7 +285,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {devMode && !videoUrl && (
+          {showDevPills && !videoUrl && (
             <button
               type="button"
               onClick={toggleQuality}

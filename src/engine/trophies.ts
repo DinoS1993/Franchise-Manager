@@ -51,10 +51,10 @@ const LEAGUE_TROPHY_META: Record<
   basketball: {
     officialName: 'Apex Court Trophy',
     imageUrl: '/assets/trophies/trophy_basketball.jpg',
-    materials: 'Satin 24k Gold, Dark Bronze Flutes & Black Marble',
+    materials: 'Satin 24k Gold, Braided Brass Rim & Black Marble',
     dimensions: '58 cm tall · 29 cm span',
     weightKg: '9.4 kg',
-    lore: 'A textured brushed-gold basketball elevated between three rising angular golden flame-pillars anchored on a dark bronze-and-marble pedestal.',
+    lore: 'A sculpted brushed-gold basketball poised atop a tilted championship rim and finely braided metallic net rising from a stepped black marble pedestal.',
   },
   womens_football: {
     officialName: 'Nova Crystal Crown',
@@ -73,7 +73,7 @@ const LEAGUE_TROPHY_META: Record<
     lore: 'Fluted titanium-and-gold column opening into feathered golden wings that elevate a precision-panelled pearl volleyball.',
   },
   handball: {
-    officialName: 'Continental Meisterschale',
+    officialName: 'Continental Laurel Salver',
     imageUrl: '/assets/trophies/trophy_handball.jpg',
     materials: 'Hammered Sterling Silver, Gold Filigree & Cyan Enamel',
     dimensions: '52 cm diameter · 6 cm depth',

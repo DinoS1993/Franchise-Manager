@@ -396,7 +396,7 @@ const sr: LocaleBundle = {
 
     'Club Store & Season Pass': 'Klupska prodavnica i Sezonska propusnica',
     'Premium Pass Active': 'Premium propusnica aktivna',
-    'Unlock Premium Pass (€7.99)': 'Otključaj Premium propusnicu (7,99 €)',
+    'Unlock Premium Pass (€4.99)': 'Otključaj Premium propusnicu (4,99 €)',
     'VIP Chairman Pass': 'VIP Predsednička propusnica',
     'Remove Ads (VIP)': 'Bez reklama (VIP)',
     'Popular': 'Popularno',
@@ -740,6 +740,7 @@ const sr: LocaleBundle = {
     "Welcome to the Squad": "Dobrodošao u tim",
     "Haptics": "Vibracija",
     "Camera Shake": "Potres kam.",
+    "Cam Shake": "Potres kam.",
     "Smart Reminders": "Podsetnici",
     "Offline · Syncs Automatically": "Van mreže · Auto-sinh.",
     "Share": "Podeli",

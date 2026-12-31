@@ -40,7 +40,7 @@ export const EN_UI: Record<string, string> = {
   'header.settingsAria': 'Club settings and sync status',
   'header.settingsTitle': 'Club Settings & Sync',
   'header.languageLabel': 'Game Language',
-  'header.languageDesc': 'Instant full-game translation across Europe, Chinese & Japanese.',
+  'header.languageDesc': 'Instant full-game translation across 26 languages (Europe, Americas & Asia).',
   'header.changeLanguage': 'Change',
   'header.devFastTitle': 'Dev Fast Test Mode',
   'header.devFastDesc':

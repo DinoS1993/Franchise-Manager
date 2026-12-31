@@ -429,7 +429,7 @@ const es: LocaleBundle = {
 
     'Club Store & Season Pass': 'Tienda del Club y Pase de Temporada',
     'Premium Pass Active': 'Pase Premium Activo',
-    'Unlock Premium Pass (€7.99)': 'Desbloquear Pase Premium (7,99 €)',
+    'Unlock Premium Pass (€4.99)': 'Desbloquear Pase Premium (4,99 €)',
     'VIP Chairman Pass': 'Pase Presidente VIP',
     'Remove Ads (VIP)': 'Quitar anuncios (VIP)',
     'Rewarded Sponsor Video': 'Vídeo Patrocinado con Recompensa',
@@ -770,6 +770,7 @@ const es: LocaleBundle = {
     "Welcome to the Squad": "Bienvenido a la plantilla",
     "Haptics": "Vibración",
     "Camera Shake": "Sacudida Cám.",
+    "Cam Shake": "Sacudida Cám.",
     "Smart Reminders": "Recordatorios",
     "Offline · Syncs Automatically": "Sin conexión · Sincroniza auto",
     "Share": "Compartir",

@@ -132,7 +132,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     title: 'President’s Road — Premium Season Pass',
     subtitle:
       'Unlocks all 12 Premium tiers: Prestige Crest Frame, 3× Academy Scout Tickets, 2× High-POT U19 Contracts, €1.0M Cash, 300 Tokens & 12× Recovery Kits',
-    priceLabel: '€7.99 / season',
+    priceLabel: '€4.99 / season',
     currency: 'eur',
     badge: 'Season Rewards',
     category: 'vip',
@@ -164,7 +164,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     sku: 'club_identity_cosmetics',
     title: 'Club Identity & Cosmetics Pack',
     subtitle:
-      'Exclusive Custom Kit Patterns, Prestige Crest Frames & Animated Arena Banners (separate from Token Boutique 3D lighting themes)',
+      'Exclusive Custom Kit Patterns, Prestige Crest Frames & Animated Arena Banners',
     priceLabel: '€3.99',
     currency: 'eur',
     badge: 'One-Time',
@@ -245,7 +245,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
   },
   {
     sku: 'pack_energy_medical',
-    title: 'Matchday Medical & Stamina Kit',
+    title: 'Matchday Med-Lab & Recovery Pack',
     subtitle: 'Full 5/5 Match Energy + 4 Recovery Kits + +12% Squad Morale across all sports',
     priceLabel: '25 Tokens',
     currency: 'tokens',

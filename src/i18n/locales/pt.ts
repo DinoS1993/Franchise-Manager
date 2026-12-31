@@ -686,6 +686,7 @@ const pt: LocaleBundle = {
     "Welcome to the Squad": "Bem-vindo ao elenco",
     "Haptics": "Vibração",
     "Camera Shake": "Trepidação Câm.",
+    "Cam Shake": "Trepidação Câm.",
     "Smart Reminders": "Lembretes",
     "Offline · Syncs Automatically": "Offline · Sincroniza auto",
     "Share": "Partilhar",

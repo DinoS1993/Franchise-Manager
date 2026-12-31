@@ -386,7 +386,7 @@ const it: LocaleBundle = {
 
     'Club Store & Season Pass': 'Negozio Club & Pass Stagione',
     'Premium Pass Active': 'Pass Premium Attivo',
-    'Unlock Premium Pass (€7.99)': 'Sblocca Pass Premium (7,99 €)',
+    'Unlock Premium Pass (€4.99)': 'Sblocca Pass Premium (4,99 €)',
     'VIP Chairman Pass': 'Pass Presidente VIP',
     'Remove Ads (VIP)': 'Rimuovi pubblicità (VIP)',
     'Popular': 'Popolare',
@@ -724,6 +724,7 @@ const it: LocaleBundle = {
     "Welcome to the Squad": "Benvenuto in rosa",
     "Haptics": "Vibrazione",
     "Camera Shake": "Scossa cam.",
+    "Cam Shake": "Scossa cam.",
     "Smart Reminders": "Promemoria",
     "Offline · Syncs Automatically": "Offline · Sync automatico",
     "Share": "Condividi",

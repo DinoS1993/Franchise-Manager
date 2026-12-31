@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { CAREER_ACHIEVEMENTS } from '../achievements';
+import { pickAthleteIdentity } from '../athlete';
 import {
   claimSeasonPassBonusVault,
   claimSeasonPassReward,
   getSeasonPassBonusVaultInfo,
   SEASON_PASS_MAX_XP,
   SEASON_PASS_TIERS,
+  STAFF_ROLE_SPECS,
 } from '../clubOps';
 import { startFacilityUpgrade } from '../facilities';
 import { createNewFranchise, migrateFranchiseState } from '../franchise';
@@ -22,10 +25,12 @@ import {
   getRemainingSeasonOfferClaims,
   isCosmeticEquipped,
   isCosmeticOwned,
+  STORE_PRODUCTS,
   syncEnergy,
 } from '../retention';
 import { simulateMatch } from '../matchSimulator';
 import { createRng } from '../rng';
+import { TROPHY_MUSEUM_CATALOG } from '../trophies';
 
 describe('retention economy, rewarded ads, VIP store & Online PvP', () => {
   const t0 = 1_700_000_000_000;
@@ -326,5 +331,66 @@ describe('retention economy, rewarded ads, VIP store & Online PvP', () => {
     expect(migrated.sports.football?.teams.find((t) => t.isUser)?.shortCode).toBe('VAL');
     expect(migrated.sports.football?.teams.find((t) => t.name === 'FK Jadran')?.shortCode).toBe('JAD');
     expect(migrated.rivalryLedger?.fk_jadran?.shortCode).toBe('JAD');
+  });
+
+  it('prevents duplicate first/last athlete names and enforces pre-launch copy, pricing & save migration', () => {
+    const rng = createRng(99);
+    for (let i = 0; i < 400; i++) {
+      const id = pickAthleteIdentity(i % 2 === 0 ? 'men' : 'women', rng, i < 120 ? 'oceania' : undefined);
+      const parts = id.name.split(' ');
+      expect(parts[0].toLowerCase()).not.toBe(parts[parts.length - 1].toLowerCase());
+    }
+
+    const passSku = STORE_PRODUCTS.find((p) => p.sku === 'season_pass_premium');
+    expect(passSku?.priceLabel).toBe('€4.99 / season');
+
+    const cosmeticsSku = STORE_PRODUCTS.find((p) => p.sku === 'club_identity_cosmetics');
+    expect(cosmeticsSku?.subtitle).not.toContain('separate from Token Boutique');
+
+    expect(STAFF_ROLE_SPECS.tactician.effect).toContain('Unit Sync');
+    expect(STAFF_ROLE_SPECS.tactician.effect).not.toContain('Formation Chemistry');
+
+    const handballTrophy = TROPHY_MUSEUM_CATALOG.find((t) => t.id === 'league_handball');
+    expect(handballTrophy?.officialName).toBe('Continental Laurel Salver');
+    const basketballTrophy = TROPHY_MUSEUM_CATALOG.find((t) => t.id === 'league_basketball');
+    expect(basketballTrophy?.craftsmanshipLore).toContain('braided');
+    expect(basketballTrophy?.craftsmanshipLore).not.toContain('flame-pillars');
+
+    const marqueeAch = CAREER_ACHIEVEMENTS.find((a) => a.id === 'elite_star_75');
+    expect(marqueeAch?.title).toBe('Marquee Signing');
+
+    // Existing saves with legacy trophy titles & Medical Kit inbox messages migrate cleanly
+    const base = createNewFranchise(
+      { name: 'AC Valen', city: 'Valen', primaryColor: '#0EA5E9', secondaryColor: '#F59E0B' },
+      t0,
+      createRng(77)
+    );
+    const legacy = {
+      ...base,
+      trophies: [
+        {
+          id: 'tr_legacy_hb',
+          sportId: 'handball' as const,
+          season: 1,
+          title: 'Handball Continental Meisterschale',
+          wonAt: t0,
+        },
+      ],
+      inbox: [
+        {
+          id: 'msg_legacy_med',
+          sender: 'Football Medical & Discipline',
+          subject: 'Squad Injury Report',
+          body: 'Medical Report: Striker suffered a knock — heal instantly with a Medical Kit.',
+          timestamp: t0,
+          read: false,
+          category: 'board' as const,
+        },
+      ],
+    };
+    const migrated = migrateFranchiseState(legacy, t0);
+    expect(migrated.trophies?.[0]?.title).toBe('Handball Continental Laurel Salver');
+    expect(migrated.inbox?.[0]?.body).toContain('Med-Lab Pack');
+    expect(migrated.inbox?.[0]?.body).not.toContain('Medical Kit');
   });
 });

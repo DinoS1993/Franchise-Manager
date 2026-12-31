@@ -429,7 +429,7 @@ const zhCN: LocaleBundle = {
 
     'Club Store & Season Pass': '俱乐部商店与赛季通行证',
     'Premium Pass Active': '高级通行证已激活',
-    'Unlock Premium Pass (€7.99)': '解锁高级通行证 (€7.99)',
+    'Unlock Premium Pass (€4.99)': '解锁高级通行证 (€4.99)',
     'VIP Chairman Pass': 'VIP 主席通行证',
     'Remove Ads (VIP)': '免广告特权 (VIP)',
     'Popular': '热门',

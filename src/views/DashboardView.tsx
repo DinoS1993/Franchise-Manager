@@ -7,7 +7,6 @@ import {
   Clock,
   Coins,
   Crown,
-  Eye,
   Flame,
   Gift,
   Globe2,
@@ -618,10 +617,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {oppReport && !activeDivision.pendingSeasonSummary ? (
               <div className="flex min-w-0 flex-1 flex-col justify-center rounded-xl border border-sky-400/35 bg-[#0e1c36]/95 px-2.5 py-1.5 text-left text-[11px] shadow sm:px-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5 text-white">
-                    <Eye className="h-3.5 w-3.5 shrink-0 text-sky-300" />
-                    <span className="truncate font-extrabold">
-                      {`${oppReport.userIsHome ? 'HOME' : 'AWAY'} vs ${oppReport.opponentName} (${oppReport.opponentRating} OVR)`}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 text-white">
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 font-mono-num text-[9px] font-black uppercase leading-none ${
+                        oppReport.userIsHome
+                          ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40'
+                          : 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/40'
+                      }`}
+                      title={oppReport.userIsHome ? 'Home Fixture' : 'Away Fixture'}
+                    >
+                      {oppReport.userIsHome ? 'H' : 'A'}
+                    </span>
+                    <span data-i18n-ignore="true" className="min-w-0 truncate font-extrabold">
+                      vs {oppReport.opponentName}
+                    </span>
+                    <span className="shrink-0 rounded bg-slate-900/90 px-1.5 py-0.5 font-mono-num text-[9.5px] font-black text-sky-300 ring-1 ring-sky-400/30">
+                      {oppReport.opponentRating} OVR
                     </span>
                     {nextGrudge?.active && (
                       <span
@@ -955,20 +966,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
-      {/* SLIM HORIZONTAL TOP TAB BAR (Replaces double left sidebar; reclaims ~190px width!) */}
+      {/* SLIM HORIZONTAL TOP TAB BAR (Fixed ← Lobby sibling + fade-masked scrollable sub-tabs) */}
       <div className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/92 px-2 py-1.5">
-        {/* Pinned Return to Lobby Pill */}
+        {/* Pinned Return to Lobby Pill (Outside horizontal scroll container — never overlapped!) */}
         <button
           type="button"
           onClick={() => setHqTab('overview')}
-          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-sky-300/70 bg-gradient-to-r from-sky-400 to-blue-500 px-2.5 py-1 text-[11px] font-black uppercase text-slate-950 shadow-sm transition hover:brightness-110"
+          className="relative z-10 inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-sky-300/70 bg-gradient-to-r from-sky-400 to-blue-500 px-2.5 py-1 text-[11px] font-black uppercase text-slate-950 shadow-sm transition hover:brightness-110"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Lobby</span>
         </button>
 
-        {/* Scrollable Horizontal Sub-Tabs for Active Room (zero vertical crowding) */}
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+        {/* Scrollable Horizontal Sub-Tabs with subtle left/right edge fade masks */}
+        <div className="relative min-w-0 flex-1 overflow-hidden">
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3 bg-gradient-to-r from-slate-950/95 to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-slate-950/95 to-transparent" />
+          <div className="fm-scroll-x no-scrollbar flex min-w-0 items-center gap-1.5 px-1">
           {hqTab === 'dynasty' &&
             ([
               {
@@ -1173,6 +1187,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </button>
               );
             })}
+          </div>
         </div>
 
         {/* Compact Right-Side HQ Room Switcher (visible when inside sub-tabbed rooms) */}
@@ -1901,11 +1916,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     : 'border-slate-800 bg-slate-950/75'
                                 }`}
                               >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="truncate text-[11px] font-extrabold text-white">
+                                <div className="space-y-0.5">
+                                  <p className="text-[11px] font-extrabold leading-tight text-white">
                                     {perk.title}
-                                  </span>
-                                  <span className="shrink-0 font-mono-num text-[9px] font-bold text-emerald-300">
+                                  </p>
+                                  <span className="inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[9px] font-bold leading-none text-emerald-300 ring-1 ring-emerald-400/25">
                                     {perk.shortEffect}
                                   </span>
                                 </div>

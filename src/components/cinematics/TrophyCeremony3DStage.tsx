@@ -211,8 +211,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     podiumShadow.position.y = 0.006;
     scene.add(podiumShadow);
 
-    // Front Stage LED banner texture (`CHAMPIONS · CLUB NAME`)
-    const stageLedTex = createPerimeterLedTexture(activeClub, `CHAMPIONS · S${payload.season}`);
+    // Front Stage LED banner texture (`CHAMPIONS · SEASON N`)
+    const stageLedTex = createPerimeterLedTexture(activeClub, `CHAMPIONS · SEASON ${payload.season}`);
     const stageLedMat = new THREE.MeshStandardMaterial({
       map: stageLedTex,
       emissive: new THREE.Color('#FFFFFF'),
