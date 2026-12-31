@@ -827,13 +827,15 @@ uniform float uCrowdExcite;
 attribute float aClothMask;
 attribute vec3 aClothColor;
 varying float vClothMask;
-varying vec3 vClothColor;`
+varying vec3 vClothColor;
+varying float vFloodLift;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 vClothMask = aClothMask;
 vClothColor = aClothColor;
+vFloodLift = 0.36 + 0.16 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
 #ifdef USE_INSTANCING
 float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
 float cfPhase = uCrowdTime + cfSeed;
@@ -853,7 +855,8 @@ transformed.z += cfUpper * sin(cfPhase * 1.2) * (0.035 + uCrowdExcite * 0.04);
         '#include <common>',
         `#include <common>
 varying float vClothMask;
-varying vec3 vClothColor;`
+varying vec3 vClothColor;
+varying float vFloodLift;`
       )
       .replace(
         '#include <map_fragment>',
@@ -863,27 +866,39 @@ if (vClothMask > 0.01) {
   vec3 cfShaded = vClothColor * (0.58 + 0.58 * cfLuma);
   diffuseColor.rgb = mix(diffuseColor.rgb, cfShaded, vClothMask);
 }`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vFloodLift;`
       );
   };
-  mat.customProgramCacheKey = () => 'crowd_fan_lambert_wave_cloth_v4';
+  mat.customProgramCacheKey = () => 'crowd_fan_lambert_wave_cloth_v5';
 }
 
 /**
- * Injects selective per-instance jersey tinting (`aTintMask`) + GPU wave animation onto
- * our ~200-tri single-draw-call sculpted 3D human LOD material. Only the jersey/top receives
- * `instanceColor`, keeping head, hair, arms, denim/trousers, and sneakers natural!
+ * Injects selective per-instance jersey tinting (`aTintMask`), stadium floodlight wrap
+ * illumination (preventing dark backlit silhouettes on any stand), subtle jersey collar/chest
+ * stripe detailing, and GPU wave animation onto our single-draw-call sculpted 3D human LOD.
  */
-function attachCompactLodCrowdShader(mat: THREE.MeshLambertMaterial): void {
+function attachCompactLodCrowdShader(mat: THREE.MeshLambertMaterial, fanHeight: number): void {
+  const safeHeight = Math.max(0.5, fanHeight);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCrowdTime = CROWD_SHADER_UNIFORMS.uCrowdTime;
     shader.uniforms.uCrowdExcite = CROWD_SHADER_UNIFORMS.uCrowdExcite;
+    shader.uniforms.uFanHeight = { value: safeHeight };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uCrowdTime;
 uniform float uCrowdExcite;
-attribute float aTintMask;`
+uniform float uFanHeight;
+attribute float aTintMask;
+varying float vFloodLift;
+varying float vNormY;
+varying float vTintMask;
+varying float vInstHash;`
       )
       .replace(
         '#include <color_vertex>',
@@ -896,18 +911,25 @@ attribute float aTintMask;`
   vColor.xyz *= color.xyz;
 #endif
 #ifdef USE_INSTANCING_COLOR
-  float cfTone = 0.92 + 0.16 * fract(sin(instanceMatrix[3].x * 12.9898 + instanceMatrix[3].z * 78.233) * 43758.5453);
+  float cfHash = fract(sin(instanceMatrix[3].x * 12.9898 + instanceMatrix[3].z * 78.233 + instanceMatrix[3].y * 37.719) * 43758.5453);
+  float cfTone = 0.90 + 0.22 * cfHash;
+  vInstHash = cfHash;
   vColor.xyz *= mix( vec3( cfTone ), instanceColor.xyz, aTintMask );
+#else
+  vInstHash = 0.5;
 #endif`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+vTintMask = aTintMask;
+vNormY = position.y / uFanHeight;
+vFloodLift = 0.42 + 0.18 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
 #ifdef USE_INSTANCING
 float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
 float cfPhase = uCrowdTime + cfSeed;
 float cfUpper = smoothstep(0.42, 1.45, transformed.y);
-float cfArm = smoothstep(0.19, 0.46, abs(transformed.x)) * smoothstep(0.95, 1.48, transformed.y);
+float cfArm = smoothstep(0.19, 0.48, abs(transformed.x)) * smoothstep(0.92, 1.48, transformed.y);
 float cfWave = sin(cfPhase * 1.55);
 float cfSway = sin(cfPhase * 0.92);
 transformed.y += cfArm * cfWave * (0.044 + uCrowdExcite * 0.048);
@@ -916,14 +938,40 @@ transformed.x += cfUpper * cfSway * (0.045 + uCrowdExcite * 0.036)
 transformed.z += cfUpper * sin(cfPhase * 1.2) * (0.035 + uCrowdExcite * 0.04);
 #endif`
       );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vFloodLift;
+varying float vNormY;
+varying float vTintMask;
+varying float vInstHash;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+if (vTintMask > 0.5) {
+  // Crisp crew-neck collar + jersey chest band / stripe accent on matchday kits (zero extra geometry!)
+  if (vNormY > 0.745 && vNormY < 0.795) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), 0.52);
+  } else if (vInstHash > 0.38 && vNormY > 0.585 && vNormY < 0.655) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0), 0.42);
+  }
+}`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vFloodLift;`
+      );
   };
-  mat.customProgramCacheKey = () => 'crowd_fan_compact_lod_v1';
+  mat.customProgramCacheKey = () => 'crowd_fan_compact_lod_v2';
 }
 
 /**
- * Builds a crisp, single-draw-call volumetric 3D sculpted human spectator (~200 triangles)
- * for mid/upper stadium tiers so 2,000+ fans render at locked 60 FPS on mobile GPUs
- * with true 3D human silhouettes, club jersey tinting, natural skin/hair/jeans, and GPU waving.
+ * Builds a crisp, single-draw-call volumetric 3D sculpted human spectator (~210 triangles)
+ * with fuller stadium-jacket/jersey proportions and 4 natural poses:
+ *   0: Relaxed watching, 1: Clapping, 2: Holding club matchday scarf aloft, 3: One-arm fist pump.
  */
 function buildCompact3DFanLOD(poseIdx: number, targetHeight: number): ExtractedFanPart {
   const s = targetHeight / 1.82;
@@ -941,76 +989,114 @@ function buildCompact3DFanLOD(poseIdx: number, targetHeight: number): ExtractedF
     pieces.push({ mesh: m, color: new THREE.Color(hex), tintMask });
   };
 
-  const skinHex = ['#E8BA94', '#D49A6E', '#BA7D52'][poseIdx % 3];
-  const hairHex = ['#1C1714', '#382518', '#111827'][poseIdx % 3];
-  const pantsHex = ['#253A59', '#1F2937', '#4B4539'][poseIdx % 3];
-  const shoeHex = ['#DCE2EA', '#1E242E', '#CBD5E1'][poseIdx % 3];
+  const skinHex = ['#F0C5A2', '#DEAA82', '#C68B5F', '#E7B996'][poseIdx % 4];
+  const hairHex = ['#241C18', '#4A3222', '#1B2230', '#6B4F35'][poseIdx % 4];
+  const pantsHex = ['#334D73', '#2B3648', '#5E5647', '#3B485E'][poseIdx % 4];
+  const shoeHex = ['#E2E8F0', '#334155', '#F1F5F9', '#CBD5E1'][poseIdx % 4];
 
-  // Jersey upper torso + shoulder yoke + short sleeves (tinted per-instance to Home / Away / Casual!)
-  pushPiece(new THREE.CylinderGeometry(0.215, 0.17, 0.54, 6, 1, false), '#F8FAFC', 1.0, (m) => {
-    m.scale.set(1.12, 1, 0.68);
+  // Fuller athletic jersey / jacket upper torso + broad shoulder yoke (reads cleanly from 60-110m!)
+  pushPiece(new THREE.CylinderGeometry(0.255, 0.2, 0.56, 6, 1, false), '#FFFFFF', 1.0, (m) => {
+    m.scale.set(1.14, 1, 0.74);
     m.position.set(0, 1.15, 0);
   });
-  pushPiece(new THREE.CylinderGeometry(0.105, 0.105, 0.44, 5, 1, false), '#F1F5F9', 1.0, (m) => {
+  pushPiece(new THREE.CylinderGeometry(0.125, 0.125, 0.5, 5, 1, false), '#F8FAFC', 1.0, (m) => {
     m.rotation.z = Math.PI / 2;
     m.position.set(0, 1.37, 0);
   });
 
-  // Pelvis + jeans/trousers + sneakers
-  pushPiece(new THREE.CylinderGeometry(0.17, 0.18, 0.22, 5, 1, false), pantsHex, 0.0, (m) => {
-    m.scale.set(1.06, 1, 0.72);
+  // Pelvis + fuller jeans/trousers + sneakers
+  pushPiece(new THREE.CylinderGeometry(0.2, 0.205, 0.24, 5, 1, false), pantsHex, 0.0, (m) => {
+    m.scale.set(1.08, 1, 0.75);
     m.position.set(0, 0.8, 0);
   });
   for (const side of [-1, 1]) {
-    pushPiece(new THREE.CylinderGeometry(0.075, 0.058, 0.64, 5, 1, true), pantsHex, 0.0, (m) => {
-      m.position.set(side * 0.105, 0.42, 0.03);
+    pushPiece(new THREE.CylinderGeometry(0.088, 0.07, 0.64, 5, 1, true), pantsHex, 0.0, (m) => {
+      m.position.set(side * 0.115, 0.42, 0.03);
     });
-    pushPiece(new THREE.BoxGeometry(0.1, 0.11, 0.19), shoeHex, 0.0, (m) => {
-      m.position.set(side * 0.105, 0.055, 0.06);
+    pushPiece(new THREE.BoxGeometry(0.115, 0.115, 0.21), shoeHex, 0.0, (m) => {
+      m.position.set(side * 0.115, 0.058, 0.06);
     });
   }
 
-  // Neck, sculpted 3D head, hair cap
-  pushPiece(new THREE.CylinderGeometry(0.052, 0.064, 0.1, 4, 1, true), skinHex, 0.0, (m) => {
+  // Neck, readable 3D head, hair cap
+  pushPiece(new THREE.CylinderGeometry(0.058, 0.072, 0.1, 4, 1, true), skinHex, 0.0, (m) => {
     m.position.set(0, 1.48, 0);
   });
-  pushPiece(new THREE.SphereGeometry(0.135, 6, 4), skinHex, 0.0, (m) => {
-    m.scale.set(0.88, 1.08, 0.94);
-    m.position.set(0, 1.66, 0.01);
+  pushPiece(new THREE.SphereGeometry(0.146, 6, 4), skinHex, 0.0, (m) => {
+    m.scale.set(0.9, 1.08, 0.95);
+    m.position.set(0, 1.67, 0.01);
   });
-  pushPiece(new THREE.SphereGeometry(0.143, 6, 2, 0, Math.PI * 2, 0, Math.PI * 0.56), hairHex, 0.0, (m) => {
-    m.scale.set(0.9, 1.06, 0.96);
-    m.position.set(0, 1.68, 0.0);
+  pushPiece(new THREE.SphereGeometry(0.155, 6, 2, 0, Math.PI * 2, 0, Math.PI * 0.58), hairHex, 0.0, (m) => {
+    m.scale.set(0.92, 1.06, 0.97);
+    m.position.set(0, 1.69, 0.0);
   });
 
-  // Posed 3D sleeves + forearms (0: watching, 1: clapping, 2: cheering arms high!)
+  // 4 natural matchday poses:
+  // 0: Relaxed watching | 1: Clapping | 2: Holding club scarf aloft | 3: One-arm fist pump
   for (const side of [-1, 1]) {
     if (poseIdx === 2) {
-      pushPiece(new THREE.CylinderGeometry(0.062, 0.054, 0.24, 4, 1, true), '#F8FAFC', 1.0, (m) => {
-        m.position.set(side * 0.27, 1.49, 0.04);
-        m.rotation.set(-0.2, 0, -side * 0.34);
+      // Both arms lifting a stretched 3D club matchday scarf!
+      pushPiece(new THREE.CylinderGeometry(0.076, 0.064, 0.26, 4, 1, true), '#FFFFFF', 1.0, (m) => {
+        m.position.set(side * 0.29, 1.48, 0.06);
+        m.rotation.set(-0.24, 0, -side * 0.32);
       });
-      pushPiece(new THREE.CylinderGeometry(0.046, 0.038, 0.32, 4, 1, true), skinHex, 0.0, (m) => {
-        m.position.set(side * 0.34, 1.74, 0.07);
-        m.rotation.set(-0.15, 0, -side * 0.14);
+      pushPiece(new THREE.CylinderGeometry(0.056, 0.048, 0.3, 4, 1, true), skinHex, 0.0, (m) => {
+        m.position.set(side * 0.34, 1.72, 0.1);
+        m.rotation.set(-0.18, 0, -side * 0.1);
       });
+    } else if (poseIdx === 3) {
+      if (side === 1) {
+        // Right arm fist-pumping high!
+        pushPiece(new THREE.CylinderGeometry(0.076, 0.064, 0.26, 4, 1, true), '#FFFFFF', 1.0, (m) => {
+          m.position.set(0.3, 1.48, 0.05);
+          m.rotation.set(-0.22, 0, -0.36);
+        });
+        pushPiece(new THREE.CylinderGeometry(0.056, 0.048, 0.3, 4, 1, true), skinHex, 0.0, (m) => {
+          m.position.set(0.37, 1.73, 0.08);
+          m.rotation.set(-0.12, 0, -0.14);
+        });
+      } else {
+        // Left arm relaxed by chest/hip
+        pushPiece(new THREE.CylinderGeometry(0.076, 0.064, 0.26, 4, 1, true), '#FFFFFF', 1.0, (m) => {
+          m.position.set(-0.29, 1.24, 0.04);
+          m.rotation.set(0.2, 0, -0.16);
+        });
+        pushPiece(new THREE.CylinderGeometry(0.055, 0.046, 0.26, 4, 1, true), skinHex, 0.0, (m) => {
+          m.position.set(-0.26, 1.02, 0.12);
+          m.rotation.set(0.55, 0, 0.18);
+        });
+      }
     } else if (poseIdx === 1) {
-      pushPiece(new THREE.CylinderGeometry(0.062, 0.054, 0.24, 4, 1, true), '#F8FAFC', 1.0, (m) => {
-        m.position.set(side * 0.24, 1.27, 0.09);
-        m.rotation.set(0.58, 0, side * 0.26);
+      // Clapping in front of chest
+      pushPiece(new THREE.CylinderGeometry(0.076, 0.064, 0.26, 4, 1, true), '#FFFFFF', 1.0, (m) => {
+        m.position.set(side * 0.27, 1.26, 0.09);
+        m.rotation.set(0.56, 0, side * 0.26);
       });
-      pushPiece(new THREE.CylinderGeometry(0.046, 0.038, 0.28, 4, 1, true), skinHex, 0.0, (m) => {
-        m.position.set(side * 0.13, 1.26, 0.25);
+      pushPiece(new THREE.CylinderGeometry(0.055, 0.046, 0.27, 4, 1, true), skinHex, 0.0, (m) => {
+        m.position.set(side * 0.14, 1.26, 0.25);
         m.rotation.set(1.12, 0, -side * 0.52);
       });
     } else {
-      pushPiece(new THREE.CylinderGeometry(0.062, 0.054, 0.24, 4, 1, true), '#F8FAFC', 1.0, (m) => {
-        m.position.set(side * 0.26, 1.24, 0.02);
+      // Relaxed watching match
+      pushPiece(new THREE.CylinderGeometry(0.076, 0.064, 0.26, 4, 1, true), '#FFFFFF', 1.0, (m) => {
+        m.position.set(side * 0.29, 1.24, 0.02);
         m.rotation.set(0.14, 0, side * 0.14);
       });
-      pushPiece(new THREE.CylinderGeometry(0.046, 0.038, 0.28, 4, 1, true), skinHex, 0.0, (m) => {
-        m.position.set(side * 0.28, 0.99, 0.09);
+      pushPiece(new THREE.CylinderGeometry(0.055, 0.046, 0.28, 4, 1, true), skinHex, 0.0, (m) => {
+        m.position.set(side * 0.3, 0.99, 0.09);
         m.rotation.set(0.42, 0, side * 0.06);
+      });
+    }
+  }
+
+  // Real 3D club matchday scarf stretched between raised hands on Pose 2!
+  if (poseIdx === 2) {
+    pushPiece(new THREE.BoxGeometry(0.68, 0.115, 0.045), '#FFFFFF', 1.0, (m) => {
+      m.position.set(0, 1.88, 0.12);
+    });
+    for (const side of [-1, 1]) {
+      pushPiece(new THREE.BoxGeometry(0.075, 0.115, 0.046), '#F8FAFC', 0.0, (m) => {
+        m.position.set(side * 0.37, 1.88, 0.12);
       });
     }
   }
@@ -1046,8 +1132,8 @@ function buildCompact3DFanLOD(poseIdx: number, targetHeight: number): ExtractedF
       normArr[idx3] = norm.getX(i);
       normArr[idx3 + 1] = norm.getY(i);
       normArr[idx3 + 2] = norm.getZ(i);
-      // Subtle vertical AO gradient so shoulders & head pop naturally in 3D without PBR overhead
-      const ao = 0.78 + 0.24 * Math.max(0, Math.min(1, py / 1.78));
+      // Gentle vertical AO so legs sit grounded while torsos/scarves/faces stay bright and crisp
+      const ao = 0.84 + 0.18 * Math.max(0, Math.min(1, py / 1.78));
       colArr[idx3] = Math.min(1, p.color.r * ao);
       colArr[idx3 + 1] = Math.min(1, p.color.g * ao);
       colArr[idx3 + 2] = Math.min(1, p.color.b * ao);
@@ -1070,7 +1156,7 @@ function buildCompact3DFanLOD(poseIdx: number, targetHeight: number): ExtractedF
     envMap: null,
     reflectivity: 0,
   });
-  attachCompactLodCrowdShader(mat);
+  attachCompactLodCrowdShader(mat, targetHeight);
 
   markSharedAsset(merged);
   markSharedAsset(mat);
@@ -1090,7 +1176,7 @@ function getCachedCompact3DFanLODVariants(targetHeight: number): CrowdFanVariant
   const key = Math.round(targetHeight * 100);
   const existing = compactLodVariantsCache.get(key);
   if (existing) return existing;
-  const variants: CrowdFanVariant[] = [0, 1, 2].map((poseIdx) => ({
+  const variants: CrowdFanVariant[] = [0, 1, 2, 3].map((poseIdx) => ({
     role: 'casual' as CrowdFanRole,
     parts: [buildCompact3DFanLOD(poseIdx, targetHeight)],
   }));
@@ -1694,15 +1780,20 @@ export function createReal3DInstancedCrowd(params: {
       });
       const allGlbIndices = glbVariants.map((_, i) => i);
 
-      // Crisp jersey / casual top colors (used for tintable GLB fans and compact 3D LOD fans)
-      const homeCol = new THREE.Color(homeColor || '#2563EB').lerp(new THREE.Color('#FFFFFF'), 0.2);
-      const awayCol = new THREE.Color(awayColor || '#DC2626').lerp(new THREE.Color('#FFFFFF'), 0.2);
+      // Vibrant matchday supporter kits (primary + crisp white/club-accent alt shirts) + real-world streetwear
+      const homeCol = new THREE.Color(homeColor || '#2563EB').lerp(new THREE.Color('#FFFFFF'), 0.16);
+      const homeAltCol = new THREE.Color(homeColor || '#2563EB').lerp(new THREE.Color('#FFFFFF'), 0.78);
+      const awayCol = new THREE.Color(awayColor || '#DC2626').lerp(new THREE.Color('#FFFFFF'), 0.16);
+      const awayAltCol = new THREE.Color(awayColor || '#DC2626').lerp(new THREE.Color('#FFFFFF'), 0.76);
       const casualCols = [
-        new THREE.Color('#334155'),
-        new THREE.Color('#1E3454'),
-        new THREE.Color('#DDD9D0'),
-        new THREE.Color('#4E5B47'),
-        new THREE.Color('#64748B'),
+        new THREE.Color('#F1F5F9'), // Crisp white tee
+        new THREE.Color('#CBD5E1'), // Heather grey hoodie
+        new THREE.Color('#94A3B8'), // Light slate jacket
+        new THREE.Color('#D6B892'), // Warm camel/tan coat
+        new THREE.Color('#60A5FA'), // Light denim jacket
+        new THREE.Color('#64748B'), // Charcoal fleece
+        new THREE.Color('#FDE68A'), // Pale gold sweater
+        new THREE.Color('#E2E8F0'), // Off-white pullover
       ];
 
       interface CandidateSeat {
@@ -1850,11 +1941,19 @@ export function createReal3DInstancedCrowd(params: {
           chosenRole = roll < 0.64 ? 'home' : 'casual';
         }
 
+        const altKitRoll = (idx * 31 + 7) % 100;
+        const poseRoll = (idx * 37 + 13) % 100;
+        const compactPoseIdx = poseRoll < 44 ? 0 : poseRoll < 78 ? 1 : poseRoll < 90 ? 2 : 3;
+        const isScarfCheer = compactPoseIdx === 2;
         const color =
           chosenRole === 'home'
-            ? homeCol
+            ? isScarfCheer || altKitRoll < 68
+              ? homeCol
+              : homeAltCol
             : chosenRole === 'away'
-              ? awayCol
+              ? isScarfCheer || altKitRoll < 70
+                ? awayCol
+                : awayAltCol
               : casualCols[idx % casualCols.length];
 
         const spot: SeatSpot = {
@@ -1898,8 +1997,7 @@ export function createReal3DInstancedCrowd(params: {
           glbPartition[c.sideKey][chunkIdx][variantIdx].push(spot);
           glbPlaced++;
         } else {
-          const poseIdx = idx % compactVariants.length;
-          compactPartition[c.sideKey][chunkIdx][poseIdx].push(spot);
+          compactPartition[c.sideKey][chunkIdx][compactPoseIdx % compactVariants.length].push(spot);
         }
       }
 
