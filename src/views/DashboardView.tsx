@@ -259,24 +259,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_215px] items-stretch gap-2 overflow-hidden rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/88 via-[#09152b]/84 to-[#071124]/94 px-2 py-1.5 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:grid-cols-[minmax(0,1fr)_258px] sm:gap-2.5 sm:p-2 lg:grid-cols-[minmax(0,1fr)_315px]">
             {/* LEFT ZONE: Club Identity -> 4 Live Club Snapshot KPI Tiles -> Sponsor & Last Match Bar */}
             <div className="flex min-h-0 min-w-0 flex-col justify-between gap-1 overflow-hidden">
-              {/* Top Row: Club Shield + Full Unobstructed Club Name + Single-Row Status Pills + Dynasty T# */}
-              <div className="flex min-w-0 shrink-0 items-center justify-between gap-1.5 sm:gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
-                  <div className="shrink-0">
-                    <ClubShield
-                      shortCode={franchise.club.shortCode}
-                      primaryColor={franchise.club.primaryColor}
-                      secondaryColor={franchise.club.secondaryColor}
-                      crest={franchise.club.crest}
-                      size="sm"
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
+              {/* Top Block: Club Identity Header + Full-Width Status Tags Strip */}
+              <div className="min-w-0 shrink-0 space-y-1">
+                <div className="flex min-w-0 items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+                    <div className="shrink-0">
+                      <ClubShield
+                        shortCode={franchise.club.shortCode}
+                        primaryColor={franchise.club.primaryColor}
+                        secondaryColor={franchise.club.secondaryColor}
+                        crest={franchise.club.crest}
+                        size="sm"
+                      />
+                    </div>
                     <h2
                       data-i18n-ignore="true"
                       title={franchise.club.name}
-                      className={`truncate font-display font-black uppercase leading-none tracking-wide text-white drop-shadow ${
+                      className={`min-w-0 flex-1 truncate font-display font-black uppercase leading-none tracking-wide text-white drop-shadow ${
                         franchise.club.name.length > 26
                           ? 'text-sm sm:text-base lg:text-2xl'
                           : franchise.club.name.length > 16
@@ -286,62 +285,64 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     >
                       {franchise.club.name}
                     </h2>
-                    <div className="mt-0.5 flex flex-nowrap items-center gap-1 overflow-hidden text-[8.5px] sm:text-[9.5px]">
-                      <span className="shrink-0 rounded border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-extrabold uppercase leading-none text-sky-200">
-                        {activeConfig.shortName}
-                      </span>
-                      <span className="shrink-0 rounded border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num font-bold leading-none text-emerald-200">
-                        Board {board.confidence}%
-                      </span>
-                      <span className="hidden shrink-0 rounded border border-amber-400/30 bg-amber-500/15 px-1.5 py-0.5 font-mono-num font-bold leading-none text-amber-200 md:inline-block">
-                        {`+${activeDivision.prep?.attackBonus ?? 2}% ATT · +${activeDivision.prep?.defenseBonus ?? 2}% DEF`}
-                      </span>
-                      <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-bold leading-none ${pulse.meta.badgeClass}`}
-                        title={`Club Supporter Pulse (${pulse.state.score}/100) · Powered by Fan Plaza & winning runs`}
-                      >
-                        <Flame className="h-2.5 w-2.5 shrink-0" />
-                        <span className="truncate">{`Pulse: ${pulse.meta.shortLabel}`}</span>
-                      </span>
-                      {pulse.surgeActive && (
-                        <span
-                          className="inline-flex min-w-0 items-center gap-1 rounded border border-amber-300/65 bg-gradient-to-r from-amber-500/25 to-orange-500/25 px-1.5 py-0.5 font-extrabold leading-none text-amber-100"
-                          title={
-                            activeSurge.activeForSport
-                              ? `Cross-Sport Society Surge active from ${activeSurge.sourceSportName}: +${activeSurge.gateBonusPct}% Gate Income & +${pulse.crowdMomentumPct.toFixed(1)}% Home Momentum`
-                              : `Society Surge triggered by ${pulse.surgeSourceName} — boosting gate income & crowd momentum across all other divisions`
-                          }
-                        >
-                          <Zap className="h-2.5 w-2.5 shrink-0 text-amber-300" />
-                          <span className="truncate">
-                            {activeSurge.activeForSport
-                              ? `Surge +${activeSurge.gateBonusPct}%`
-                              : `Surge ${formatCountdown(pulse.surgeRemainingMs)}`}
-                          </span>
-                        </span>
-                      )}
-                    </div>
                   </div>
+
+                  {/* 1-Tap Dynasty / Trophy Museum / HoF Pill */}
+                  <button
+                    type="button"
+                    onClick={() => setHqTab('dynasty')}
+                    className={`relative shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[9.5px] font-black uppercase transition sm:gap-1.5 sm:px-2.5 sm:text-[10px] ${
+                      claimableAchievementsCount > 0
+                        ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-amber-100 shadow'
+                        : 'border-amber-400/40 bg-[#122242]/90 text-amber-200 hover:border-amber-300'
+                    }`}
+                  >
+                    <Crown className="h-3 w-3 text-amber-300 sm:h-3.5 sm:w-3.5" />
+                    <span>{`Dynasty T${dynasty.current.tier}`}</span>
+                    {claimableAchievementsCount > 0 && (
+                      <span className="flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-1 font-mono-num text-[8.5px] font-black text-slate-950">
+                        {claimableAchievementsCount}
+                      </span>
+                    )}
+                  </button>
                 </div>
 
-                {/* 1-Tap Dynasty / Trophy Museum / HoF Pill */}
-                <button
-                  type="button"
-                  onClick={() => setHqTab('dynasty')}
-                  className={`relative shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[9.5px] font-black uppercase transition sm:gap-1.5 sm:px-2.5 sm:text-[10px] ${
-                    claimableAchievementsCount > 0
-                      ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-amber-100 shadow'
-                      : 'border-amber-400/40 bg-[#122242]/90 text-amber-200 hover:border-amber-300'
-                  }`}
-                >
-                  <Crown className="h-3 w-3 text-amber-300 sm:h-3.5 sm:w-3.5" />
-                  <span>{`Dynasty T${dynasty.current.tier}`}</span>
-                  {claimableAchievementsCount > 0 && (
-                    <span className="flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-1 font-mono-num text-[8.5px] font-black text-slate-950">
-                      {claimableAchievementsCount}
+                {/* Full-Width Single-Row Status Tags (Zero horizontal clipping on Pulse/Board/Surge!) */}
+                <div className="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden text-[9px] sm:text-[9.5px]">
+                  <span className="shrink-0 rounded border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-extrabold uppercase leading-none text-sky-200">
+                    {activeConfig.shortName}
+                  </span>
+                  <span className="shrink-0 rounded border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num font-bold leading-none text-emerald-200">
+                    Board {board.confidence}%
+                  </span>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-bold leading-none ${pulse.meta.badgeClass}`}
+                    title={`Club Supporter Pulse (${pulse.state.score}/100) · Powered by Fan Plaza & winning runs`}
+                  >
+                    <Flame className="h-2.5 w-2.5 shrink-0" />
+                    <span>{`Pulse: ${pulse.meta.shortLabel}`}</span>
+                  </span>
+                  <span className="hidden shrink-0 rounded border border-amber-400/30 bg-amber-500/15 px-1.5 py-0.5 font-mono-num font-bold leading-none text-amber-200 lg:inline-block">
+                    {`+${activeDivision.prep?.attackBonus ?? 2}% ATT · +${activeDivision.prep?.defenseBonus ?? 2}% DEF`}
+                  </span>
+                  {pulse.surgeActive && (
+                    <span
+                      className="inline-flex min-w-0 items-center gap-1 rounded border border-amber-300/65 bg-gradient-to-r from-amber-500/25 to-orange-500/25 px-1.5 py-0.5 font-extrabold leading-none text-amber-100"
+                      title={
+                        activeSurge.activeForSport
+                          ? `Cross-Sport Society Surge active from ${activeSurge.sourceSportName}: +${activeSurge.gateBonusPct}% Gate Income & +${pulse.crowdMomentumPct.toFixed(1)}% Home Momentum`
+                          : `Society Surge triggered by ${pulse.surgeSourceName} — boosting gate income & crowd momentum across all other divisions`
+                      }
+                    >
+                      <Zap className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                      <span className="truncate">
+                        {activeSurge.activeForSport
+                          ? `Surge +${activeSurge.gateBonusPct}%`
+                          : `Surge ${formatCountdown(pulse.surgeRemainingMs)}`}
+                      </span>
                     </span>
                   )}
-                </button>
+                </div>
               </div>
 
               {/* Middle Band: 4 Interactive Club Snapshot KPI Tiles */}
