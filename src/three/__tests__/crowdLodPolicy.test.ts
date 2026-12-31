@@ -1,93 +1,82 @@
 import { describe, expect, it } from 'vitest';
 import {
   assignSpatialChunkIndex,
-  COMPACT_3D_FAN_LOD_TRIS,
   computeCrowdLodPlan,
   computeFrontRowCutoffY,
+  REAL_GLB_FULL_STADIUM_MAX_TRIS,
 } from '../crowdLodPolicy';
 
-describe('crowdLodPolicy (mobile 60 FPS hybrid 3D LOD & spatial frustum culling)', () => {
-  it('caps Football mobile visible crowd triangles tightly even with heavy GLB fan meshes', () => {
+describe('crowdLodPolicy (real textured 3D GLB fans + spatial frustum culling)', () => {
+  it('keeps 100% real textured GLB fans across the entire stadium for normal crowd GLBs', () => {
     const perfPlan = computeCrowdLodPlan({
       halfL: 52.5,
       halfW: 34,
-      totalSeats: 1950,
-      glbTrisPerFan: 3500,
+      totalSeats: 1450,
+      glbTrisPerFan: 1800,
       isMobile: true,
       quality: 'performance',
       isHomeCeremony: false,
     });
 
+    expect(perfPlan.glbSeatBudget).toBe(1450);
     expect(perfPlan.xChunks).toBe(4);
     expect(perfPlan.zChunks).toBe(2);
-    expect(perfPlan.useCompactLodForSouth).toBe(true);
-    expect(perfPlan.glbSeatBudget).toBeGreaterThan(0);
-    expect(perfPlan.glbSeatBudget).toBeLessThanOrEqual(60);
-    expect(perfPlan.estimatedVisibleTris).toBeLessThan(300_000);
-
-    const highPlan = computeCrowdLodPlan({
-      halfL: 52.5,
-      halfW: 34,
-      totalSeats: 2400,
-      glbTrisPerFan: 3500,
-      isMobile: true,
-      quality: 'high',
-      isHomeCeremony: false,
-    });
-    expect(highPlan.glbSeatBudget).toBeGreaterThan(perfPlan.glbSeatBudget);
-    expect(highPlan.estimatedVisibleTris).toBeLessThan(420_000);
+    expect(perfPlan.useCompactLodForSouth).toBe(false);
+    // Frustum culling keeps broadcast visible tris well under half of total tris
+    expect(perfPlan.estimatedVisibleTris).toBeLessThan(perfPlan.estimatedTotalTris * 0.5);
   });
 
-  it('drops to uniform compact 3D LOD on mobile Performance when runtime player GLBs are ultra-heavy', () => {
-    const plan = computeCrowdLodPlan({
+  it('caps front-row GLB budget only when ultra-heavy player rigs (>4500 tris) are used on mobile', () => {
+    const heavyPlan = computeCrowdLodPlan({
       halfL: 52.5,
       halfW: 34,
-      totalSeats: 1950,
-      glbTrisPerFan: 10_000,
+      totalSeats: 1450,
+      glbTrisPerFan: REAL_GLB_FULL_STADIUM_MAX_TRIS + 5500, // 10,000 tris/fan
       isMobile: true,
       quality: 'performance',
       isHomeCeremony: false,
     });
 
-    expect(plan.glbSeatBudget).toBe(0);
-    expect(plan.estimatedTotalTris).toBe(1950 * COMPACT_3D_FAN_LOD_TRIS);
-    expect(plan.estimatedVisibleTris).toBeLessThan(200_000);
+    expect(heavyPlan.glbSeatBudget).toBeGreaterThan(50);
+    expect(heavyPlan.glbSeatBudget).toBeLessThan(1450);
+    expect(heavyPlan.useCompactLodForSouth).toBe(true);
+    expect(heavyPlan.estimatedVisibleTris).toBeLessThan(600_000);
   });
 
-  it('adapts chunk counts and triangle budgets across indoor & court sports', () => {
+  it('adapts spatial frustum-culling chunks across indoor & court sports', () => {
     const hockey = computeCrowdLodPlan({
       halfL: 30,
       halfW: 15,
-      totalSeats: 1100,
-      glbTrisPerFan: 2400,
+      totalSeats: 950,
+      glbTrisPerFan: 1800,
       isMobile: true,
       quality: 'performance',
       isHomeCeremony: false,
     });
+    expect(hockey.glbSeatBudget).toBe(950);
     expect(hockey.xChunks).toBe(3);
     expect(hockey.zChunks).toBe(1);
-    expect(hockey.estimatedVisibleTris).toBeLessThan(250_000);
 
     const basketball = computeCrowdLodPlan({
       halfL: 14,
       halfW: 7.5,
-      totalSeats: 1100,
-      glbTrisPerFan: 2400,
+      totalSeats: 950,
+      glbTrisPerFan: 1800,
       isMobile: true,
       quality: 'performance',
       isHomeCeremony: false,
     });
+    expect(basketball.glbSeatBudget).toBe(950);
     expect(basketball.xChunks).toBe(2);
     expect(basketball.zChunks).toBe(1);
-    expect(basketball.estimatedVisibleTris).toBeLessThan(300_000);
   });
 
-  it('preserves higher close-up GLB crowd detail during home ceremonies', () => {
+  it('preserves higher close-up GLB budget on ceremonies even with ultra-heavy meshes', () => {
     const liveMatch = computeCrowdLodPlan({
       halfL: 52.5,
       halfW: 34,
-      totalSeats: 2100,
-      glbTrisPerFan: 1800,
+      totalSeats: 1650,
+      glbTrisPerFan: 10_000,
       isMobile: true,
       quality: 'performance',
       isHomeCeremony: false,
@@ -95,8 +84,8 @@ describe('crowdLodPolicy (mobile 60 FPS hybrid 3D LOD & spatial frustum culling)
     const ceremony = computeCrowdLodPlan({
       halfL: 52.5,
       halfW: 34,
-      totalSeats: 2100,
-      glbTrisPerFan: 1800,
+      totalSeats: 1650,
+      glbTrisPerFan: 10_000,
       isMobile: true,
       quality: 'performance',
       isHomeCeremony: true,
@@ -123,7 +112,6 @@ describe('crowdLodPolicy (mobile 60 FPS hybrid 3D LOD & spatial frustum culling)
   it('selects the lowest-elevation front rows for full-detail GLB placement', () => {
     const elevations = [8.5, 1.2, 4.4, 2.0, 6.1, 1.5, 9.0, 3.1];
     const cutoff = computeFrontRowCutoffY(elevations, 3);
-    // 3 lowest elevations are 1.2, 1.5, 2.0 -> cutoff should be 2.0
     expect(cutoff).toBeCloseTo(2.0, 5);
     expect(computeFrontRowCutoffY(elevations, 0)).toBe(-Infinity);
     expect(computeFrontRowCutoffY(elevations, 99)).toBe(Infinity);

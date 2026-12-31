@@ -719,18 +719,18 @@ async function sampleSeatsFromCustomArenaAsync(
     ? isFootball
       ? ceremonyMode
         ? isHighGfx
-          ? 2600
-          : 2100
+          ? 2100
+          : 1650
         : isHighGfx
-          ? 2400
-          : 1950
+          ? 1900
+          : 1450
       : ceremonyMode
         ? isHighGfx
-          ? 1500
-          : 1150
+          ? 1350
+          : 1000
         : isHighGfx
-          ? 1400
-          : 1100
+          ? 1250
+          : 950
     : isFootball
       ? ceremonyMode
         ? 4800

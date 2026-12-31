@@ -835,7 +835,7 @@ varying float vFloodLift;`
         `#include <begin_vertex>
 vClothMask = aClothMask;
 vClothColor = aClothColor;
-vFloodLift = 0.36 + 0.16 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
+vFloodLift = 0.24 + 0.12 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
 #ifdef USE_INSTANCING
 float cfSeed = instanceMatrix[3].x * 0.67 + instanceMatrix[3].z * 0.53 + instanceMatrix[3].y * 0.91;
 float cfPhase = uCrowdTime + cfSeed;
