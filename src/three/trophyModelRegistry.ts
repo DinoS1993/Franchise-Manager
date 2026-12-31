@@ -28,6 +28,9 @@ export interface TrophyModelResolution {
 
 const TROPHY_DIR = 'models/trophies';
 
+export const KNOCKOUT_CUP_TROPHY_GLB_PATH = `${TROPHY_DIR}/knockout_cup_trophy.glb`;
+export const LEGEND_TROPHY_GLB_PATH = `${TROPHY_DIR}/legend_trophy.glb`;
+
 const SPORT_TROPHY_FILES: Record<
   SportId | 'pvp',
   {
@@ -39,53 +42,53 @@ const SPORT_TROPHY_FILES: Record<
   }
 > = {
   football: {
-    league: `${TROPHY_DIR}/football_league.glb`,
-    cup: `${TROPHY_DIR}/football_cup.glb`,
+    league: `${TROPHY_DIR}/football_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     continental: `${TROPHY_DIR}/football_continental.glb`,
     accentHex: '#FBBF24',
   },
   womens_football: {
-    league: `${TROPHY_DIR}/womens_football_league.glb`,
-    cup: `${TROPHY_DIR}/womens_football_cup.glb`,
+    league: `${TROPHY_DIR}/womens_football_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     continental: `${TROPHY_DIR}/football_continental.glb`,
     accentHex: '#F59E0B',
   },
   basketball: {
-    league: `${TROPHY_DIR}/basketball_league.glb`,
-    cup: `${TROPHY_DIR}/basketball_cup.glb`,
-    continental: `${TROPHY_DIR}/basketball_cup.glb`,
+    league: `${TROPHY_DIR}/basketball_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
+    continental: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     accentHex: '#FB923C',
   },
   volleyball: {
-    league: `${TROPHY_DIR}/volleyball_league.glb`,
-    cup: `${TROPHY_DIR}/volleyball_cup.glb`,
+    league: `${TROPHY_DIR}/volleyball_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     accentHex: '#38BDF8',
   },
   handball: {
-    league: `${TROPHY_DIR}/handball_league.glb`,
-    cup: `${TROPHY_DIR}/handball_cup.glb`,
+    league: `${TROPHY_DIR}/handball_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     accentHex: '#34D399',
   },
   water_polo: {
-    league: `${TROPHY_DIR}/waterpolo_league.glb`,
-    cup: `${TROPHY_DIR}/waterpolo_cup.glb`,
+    league: `${TROPHY_DIR}/waterpolo_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     accentHex: '#22D3EE',
   },
   tennis: {
-    league: `${TROPHY_DIR}/tennis_major.glb`,
-    cup: `${TROPHY_DIR}/tennis_cup.glb`,
-    continental: `${TROPHY_DIR}/tennis_major.glb`,
+    league: `${TROPHY_DIR}/tennis_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
+    continental: `${TROPHY_DIR}/tennis_trophy.glb`,
     accentHex: '#A3E635',
   },
   ice_hockey: {
-    league: `${TROPHY_DIR}/hockey_cup.glb`,
-    cup: `${TROPHY_DIR}/hockey_cup.glb`,
+    league: `${TROPHY_DIR}/ice_hockey_trophy.glb`,
+    cup: KNOCKOUT_CUP_TROPHY_GLB_PATH,
     accentHex: '#E2E8F0',
   },
   pvp: {
-    league: `${TROPHY_DIR}/pvp_legend.glb`,
-    cup: `${TROPHY_DIR}/pvp_legend.glb`,
-    legend: `${TROPHY_DIR}/pvp_legend.glb`,
+    league: LEGEND_TROPHY_GLB_PATH,
+    cup: LEGEND_TROPHY_GLB_PATH,
+    legend: LEGEND_TROPHY_GLB_PATH,
     accentHex: '#FDE047',
   },
 };
@@ -123,17 +126,15 @@ export function resolveTrophyModelSpec(
     competitionType === 'continental'
       ? sportSpec.continental ?? sportSpec.cup
       : competitionType === 'legend'
-        ? sportSpec.legend ?? `${TROPHY_DIR}/pvp_legend.glb`
+        ? sportSpec.legend ?? LEGEND_TROPHY_GLB_PATH
         : competitionType === 'cup'
           ? sportSpec.cup
           : sportSpec.league;
 
   const metalTier = resolveTrophyMetalTier(competitionType, divisionTier);
   const candidates: string[] = [primaryPath];
-  if (sportId === 'womens_football') {
-    candidates.push(
-      competitionType === 'cup' ? `${TROPHY_DIR}/football_cup.glb` : `${TROPHY_DIR}/football_league.glb`
-    );
+  if (competitionType === 'continental') {
+    candidates.push(KNOCKOUT_CUP_TROPHY_GLB_PATH, sportSpec.league);
   }
   candidates.push(
     DEFAULT_TROPHY_GLB_PATH,
@@ -169,7 +170,8 @@ export interface LoadedTrophyModel {
 /**
  * Loads the first available trophy `.glb` from `TrophyModelRegistry`, auto-normalizing
  * bounding-box scale to `targetHeight` meters, grounding its base pivot flush on `y = 0`,
- * and applying tier-tuned metallic PBR accents when falling back to `default_trophy.glb`.
+ * preserving baked PBR textures on dedicated trophy models, and applying tier-tuned
+ * metallic PBR accents only when falling back to `default_trophy.glb`.
  */
 export async function loadTrophyFromRegistry(opts: {
   sportId: SportId | 'pvp';
@@ -194,7 +196,10 @@ export async function loadTrophyFromRegistry(opts: {
 
   if (!loadedGltf) return null;
 
-  const usedFallback = resolvedPath !== spec.primaryPath;
+  const usedFallback =
+    resolvedPath === DEFAULT_TROPHY_GLB_PATH ||
+    resolvedPath === BAKED_SET_PATHS.trophyPrimary ||
+    resolvedPath === BAKED_SET_PATHS.trophyFallback;
   const clone = loadedGltf.scene.clone(true);
   clone.updateMatrixWorld(true);
 
@@ -203,7 +208,9 @@ export async function loadTrophyFromRegistry(opts: {
   _trophyBox.getCenter(_trophyCenter);
 
   const safeHeight = Math.max(0.05, _trophySize.y);
-  const scale = targetHeight / safeHeight;
+  const maxHorizontalSpan = Math.max(0.05, _trophySize.x, _trophySize.z);
+  // Fit cleanly within target height while preventing wide shields/chalices from clipping horizontally
+  const scale = Math.min(targetHeight / safeHeight, (targetHeight * 1.15) / maxHorizontalSpan);
   clone.scale.setScalar(scale);
   clone.position.set(
     -_trophyCenter.x * scale,
@@ -217,16 +224,27 @@ export async function loadTrophyFromRegistry(opts: {
   clone.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const clonedMats = srcMats.map((m) => {
       const mat = m.clone() as THREE.MeshStandardMaterial;
       if (mat.isMeshStandardMaterial) {
-        mat.metalness = Math.max(mat.metalness ?? 0.75, metalProfile.metalness);
-        mat.roughness = Math.min(mat.roughness ?? 0.35, metalProfile.roughness);
-        mat.envMapIntensity = 1.48;
-        // Apply subtle tier metallic accent when reusing the default shared trophy model
-        if (usedFallback && !/base|wood|plinth|marble|stone|black/i.test(`${mesh.name} ${mat.name}`)) {
-          mat.color.lerp(_tintColor, spec.metalTier === 'gold' ? 0.25 : 0.45);
+        const hasBakedPbrMaps = Boolean(mat.map || mat.metalnessMap || mat.roughnessMap);
+        if (!usedFallback && hasBakedPbrMaps) {
+          // Preserve custom trophy's baked PBR maps (marble bases, crystal, gold/silver/rose-gold)
+          // while letting the studio / stadium environment map catch glossy highlights cleanly.
+          mat.envMapIntensity = 1.25;
+        } else if (!usedFallback) {
+          mat.envMapIntensity = 1.38;
+        } else {
+          // Apply subtle tier metallic accent when reusing the default shared fallback trophy model
+          mat.metalness = Math.max(mat.metalness ?? 0.75, metalProfile.metalness);
+          mat.roughness = Math.min(mat.roughness ?? 0.35, metalProfile.roughness);
+          mat.envMapIntensity = 1.48;
+          if (!/base|wood|plinth|marble|stone|black/i.test(`${mesh.name} ${mat.name}`)) {
+            mat.color.lerp(_tintColor, spec.metalTier === 'gold' ? 0.25 : 0.45);
+          }
         }
         mat.needsUpdate = true;
       }

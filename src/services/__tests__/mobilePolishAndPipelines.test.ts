@@ -46,19 +46,34 @@ describe('Phases 1–3: Mobile Juice, 3D Pipelines, Growth & Retention Services'
     expect(events[2].name).toBe('low_fps_fallback_2d');
   });
 
-  it('TrophyModelRegistry resolves sport/cup GLBs with deterministic default_trophy.glb fallback and metallic tiers', () => {
+  it('TrophyModelRegistry resolves all 10 custom sport/cup/legend GLBs with deterministic default_trophy.glb fallback', () => {
     const fbLeague = resolveTrophyModelSpec('football', 'league', 3);
-    expect(fbLeague.primaryPath).toBe('models/trophies/football_league.glb');
+    expect(fbLeague.primaryPath).toBe('models/trophies/football_trophy.glb');
     expect(fbLeague.candidatePaths).toContain(DEFAULT_TROPHY_GLB_PATH);
     expect(fbLeague.metalTier).toBe('gold');
 
+    const wfbLeague = resolveTrophyModelSpec('womens_football', 'league', 2);
+    expect(wfbLeague.primaryPath).toBe('models/trophies/womens_football_trophy.glb');
+
+    expect(resolveTrophyModelSpec('basketball', 'league', 1).primaryPath).toBe('models/trophies/basketball_trophy.glb');
+    expect(resolveTrophyModelSpec('volleyball', 'league', 1).primaryPath).toBe('models/trophies/volleyball_trophy.glb');
+    expect(resolveTrophyModelSpec('handball', 'league', 1).primaryPath).toBe('models/trophies/handball_trophy.glb');
+    expect(resolveTrophyModelSpec('water_polo', 'league', 1).primaryPath).toBe('models/trophies/waterpolo_trophy.glb');
+    expect(resolveTrophyModelSpec('tennis', 'league', 1).primaryPath).toBe('models/trophies/tennis_trophy.glb');
+    expect(resolveTrophyModelSpec('ice_hockey', 'league', 1).primaryPath).toBe('models/trophies/ice_hockey_trophy.glb');
+
     const fbCont = resolveTrophyModelSpec('football', 'continental', 2);
     expect(fbCont.primaryPath).toBe('models/trophies/football_continental.glb');
+    expect(fbCont.candidatePaths).toContain('models/trophies/knockout_cup_trophy.glb');
     expect(fbCont.metalTier).toBe('platinum');
 
     const hockeyCup = resolveTrophyModelSpec('ice_hockey', 'cup', 1);
-    expect(hockeyCup.primaryPath).toBe('models/trophies/hockey_cup.glb');
+    expect(hockeyCup.primaryPath).toBe('models/trophies/knockout_cup_trophy.glb');
     expect(hockeyCup.candidatePaths).toContain(DEFAULT_TROPHY_GLB_PATH);
+
+    const legend = resolveTrophyModelSpec('pvp', 'legend', 1);
+    expect(legend.primaryPath).toBe('models/trophies/legend_trophy.glb');
+    expect(legend.metalTier).toBe('platinum');
   });
 
   it('SportPlayerAnimator classifies 3-tier mixer distances and covers all 8 divisions in manifest', () => {

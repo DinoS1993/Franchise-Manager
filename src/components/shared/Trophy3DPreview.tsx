@@ -75,10 +75,13 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
 
     const envRT = createStudioEnvironment(renderer, scene, 1.05);
 
-    scene.add(new THREE.HemisphereLight('#F8FAFC', '#0F172A', 0.75));
-    const key = new THREE.DirectionalLight('#FFF7ED', 1.5);
+    scene.add(new THREE.HemisphereLight('#F8FAFC', '#0F172A', 0.85));
+    const key = new THREE.DirectionalLight('#FFF7ED', 1.55);
     key.position.set(2.5, 4.2, 3.0);
     scene.add(key);
+    const frontFill = new THREE.DirectionalLight('#E2E8F0', 0.65);
+    frontFill.position.set(-1.2, 1.4, 3.4);
+    scene.add(frontFill);
     const rim = new THREE.DirectionalLight('#FBBF24', 1.15);
     rim.position.set(-2.5, 2.8, -2.5);
     scene.add(rim);
@@ -119,7 +122,7 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
       sportId,
       competitionType,
       divisionTier,
-      targetHeight: 0.92,
+      targetHeight: 0.96,
     }).then((loaded) => {
       if (disposed || !loaded) return;
       mount.clear();

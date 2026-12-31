@@ -345,7 +345,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       sportId: payload.sportId,
       competitionType: payload.category,
       divisionTier: payload.tier ?? 1,
-      targetHeight: 0.95,
+      targetHeight: 1.12,
     }).then((loaded) => {
       if (disposed || !loaded) return;
       trophyMount.clear();
