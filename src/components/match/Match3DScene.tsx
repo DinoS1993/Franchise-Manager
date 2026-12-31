@@ -1630,7 +1630,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     // Floodlight Towers + Volumetric Glow Cones
     const pylonMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 });
     const lampHex =
-      theme === 'champions_gold' ? 0xfef08a : theme === 'cyber_arena' ? 0x38bdf8 : 0xffffff;
+      theme === 'champions_gold'
+        ? 0xfef08a
+        : theme === 'sunset_derby'
+          ? 0xfb923c
+          : theme === 'cyber_arena'
+            ? 0x38bdf8
+            : 0xffffff;
     const lampMat = new THREE.MeshBasicMaterial({ color: lampHex });
     const coneMat = new THREE.MeshBasicMaterial({
       color: lampHex,

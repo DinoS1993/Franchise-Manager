@@ -28,7 +28,7 @@ export type TransitionStyle = 'possession' | 'balanced' | 'counter';
 export type LiveShoutType = 'push_forward' | 'tighten_up' | 'calm_control' | 'demand_more';
 export type TeamTalkType = 'expect_win' | 'no_pressure' | 'for_the_fans' | 'stay_disciplined';
 export type MatchFormat = 'timed_periods' | 'sets' | 'club_tie';
-export type StadiumThemeId = 'classic_night' | 'champions_gold' | 'cyber_arena';
+export type StadiumThemeId = 'classic_night' | 'champions_gold' | 'cyber_arena' | 'sunset_derby';
 
 export type AthleteRarity = 'bronze' | 'silver' | 'gold' | 'elite' | 'world_class' | 'legend';
 
@@ -433,6 +433,9 @@ export interface SeasonPassState {
   premiumUnlocked: boolean;
   claimedFreeTiers: number[];
   claimedPremiumTiers: number[];
+  bonusVaultsClaimed?: number;
+  prestigeCrestUnlocked?: boolean;
+  seasonBannerUnlocked?: boolean;
 }
 
 export interface TrophyEntry {
@@ -792,6 +795,8 @@ export interface DailyState {
   loginClaimed: boolean;
   adsWatchedToday: number;
   energyAdsWatchedToday?: number;
+  adCardClaimsToday?: Partial<Record<RewardedAdType, number>>;
+  claimedAdMilestones?: number[];
   maxAdsPerDay: number;
   drawFrenzyPlayedDayKey?: string;
   quests: DailyQuest[];
@@ -805,6 +810,10 @@ export interface VipState {
   theme: StadiumThemeId;
   cosmeticsUnlocked?: boolean;
   extraTacticalSlots?: number;
+  ownedCosmetics?: StoreSkuId[];
+  crestFrame?: 'default' | 'prestige_gold';
+  trophyPedestal?: 'default' | 'obsidian_gold';
+  heritagePinstripeEquipped?: boolean;
 }
 
 export interface PvpMatchLog {
@@ -876,6 +885,8 @@ export type StoreSkuId =
   | 'season_pass_premium'
   | 'club_identity_cosmetics'
   | 'academy_scout_tickets'
+  | 'prodigy_academy_contract'
+  | 'elite_youth_trialist'
   | 'star_signing_pack'
   | 'wonderkid_pack'
   | 'supplies_mega_kit'
@@ -885,7 +896,16 @@ export type StoreSkuId =
   | 'bundle_campus_starter'
   | 'pack_energy_medical'
   | 'theme_champions_gold'
-  | 'theme_cyber_arena';
+  | 'theme_cyber_arena'
+  | 'theme_sunset_derby'
+  | 'cosmetic_obsidian_pedestal'
+  | 'cosmetic_heritage_pinstripe';
+
+export interface StoreSeasonCaps {
+  seasonKey: number;
+  prodigyContractsBought: number;
+  eliteTrialistsBought: number;
+}
 
 export interface HallOfFameEntry {
   id: string;
@@ -1124,6 +1144,8 @@ export interface FranchiseState {
   staffMarket?: StaffCandidate[];
   sponsorOffers?: SponsorOffer[];
   seasonPass?: SeasonPassState;
+  storeSeasonCaps?: StoreSeasonCaps;
+  campusRushCharges?: number;
   trophies?: TrophyEntry[];
   claimedAchievementIds?: string[];
   activeDilemma?: ManagerDilemma | null;

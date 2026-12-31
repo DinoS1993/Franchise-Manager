@@ -843,6 +843,16 @@ export function startNextSeason(
 
   const honor = buildSeasonHonorArchiveEntry(summary, division.divisionTier, now);
   const nextArchive = [honor, ...(state.seasonHonorsArchive ?? [])].slice(0, 24);
+  const nextSeasonNum = division.season + 1;
+  const prevCaps = state.storeSeasonCaps;
+  const nextStoreSeasonCaps =
+    !prevCaps || nextSeasonNum > prevCaps.seasonKey
+      ? {
+          seasonKey: nextSeasonNum,
+          prodigyContractsBought: 0,
+          eliteTrialistsBought: 0,
+        }
+      : prevCaps;
 
   return {
     ok: true,
@@ -851,6 +861,7 @@ export function startNextSeason(
       ...state,
       treasury: state.treasury + summary.prizeMoney,
       prestige: state.prestige + summary.prestigeBonus,
+      storeSeasonCaps: nextStoreSeasonCaps,
       seasonHonorsArchive: nextArchive,
       sports: {
         ...state.sports,

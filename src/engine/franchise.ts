@@ -7,6 +7,7 @@ import type {
   PublicClubSnapshot,
   SportDivisionState,
   SportId,
+  StoreSkuId,
   TacticStyle,
 } from '../types/game';
 import { getLineupAverageRating, inferOriginForAthlete, trainAthlete } from './athlete';
@@ -290,6 +291,47 @@ export function migrateFranchiseState(
     athlete: { ...h.athlete, name: sanitizeLegacyPersonName(h.athlete.name) },
   }));
 
+  const rawPass = raw.seasonPass ?? createInitialSeasonPass();
+  const migratedPass = {
+    ...rawPass,
+    bonusVaultsClaimed: rawPass.bonusVaultsClaimed ?? 0,
+    prestigeCrestUnlocked: rawPass.prestigeCrestUnlocked ?? false,
+    seasonBannerUnlocked: rawPass.seasonBannerUnlocked ?? false,
+  };
+  const rawVip = raw.vip ?? createInitialVip();
+  const seededOwnedCosmetics = new Set<StoreSkuId>(rawVip.ownedCosmetics ?? []);
+  if (rawVip.theme === 'champions_gold') seededOwnedCosmetics.add('theme_champions_gold');
+  if (rawVip.theme === 'cyber_arena') seededOwnedCosmetics.add('theme_cyber_arena');
+  if (rawVip.theme === 'sunset_derby') seededOwnedCosmetics.add('theme_sunset_derby');
+  if (rawVip.trophyPedestal === 'obsidian_gold') seededOwnedCosmetics.add('cosmetic_obsidian_pedestal');
+  if (rawVip.heritagePinstripeEquipped) seededOwnedCosmetics.add('cosmetic_heritage_pinstripe');
+  const migratedVip = {
+    ...rawVip,
+    ownedCosmetics: Array.from(seededOwnedCosmetics),
+    crestFrame: rawVip.crestFrame ?? (migratedPass.prestigeCrestUnlocked ? 'prestige_gold' : 'default'),
+    trophyPedestal: rawVip.trophyPedestal ?? 'default',
+    heritagePinstripeEquipped: rawVip.heritagePinstripeEquipped ?? false,
+  };
+  const rawDaily = raw.daily ?? createInitialDaily(now);
+  const migratedDaily = {
+    ...rawDaily,
+    adCardClaimsToday: rawDaily.adCardClaimsToday ?? {},
+    claimedAdMilestones: rawDaily.claimedAdMilestones ?? [],
+  };
+  const maxDivisionSeason = Math.max(
+    1,
+    migratedPass.seasonNumber,
+    ...Object.values(nextSports).map((d) => d?.season ?? 1)
+  );
+  const migratedSeasonCaps =
+    raw.storeSeasonCaps && raw.storeSeasonCaps.seasonKey >= maxDivisionSeason
+      ? raw.storeSeasonCaps
+      : {
+          seasonKey: maxDivisionSeason,
+          prodigyContractsBought: raw.storeSeasonCaps?.prodigyContractsBought ?? 0,
+          eliteTrialistsBought: raw.storeSeasonCaps?.eliteTrialistsBought ?? 0,
+        };
+
   const migrated: FranchiseState = {
     ...raw,
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
@@ -305,7 +347,9 @@ export function migrateFranchiseState(
       raw.sponsorOffers && raw.sponsorOffers.length > 0
         ? raw.sponsorOffers
         : generateSponsorOffers(raw.prestige, commLvl),
-    seasonPass: raw.seasonPass ?? createInitialSeasonPass(),
+    seasonPass: migratedPass,
+    storeSeasonCaps: migratedSeasonCaps,
+    campusRushCharges: raw.campusRushCharges ?? 0,
     trophies: raw.trophies ?? [],
     hallOfFame: sanitizedHof,
     legacyMonumentLevel: raw.legacyMonumentLevel ?? 0,
@@ -324,8 +368,8 @@ export function migrateFranchiseState(
     inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
     board: raw.board ?? createInitialBoard(),
     energy: raw.energy ?? createInitialEnergy(now),
-    daily: raw.daily ?? createInitialDaily(now),
-    vip: raw.vip ?? createInitialVip(),
+    daily: migratedDaily,
+    vip: migratedVip,
     pvp: raw.pvp ?? createInitialPvpRecord(),
     devFastMode: typeof raw.devFastMode === 'boolean' ? raw.devFastMode : false,
     facilities: nextFacilities,

@@ -580,6 +580,7 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                     sportId={selectedSlot.spec.sportId}
                     category={selectedSlot.spec.category}
                     divisionTier={selectedSlot.highestTier ?? 1}
+                    pedestalStyle={franchise.vip.trophyPedestal}
                     fallbackImageUrl={selectedSlot.spec.imageUrl}
                     alt={selectedSlot.spec.officialName}
                     className="relative z-10 h-full w-full"

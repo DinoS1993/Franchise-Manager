@@ -119,7 +119,7 @@ export const PATTERN_REGISTRY: PatternSpec[] = [
   { id: 'avg_cond_pct', regex: /^Avg Cond: (\d+)%$/i },
   { id: 'att_def_mods', regex: /^ATT ([+-]?\d+) · DEF ([+-]?\d+)$/i },
   { id: 'bench_swap_hint', regex: /^Bench \((\d+)\) — Tap starter on pitch then tap bench player to swap$/i },
-  { id: 'apply_red_med_kit', regex: /^Apply Red Medical Kit to Full (.+?) Squad \(\+14% Cond, \+10% Morale\)$/i },
+  { id: 'apply_red_med_kit', regex: /^Apply (?:Red Medical Kit|Med-Lab Pack) to Full (.+?) Squad \(\+14% Cond(?:, \+10% Morale)?\)$/i },
 
   // Market & Store
   { id: 'pot_val', regex: /^POT (\d+)$/i },
@@ -129,6 +129,7 @@ export const PATTERN_REGISTRY: PatternSpec[] = [
   { id: 'season_battle_pass_xp', regex: /^Season (\d+) Battle Pass · (\d+) XP Earned$/i },
   { id: 'n_club_tokens', regex: /^(\d+) Club Tokens$/i },
   { id: 'ads_today_xy', regex: /^Ads Today: (\d+)\/(\d+)$/i },
+  { id: 'ads_left_today', regex: /^(\d+) Left Today$/i },
 
   // Economy, rewards & requirements
   { id: 'plus_cash', regex: /^\+€([\d,.]+[kM]?) Cash$/ },
@@ -138,8 +139,8 @@ export const PATTERN_REGISTRY: PatternSpec[] = [
   { id: 'plus_prestige', regex: /^\+(\d+) Prestige$/ },
   { id: 'plus_dynasty_pts', regex: /^\+(\d+) Dynasty Pts$/ },
   { id: 'plus_pass_xp', regex: /^\+(\d+) (?:Season )?Pass XP$/ },
-  { id: 'plus_rest_packs', regex: /^\+(\d+) Rest Packs?$/ },
-  { id: 'plus_morale_packs', regex: /^\+(\d+) Morale Packs?$/ },
+  { id: 'plus_rest_packs', regex: /^\+(\d+) (?:Rest Packs?|Recovery Kits?)$/ },
+  { id: 'plus_morale_packs', regex: /^\+(\d+) (?:Morale Packs?|Morale Boosts?)$/ },
   { id: 'need_treasury', regex: /^Need €([\d,.]+) treasury\.$/ },
   { id: 'requires_fac_lv', regex: /^Requires (.+?) Lv\.(\d+) first\.$/ },
   { id: 'already_max_lv', regex: /^(.+?) is already at Max Lv\.(\d+)\.$/ },

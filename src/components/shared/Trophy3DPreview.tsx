@@ -19,6 +19,7 @@ interface Trophy3DPreviewProps {
   sportId: SportId | 'pvp';
   category: TrophyCategory;
   divisionTier?: number;
+  pedestalStyle?: 'default' | 'obsidian_gold';
   fallbackImageUrl: string;
   alt: string;
   className?: string;
@@ -34,6 +35,7 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
   sportId,
   category,
   divisionTier = 1,
+  pedestalStyle = 'default',
   fallbackImageUrl,
   alt,
   className = 'h-full w-full',
@@ -86,29 +88,43 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
     rim.position.set(-2.5, 2.8, -2.5);
     scene.add(rim);
 
-    // Sleek museum pedestal plinth
+    // Sleek museum pedestal plinth (upgrades to Obsidian Gold when equipped from Token Boutique)
+    const isObsidianGold = pedestalStyle === 'obsidian_gold';
     const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.48, 0.12, 28),
+      new THREE.CylinderGeometry(0.42, 0.48, 0.12, isObsidianGold ? 8 : 28),
       new THREE.MeshStandardMaterial({
-        color: '#0F172A',
-        metalness: 0.75,
-        roughness: 0.25,
+        color: isObsidianGold ? '#05070E' : '#0F172A',
+        metalness: isObsidianGold ? 0.88 : 0.75,
+        roughness: isObsidianGold ? 0.14 : 0.25,
       })
     );
     pedestal.position.y = -0.06;
     scene.add(pedestal);
 
     const pedestalRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.43, 0.014, 10, 36),
+      new THREE.TorusGeometry(0.43, isObsidianGold ? 0.02 : 0.014, 10, 36),
       new THREE.MeshStandardMaterial({
-        color: '#FBBF24',
-        metalness: 0.92,
-        roughness: 0.18,
+        color: isObsidianGold ? '#FDE047' : '#FBBF24',
+        metalness: 0.94,
+        roughness: 0.15,
       })
     );
     pedestalRing.rotation.x = Math.PI / 2;
     pedestalRing.position.y = 0.0;
     scene.add(pedestalRing);
+    if (isObsidianGold) {
+      const lowerGoldRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.48, 0.016, 10, 36),
+        new THREE.MeshStandardMaterial({
+          color: '#F59E0B',
+          metalness: 0.92,
+          roughness: 0.18,
+        })
+      );
+      lowerGoldRing.rotation.x = Math.PI / 2;
+      lowerGoldRing.position.y = -0.11;
+      scene.add(lowerGoldRing);
+    }
 
     const mount = new THREE.Group();
     scene.add(mount);
@@ -196,7 +212,7 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
       window.removeEventListener('pointerup', onPointerUp);
       disposeSceneResources({ renderer, scene, envRT, rafId });
     };
-  }, [sportId, category, divisionTier]);
+  }, [sportId, category, divisionTier, pedestalStyle]);
 
   if (failedWebGL) {
     return (

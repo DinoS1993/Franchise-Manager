@@ -362,14 +362,14 @@ export interface LoadCustomArenaParams {
 
 export function resolveOutdoorTimeOfDay(theme?: StadiumThemeId, explicit?: OutdoorTimeOfDay): OutdoorTimeOfDay {
   if (explicit) return explicit;
-  if (theme === 'champions_gold') return 'dusk';
+  if (theme === 'champions_gold' || theme === 'sunset_derby') return 'dusk';
   if (theme === 'classic_night' || theme === 'cyber_arena') return 'night';
   return 'day';
 }
 
 export function resolveTennisSurface(theme?: StadiumThemeId, explicit?: TennisSurfacePreset): TennisSurfacePreset {
   if (explicit) return explicit;
-  if (theme === 'champions_gold') return 'clay';
+  if (theme === 'champions_gold' || theme === 'sunset_derby') return 'clay';
   if (theme === 'cyber_arena') return 'hard';
   return 'hard';
 }

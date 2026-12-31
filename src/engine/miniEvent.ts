@@ -44,8 +44,8 @@ export function generateDrawFrenzyCards(
   const rewardPool: DrawFrenzyReward[] = [
     { kind: 'cash', amount: cashVal, label: `+€${Math.round(cashVal / 1000)}k Cash` },
     { kind: 'tokens', amount: tokenVal, label: `+${tokenVal} Club Tokens` },
-    { kind: 'rest', amount: packVal, label: `+${packVal} Rest Pack${packVal > 1 ? 's' : ''}` },
-    { kind: 'morale', amount: packVal, label: `+${packVal} Morale Pack${packVal > 1 ? 's' : ''}` },
+    { kind: 'rest', amount: packVal, label: `+${packVal} Recovery Kit${packVal > 1 ? 's' : ''}` },
+    { kind: 'morale', amount: packVal, label: `+${packVal} Morale Boost${packVal > 1 ? 's' : ''}` },
     { kind: 'xp', amount: xpVal, label: `+${xpVal} Pass XP` },
   ];
 

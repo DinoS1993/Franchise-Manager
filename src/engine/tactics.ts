@@ -872,7 +872,7 @@ export function applyPostMatchAvailability(
           injuryLabel: label,
         };
         alerts.push(
-          `Medical Report: ${a.name} suffered a ${label} (out ${matchesOut} match${matchesOut > 1 ? 'es' : ''}) — heal instantly with a Medical Kit.`
+          `Medical Report: ${a.name} suffered a ${label} (out ${matchesOut} match${matchesOut > 1 ? 'es' : ''}) — heal instantly with a Med-Lab Pack.`
         );
       }
     }

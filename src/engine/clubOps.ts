@@ -14,8 +14,10 @@ import type {
   SuppliesInventory,
   TrainingPrepState,
   TransferAuctionItem,
+  YouthProspect,
 } from '../types/game';
 import { generateAthlete, getLineupAverageRating } from './athlete';
+import { assignTraitsForAthlete } from './clubDepthPhase2';
 import { getEffectiveAthleteStats } from './playerDepth';
 import { clamp, createId, createRng, type Rng } from './rng';
 import {
@@ -332,6 +334,13 @@ export function getDynastyRank(state: FranchiseState): {
   return { score, current, progressPct };
 }
 
+export interface HighPotContractSpec {
+  label: string;
+  potMin: number;
+  potMax: number;
+  guaranteeTrait: boolean;
+}
+
 export interface SeasonPassTierReward {
   tier: number;
   xpRequired: number;
@@ -339,20 +348,139 @@ export interface SeasonPassTierReward {
   freeCash?: number;
   freeTokens?: number;
   freeRestPacks?: number;
+  freeMoralePacks?: number;
+  freeScoutTickets?: number;
+  freeBanner?: boolean;
   premiumLabel: string;
   premiumCash?: number;
   premiumTokens?: number;
-  premiumPacks?: number;
-  premiumStarOvr?: number;
+  premiumRestPacks?: number;
+  premiumMoralePacks?: number;
+  premiumMedicalKits?: number;
+  premiumScoutTickets?: number;
+  premiumCrestFrame?: boolean;
+  premiumProspectContract?: HighPotContractSpec;
 }
 
+export const SEASON_PASS_MAX_XP = 4_500;
+export const SEASON_PASS_BONUS_VAULT_STEP_XP = 500;
+
 export const SEASON_PASS_TIERS: SeasonPassTierReward[] = [
-  { tier: 1, xpRequired: 100, freeLabel: '€100k Cash', freeCash: 100_000, premiumLabel: '+40 Tokens & 4 Green Packs', premiumTokens: 40, premiumPacks: 4 },
-  { tier: 2, xpRequired: 250, freeLabel: '3 Green Rest Packs', freeRestPacks: 3, premiumLabel: '+€300k Cash', premiumCash: 300_000 },
-  { tier: 3, xpRequired: 450, freeLabel: '+15 Club Tokens', freeTokens: 15, premiumLabel: '+60 Tokens & 4 Packs', premiumTokens: 60, premiumPacks: 4 },
-  { tier: 4, xpRequired: 700, freeLabel: '€200k Cash', freeCash: 200_000, premiumLabel: '76+ OVR Star Signing', premiumStarOvr: 77 },
-  { tier: 5, xpRequired: 1000, freeLabel: '+25 Club Tokens', freeTokens: 25, premiumLabel: '+€500k & +80 Tokens', premiumCash: 500_000, premiumTokens: 80 },
-  { tier: 6, xpRequired: 1400, freeLabel: '5 Green Rest Packs', freeRestPacks: 5, premiumLabel: '82+ OVR Elite Superstar', premiumStarOvr: 83 },
+  {
+    tier: 1,
+    xpRequired: 100,
+    freeLabel: '€100k Cash',
+    freeCash: 100_000,
+    premiumLabel: '+30 Tokens & 3 Recovery Kits',
+    premiumTokens: 30,
+    premiumRestPacks: 3,
+  },
+  {
+    tier: 2,
+    xpRequired: 250,
+    freeLabel: '3× Recovery Kits',
+    freeRestPacks: 3,
+    premiumLabel: '+€250k Cash',
+    premiumCash: 250_000,
+  },
+  {
+    tier: 3,
+    xpRequired: 450,
+    freeLabel: '+15 Club Tokens',
+    freeTokens: 15,
+    premiumLabel: '+45 Tokens & 2 Morale Boosts',
+    premiumTokens: 45,
+    premiumMoralePacks: 2,
+  },
+  {
+    tier: 4,
+    xpRequired: 700,
+    freeLabel: '2× Morale Boosts',
+    freeMoralePacks: 2,
+    premiumLabel: '1× Academy Scout Ticket',
+    premiumScoutTickets: 1,
+  },
+  {
+    tier: 5,
+    xpRequired: 1000,
+    freeLabel: '€200k Cash',
+    freeCash: 200_000,
+    premiumLabel: '+€350k & 2 Med-Lab Packs',
+    premiumCash: 350_000,
+    premiumMedicalKits: 2,
+  },
+  {
+    tier: 6,
+    xpRequired: 1400,
+    freeLabel: '4× Recovery Kits',
+    freeRestPacks: 4,
+    premiumLabel: 'Rising Prospect (U19 · 84–88 POT)',
+    premiumProspectContract: {
+      label: 'Rising Prospect Contract',
+      potMin: 84,
+      potMax: 88,
+      guaranteeTrait: false,
+    },
+  },
+  {
+    tier: 7,
+    xpRequired: 1850,
+    freeLabel: '+20 Club Tokens',
+    freeTokens: 20,
+    premiumLabel: '+60 Tokens & 4 Recovery Kits',
+    premiumTokens: 60,
+    premiumRestPacks: 4,
+  },
+  {
+    tier: 8,
+    xpRequired: 2350,
+    freeLabel: '€300k Cash',
+    freeCash: 300_000,
+    premiumLabel: '2× Academy Scout Tickets',
+    premiumScoutTickets: 2,
+  },
+  {
+    tier: 9,
+    xpRequired: 2900,
+    freeLabel: '3× Morale Boosts',
+    freeMoralePacks: 3,
+    premiumLabel: 'Prestige Crest Frame & +€400k',
+    premiumCrestFrame: true,
+    premiumCash: 400_000,
+  },
+  {
+    tier: 10,
+    xpRequired: 3450,
+    freeLabel: '+25 Club Tokens',
+    freeTokens: 25,
+    premiumLabel: '+75 Tokens & 3 Med-Lab Packs',
+    premiumTokens: 75,
+    premiumMedicalKits: 3,
+  },
+  {
+    tier: 11,
+    xpRequired: 4000,
+    freeLabel: '5× Recovery Kits & €350k',
+    freeRestPacks: 5,
+    freeCash: 350_000,
+    premiumLabel: '+90 Tokens & 5 Recovery Kits',
+    premiumTokens: 90,
+    premiumRestPacks: 5,
+  },
+  {
+    tier: 12,
+    xpRequired: 4500,
+    freeLabel: '1× Academy Scout Ticket & Club Banner',
+    freeScoutTickets: 1,
+    freeBanner: true,
+    premiumLabel: 'Generational Wonderkid (88–94 POT + Trait)',
+    premiumProspectContract: {
+      label: 'Generational Wonderkid Contract',
+      potMin: 88,
+      potMax: 94,
+      guaranteeTrait: true,
+    },
+  },
 ];
 
 export function createInitialSupplies(): SuppliesInventory {
@@ -385,6 +513,9 @@ export function createInitialSeasonPass(): SeasonPassState {
     premiumUnlocked: false,
     claimedFreeTiers: [],
     claimedPremiumTiers: [],
+    bonusVaultsClaimed: 0,
+    prestigeCrestUnlocked: false,
+    seasonBannerUnlocked: false,
   };
 }
 
@@ -401,13 +532,168 @@ export function addSeasonPassXp(state: FranchiseState, xpGain: number): Franchis
   };
 }
 
+/**
+ * Generates `count` YouthProspect reports scaled cleanly to the target division's current OVR.
+ */
+export function createDivisionYouthProspects(
+  state: FranchiseState,
+  sportId: SportId,
+  count: number,
+  now: number,
+  rng: Rng = createRng()
+): YouthProspect[] {
+  const div = state.sports[sportId];
+  const rosterAvg =
+    div && div.roster.length > 0
+      ? Math.round(div.roster.reduce((sum, a) => sum + a.overall, 0) / div.roster.length)
+      : 58;
+  const tierCeiling = clamp(rosterAvg + 2, 54, 76);
+  const tierFloor = clamp(rosterAvg - 4, 48, tierCeiling - 2);
+  return Array.from({ length: Math.max(1, count) }, () => {
+    const athlete = generateAthlete({
+      sportId,
+      targetOverall: rng.int(tierFloor, tierCeiling),
+      age: rng.int(17, 19),
+      potentialBoost: rng.int(12, 18),
+      rng,
+    });
+    return {
+      id: createId('pros', rng),
+      athlete,
+      scoutedAt: now,
+      signingFee: Math.round((athlete.marketValue * 0.2) / 1000) * 1000,
+    };
+  });
+}
+
+/**
+ * Generates a U19 High-POT contract athlete whose starting OVR matches the chosen division's
+ * current average rating (preventing pay-to-win instant OVR spikes) with a guaranteed POT range
+ * and optional guaranteed Athlete Trait.
+ */
+export function generateHighPotContractAthlete(
+  state: FranchiseState,
+  sportId: SportId,
+  opts: { potMin: number; potMax: number; guaranteeTrait?: boolean },
+  rng: Rng = createRng()
+): Athlete {
+  const div = state.sports[sportId];
+  const rosterAvg =
+    div && div.roster.length > 0
+      ? Math.round(div.roster.reduce((sum, a) => sum + a.overall, 0) / div.roster.length)
+      : 58;
+  const targetOverall = clamp(rosterAvg + rng.int(-2, 1), 50, 82);
+  const rolledPot = clamp(rng.int(opts.potMin, opts.potMax), Math.min(95, targetOverall + 6), 95);
+  const athlete = generateAthlete({
+    sportId,
+    targetOverall,
+    age: rng.int(17, 19),
+    potentialBoost: Math.max(6, rolledPot - targetOverall),
+    rng,
+  });
+  athlete.potential = rolledPot;
+  athlete.condition = 100;
+  athlete.morale = 94;
+  athlete.satisfaction = 92;
+  if (athlete.contract) {
+    athlete.contract = { ...athlete.contract, rolePromise: 'prospect' };
+  }
+  const traits = assignTraitsForAthlete(athlete, rng);
+  if (opts.guaranteeTrait && traits.length === 0) {
+    athlete.traits = ['big_match_temperament'];
+  } else if (traits.length > 0) {
+    athlete.traits = traits;
+  }
+  return athlete;
+}
+
+export interface SeasonPassBonusVaultInfo {
+  unlockedCount: number;
+  claimedCount: number;
+  availableCount: number;
+  nextVaultXp: number;
+  progressInStep: number;
+  stepXp: number;
+  nextRewardLabel: string;
+}
+
+const BONUS_VAULT_REWARDS = [
+  { kind: 'cash' as const, label: '+€150k Cash', amount: 150_000 },
+  { kind: 'rest' as const, label: '2× Recovery Kits', amount: 2 },
+  { kind: 'tokens' as const, label: '+10 Club Tokens', amount: 10 },
+];
+
+export function getSeasonPassBonusVaultInfo(pass: SeasonPassState): SeasonPassBonusVaultInfo {
+  const overflowXp = Math.max(0, pass.xp - SEASON_PASS_MAX_XP);
+  const unlockedCount = Math.floor(overflowXp / SEASON_PASS_BONUS_VAULT_STEP_XP);
+  const claimedCount = pass.bonusVaultsClaimed ?? 0;
+  const availableCount = Math.max(0, unlockedCount - claimedCount);
+  const nextVaultIndex = claimedCount;
+  const nextVaultXp = SEASON_PASS_MAX_XP + (nextVaultIndex + 1) * SEASON_PASS_BONUS_VAULT_STEP_XP;
+  const progressInStep =
+    pass.xp < SEASON_PASS_MAX_XP
+      ? 0
+      : availableCount > 0
+        ? SEASON_PASS_BONUS_VAULT_STEP_XP
+        : overflowXp % SEASON_PASS_BONUS_VAULT_STEP_XP;
+  const nextRewardLabel = BONUS_VAULT_REWARDS[nextVaultIndex % BONUS_VAULT_REWARDS.length].label;
+  return {
+    unlockedCount,
+    claimedCount,
+    availableCount,
+    nextVaultXp,
+    progressInStep,
+    stepXp: SEASON_PASS_BONUS_VAULT_STEP_XP,
+    nextRewardLabel,
+  };
+}
+
+export function claimSeasonPassBonusVault(
+  state: FranchiseState,
+  now: number
+): { ok: boolean; reason?: string; summary?: string; state: FranchiseState } {
+  const pass = state.seasonPass ?? createInitialSeasonPass();
+  const info = getSeasonPassBonusVaultInfo(pass);
+  if (info.availableCount <= 0) {
+    return {
+      ok: false,
+      reason: `Reach ${info.nextVaultXp.toLocaleString()} XP to unlock the next Bonus Vault.`,
+      state,
+    };
+  }
+  const reward = BONUS_VAULT_REWARDS[info.claimedCount % BONUS_VAULT_REWARDS.length];
+  const supplies = { ...(state.supplies ?? createInitialSupplies()) };
+  let treasury = state.treasury;
+  let tokens = state.tokens;
+  if (reward.kind === 'cash') treasury += reward.amount;
+  if (reward.kind === 'rest') supplies.restPacks += reward.amount;
+  if (reward.kind === 'tokens') tokens += reward.amount;
+
+  return {
+    ok: true,
+    summary: `Bonus Vault #${info.claimedCount + 1} claimed: ${reward.label}!`,
+    state: {
+      ...state,
+      treasury,
+      tokens,
+      supplies,
+      seasonPass: {
+        ...pass,
+        bonusVaultsClaimed: info.claimedCount + 1,
+      },
+      updatedAt: now,
+    },
+  };
+}
+
 export function claimSeasonPassReward(
   state: FranchiseState,
   tier: number,
   track: 'free' | 'premium',
   now: number,
-  rng: Rng = createRng()
-): { ok: boolean; reason?: string; summary?: string; state: FranchiseState } {
+  rng: Rng = createRng(),
+  chosenSportId?: SportId
+): { ok: boolean; reason?: string; summary?: string; signedAthlete?: Athlete; state: FranchiseState } {
   const pass = state.seasonPass ?? createInitialSeasonPass();
   const spec = SEASON_PASS_TIERS.find((t) => t.tier === tier);
   if (!spec) return { ok: false, reason: 'Invalid pass tier.', state };
@@ -426,36 +712,66 @@ export function claimSeasonPassReward(
   let treasury = state.treasury;
   let tokens = state.tokens;
   const sports = { ...state.sports };
+  let academy = state.academy;
+  let vip = state.vip;
+  let prestigeCrestUnlocked = pass.prestigeCrestUnlocked ?? false;
+  let seasonBannerUnlocked = pass.seasonBannerUnlocked ?? false;
+  let signedAthlete: Athlete | undefined;
   let summary = '';
+
+  const targetSportId =
+    chosenSportId && state.sports[chosenSportId] ? chosenSportId : state.activeSportId;
 
   if (track === 'free') {
     if (spec.freeCash) treasury += spec.freeCash;
     if (spec.freeTokens) tokens += spec.freeTokens;
     if (spec.freeRestPacks) supplies.restPacks += spec.freeRestPacks;
+    if (spec.freeMoralePacks) supplies.moralePacks += spec.freeMoralePacks;
+    if (spec.freeScoutTickets) {
+      const added = createDivisionYouthProspects(state, targetSportId, spec.freeScoutTickets, now, rng);
+      academy = {
+        ...(academy ?? { prospects: [], nextScoutingAt: now, matchesSinceScout: 0 }),
+        prospects: [...added, ...(academy?.prospects ?? [])].slice(0, 8),
+      };
+    }
+    if (spec.freeBanner) {
+      seasonBannerUnlocked = true;
+    }
     summary = `Claimed Free Tier ${tier}: ${spec.freeLabel}`;
   } else {
     if (spec.premiumCash) treasury += spec.premiumCash;
     if (spec.premiumTokens) tokens += spec.premiumTokens;
-    if (spec.premiumPacks) {
-      supplies.restPacks += spec.premiumPacks;
-      supplies.moralePacks += Math.ceil(spec.premiumPacks / 2);
+    if (spec.premiumRestPacks) supplies.restPacks += spec.premiumRestPacks;
+    if (spec.premiumMoralePacks) supplies.moralePacks += spec.premiumMoralePacks;
+    if (spec.premiumMedicalKits) supplies.medicalKits += spec.premiumMedicalKits;
+    if (spec.premiumScoutTickets) {
+      const added = createDivisionYouthProspects(state, targetSportId, spec.premiumScoutTickets, now, rng);
+      academy = {
+        ...(academy ?? { prospects: [], nextScoutingAt: now, matchesSinceScout: 0 }),
+        prospects: [...added, ...(academy?.prospects ?? [])].slice(0, 8),
+      };
     }
-    if (spec.premiumStarOvr) {
-      const sportId = state.activeSportId;
-      const div = sports[sportId];
-      if (div) {
-        const star = generateAthlete({
-          sportId,
-          targetOverall: spec.premiumStarOvr,
-          age: rng.int(21, 26),
-          potentialBoost: 8,
-          rng,
-        });
-        star.specialAbility = pickDefaultAbilityForPosition(star.position);
-        star.condition = 98;
-        sports[sportId] = { ...div, roster: [...div.roster, star] };
-        summary = `Star Signing Joined ${getSportConfig(sportId).shortName}: ${star.name} (${star.overall} OVR)!`;
+    if (spec.premiumCrestFrame) {
+      prestigeCrestUnlocked = true;
+      vip = { ...vip, crestFrame: 'prestige_gold' };
+    }
+    if (spec.premiumProspectContract) {
+      const div = sports[targetSportId];
+      const cfg = getSportConfig(targetSportId);
+      if (!div) {
+        return { ok: false, reason: 'Selected division is not unlocked.', state };
       }
+      if (div.roster.length >= cfg.maxSquadSize) {
+        return {
+          ok: false,
+          reason: `${cfg.shortName} squad cap full (${div.roster.length}/${cfg.maxSquadSize}). Free 1 slot first.`,
+          state,
+        };
+      }
+      const prospect = generateHighPotContractAthlete(state, targetSportId, spec.premiumProspectContract, rng);
+      sports[targetSportId] = { ...div, roster: [...div.roster, prospect] };
+      signedAthlete = prospect;
+      summary = `${spec.premiumProspectContract.label} signed for ${cfg.shortName}: ${prospect.name} (U19 · ${prospect.overall} OVR / ${prospect.potential} POT)!`;
     }
     if (!summary) summary = `Claimed Premium Tier ${tier}: ${spec.premiumLabel}`;
   }
@@ -463,14 +779,19 @@ export function claimSeasonPassReward(
   return {
     ok: true,
     summary,
+    signedAthlete,
     state: {
       ...state,
       treasury,
       tokens,
       supplies,
+      academy,
+      vip,
       sports,
       seasonPass: {
         ...pass,
+        prestigeCrestUnlocked,
+        seasonBannerUnlocked,
         claimedFreeTiers: track === 'free' ? [...pass.claimedFreeTiers, tier] : pass.claimedFreeTiers,
         claimedPremiumTiers:
           track === 'premium' ? [...pass.claimedPremiumTiers, tier] : pass.claimedPremiumTiers,
@@ -483,7 +804,7 @@ export function claimSeasonPassReward(
 export type TrainingDrillType = 'attacking' | 'defensive' | 'tactical' | 'conditioning';
 
 /**
- * Top Eleven-style Daily Team Training Prep:
+ * Daily Team Training Prep:
  * Charges the 4 pre-match bonuses (0% -> 10%) while consuming squad Condition,
  * creating genuine daily preparation strategy between matches.
  */
@@ -503,7 +824,7 @@ export function runTeamTrainingDrill(
   if (minCond < 32) {
     return {
       ok: false,
-      reason: 'Squad is exhausted! Use Green Rest Packs or a Red Medical Kit before more drills.',
+      reason: 'Squad is exhausted! Use Recovery Kits or a Med-Lab Pack before more drills.',
       state,
     };
   }
@@ -562,7 +883,7 @@ export function applySupplyToAthlete(
   if (supplies[supply] <= 0) {
     return {
       ok: false,
-      reason: `Out of ${supply === 'restPacks' ? 'Green Rest Packs' : supply === 'moralePacks' ? 'Blue Morale Packs' : 'Red Medical Kits'}! Earn more via Rewarded Ads or Club Store.`,
+      reason: `Out of ${supply === 'restPacks' ? 'Recovery Kits' : supply === 'moralePacks' ? 'Morale Boosts' : 'Med-Lab Packs'}! Earn more via Rewarded Broadcasts or Club Store.`,
       state,
     };
   }

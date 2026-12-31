@@ -285,7 +285,7 @@ export const RosterView: React.FC = () => {
                 )}
                 {injuredMatches > 0 && (
                   <span
-                    title={`${athlete.injuryLabel ?? 'Injury'} — out ${injuredMatches} match${injuredMatches > 1 ? 'es' : ''}. Use a Medical Kit to heal immediately.`}
+                    title={`${athlete.injuryLabel ?? 'Injury'} — out ${injuredMatches} match${injuredMatches > 1 ? 'es' : ''}. Use a Med-Lab Pack to heal immediately.`}
                     className="rounded border border-rose-400/50 bg-rose-500/25 px-1 py-0.5 font-mono-num text-[9px] font-black text-rose-200"
                   >
                     INJ {injuredMatches}M
@@ -425,8 +425,8 @@ export const RosterView: React.FC = () => {
                     onClick={() => useSupply(sportId, athlete.id, 'medicalKits')}
                     title={
                       supplies.medicalKits > 0
-                        ? `Use 1 Medical Kit to heal ${athlete.injuryLabel ?? 'injury'} instantly`
-                        : 'No Medical Kits available'
+                        ? `Use 1 Med-Lab Pack to heal ${athlete.injuryLabel ?? 'injury'} instantly`
+                        : 'No Med-Lab Packs available'
                     }
                     className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
                       supplies.medicalKits > 0
@@ -777,7 +777,7 @@ export const RosterView: React.FC = () => {
                         b.onLoan
                           ? `${b.name} is currently out on loan (recall in Bench tab to use)`
                           : injM > 0
-                            ? `${b.name} is injured (${b.injuryLabel ?? 'Injury'}, out ${injM} match${injM > 1 ? 'es' : ''}) — heal in Bench tab with a Medical Kit`
+                            ? `${b.name} is injured (${b.injuryLabel ?? 'Injury'}, out ${injM} match${injM > 1 ? 'es' : ''}) — heal in Bench tab with a Med-Lab Pack`
                             : susM > 0
                               ? `${b.name} is suspended for ${susM} match${susM > 1 ? 'es' : ''}`
                               : isBestBench
@@ -1261,17 +1261,17 @@ export const RosterView: React.FC = () => {
               <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 p-2">
                 <HeartPulse className="mx-auto h-4 w-4 text-emerald-400" />
                 <p className="mt-1 font-mono-num text-lg font-extrabold text-emerald-300">{supplies.restPacks}</p>
-                <p className="text-[9px] font-bold text-slate-200">Green Rest</p>
+                <p className="text-[9px] font-bold text-slate-200">Recovery Kits</p>
               </div>
               <div className="rounded-xl border border-sky-500/35 bg-sky-950/30 p-2">
                 <Sparkles className="mx-auto h-4 w-4 text-sky-400" />
                 <p className="mt-1 font-mono-num text-lg font-extrabold text-sky-300">{supplies.moralePacks}</p>
-                <p className="text-[9px] font-bold text-slate-200">Blue Morale</p>
+                <p className="text-[9px] font-bold text-slate-200">Morale Boosts</p>
               </div>
               <div className="rounded-xl border border-rose-500/35 bg-rose-950/30 p-2">
                 <Activity className="mx-auto h-4 w-4 text-rose-400" />
                 <p className="mt-1 font-mono-num text-lg font-extrabold text-rose-300">{supplies.medicalKits}</p>
-                <p className="text-[9px] font-bold text-slate-200">Red Kit</p>
+                <p className="text-[9px] font-bold text-slate-200">Med-Lab Packs</p>
               </div>
             </div>
 
@@ -1283,7 +1283,7 @@ export const RosterView: React.FC = () => {
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-500 py-2 text-[11px] font-bold text-white hover:bg-rose-400 disabled:opacity-40"
               >
                 <Activity className="h-3.5 w-3.5" />
-                <span>{`Apply Red Kit to Full ${config.shortName} Squad (+14% Cond)`}</span>
+                <span>{`Apply Med-Lab Pack to Full ${config.shortName} Squad (+14% Cond)`}</span>
               </button>
 
               <button
@@ -1291,14 +1291,14 @@ export const RosterView: React.FC = () => {
                 onClick={() =>
                   triggerRewardedAd(
                     'rest_pack_bundle',
-                    'Free Medical & Rest Supplies',
-                    '+3 Green Rest Packs & +2 Blue Morale Packs'
+                    'Free Recovery & Morale Supplies',
+                    '+3 Recovery Kits & +2 Morale Boosts'
                   )
                 }
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
               >
                 <Tv className="h-3.5 w-3.5" />
-                <span>Watch Ad → +3 Green &amp; +2 Blue Packs</span>
+                <span>Watch Ad → +3 Recovery Kits &amp; +2 Morale Boosts</span>
               </button>
             </div>
           </section>

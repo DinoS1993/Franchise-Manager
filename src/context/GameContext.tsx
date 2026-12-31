@@ -4,6 +4,7 @@ import {
   applySupplyToAthlete,
   buildLegacyMonument,
   claimScoutMissionAthlete,
+  claimSeasonPassBonusVault,
   claimSeasonPassReward,
   convertSeasonalLegendTrophies,
   fireStaffRole,
@@ -93,10 +94,13 @@ import {
 import {
   applyRewardedAdGrant,
   applyStorePurchase,
+  claimDailyAdMilestone,
   claimDailyLoginReward,
   claimDailyQuest,
   consumeMatchEnergy,
+  getAdCardRemainingClaims,
   getNextEnergyMs,
+  isTokenCurrencySku,
   recordQuestProgress,
   syncDailyState,
   syncEnergy,
@@ -298,7 +302,8 @@ export interface GameContextValue {
   bidOnAuction: (auctionId: string, buyout?: boolean) => void;
   startScoutMission: (regionId: string, sportId: SportId) => void;
   claimScoutReport: () => void;
-  claimPassTier: (tier: number, track: 'free' | 'premium') => void;
+  claimPassTier: (tier: number, track: 'free' | 'premium', chosenSportId?: SportId) => void;
+  claimPassBonusVault: () => void;
   trainPlayer: (sportId: SportId, athleteId: string) => void;
   unlockSport: (sportId: SportId) => void;
   playMatch: (sportId: SportId, useExpressTokens?: boolean) => void;
@@ -345,7 +350,8 @@ export interface GameContextValue {
   ) => void;
   completeRewardedAd: () => void;
   cancelRewardedAd: () => void;
-  purchaseStoreSku: (sku: StoreSkuId) => void;
+  claimAdMilestone: (threshold: 2 | 5 | 8) => void;
+  purchaseStoreSku: (sku: StoreSkuId, chosenSportId?: SportId) => void;
   unlockClubDoctrine: (perkId: DoctrinePerkId) => void;
   pendingSeasonReveal: SeasonRolloverReveal | null;
   promoteAnnualProspect: (prospectId: string) => void;
@@ -825,7 +831,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = claimDailyLoginReward(current, Date.now());
     if (!res.ok) return pushToast(res.reason ?? 'Already claimed today.', 'info');
     commitFranchise(res.state);
-    pushToast(`Day ${res.state.daily.streak} Gift: +${formatCurrency(res.cash ?? 0, true)}, +${res.tokens} Tokens & +2 Rest Packs!`, 'success');
+    pushToast(`Day ${res.state.daily.streak} Gift: +${formatCurrency(res.cash ?? 0, true)}, +${res.tokens} Tokens & +2 Recovery Kits!`, 'success');
   }, [commitFranchise, pushToast]);
 
   const claimQuest = useCallback(
@@ -1096,10 +1102,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       commitFranchise(res.state);
       pushToast(
         supply === 'restPacks'
-          ? 'Green Rest Pack applied (+18% Condition)!'
+          ? 'Recovery Kit applied (+18% Condition)!'
           : supply === 'moralePacks'
-            ? 'Blue Morale Booster applied (+18% Morale)!'
-            : 'Red Medical Kit applied across full squad!',
+            ? 'Morale Boost applied (+18% Morale)!'
+            : 'Med-Lab Pack applied across full squad!',
         'success'
       );
     },
@@ -1249,16 +1255,34 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [commitFranchise, pushToast]);
 
   const claimPassTier = useCallback(
-    (tier: number, track: 'free' | 'premium') => {
+    (tier: number, track: 'free' | 'premium', chosenSportId?: SportId) => {
       const current = franchiseRef.current;
       if (!current) return;
-      const res = claimSeasonPassReward(current, tier, track, Date.now());
+      const res = claimSeasonPassReward(current, tier, track, Date.now(), undefined, chosenSportId);
       if (!res.ok) return pushToast(res.reason ?? 'Reward locked.', 'error');
       commitFranchise(res.state);
       pushToast(res.summary ?? 'Season Pass reward claimed!', 'success');
+      if (res.signedAthlete) {
+        setActiveCinematic({
+          kind: 'signing',
+          athlete: res.signedAthlete,
+          sourceLabel:
+            tier >= 12 ? 'PRESIDENT’S ROAD · GENERATIONAL WONDERKID' : 'PRESIDENT’S ROAD · RISING PROSPECT',
+          feeLabel: `U19 Academy Contract · ${res.signedAthlete.potential} POT`,
+        });
+      }
     },
     [commitFranchise, pushToast]
   );
+
+  const claimPassBonusVault = useCallback(() => {
+    const current = franchiseRef.current;
+    if (!current) return;
+    const res = claimSeasonPassBonusVault(current, Date.now());
+    if (!res.ok) return pushToast(res.reason ?? 'Bonus Vault not ready yet.', 'info');
+    commitFranchise(res.state);
+    pushToast(res.summary ?? 'Bonus Vault claimed!', 'success');
+  }, [commitFranchise, pushToast]);
 
   const trainPlayer = useCallback(
     (sportId: SportId, athleteId: string) => {
@@ -2218,7 +2242,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = franchiseRef.current;
       if (!current) return;
       if (current.daily.adsWatchedToday >= current.daily.maxAdsPerDay) {
-        pushToast('Daily rewarded ad limit reached. Resets tomorrow!', 'info');
+        pushToast('Daily rewarded broadcast limit reached. Resets tomorrow!', 'info');
+        return;
+      }
+      if (getAdCardRemainingClaims(current, rewardType) <= 0) {
+        pushToast('Daily limit reached for this reward (2/2). Try another broadcast or return tomorrow!', 'info');
+        return;
+      }
+
+      // Active VIP Manager Convenience Pass holders claim immediately with zero ad playback
+      if (current.vip.active) {
+        const grant = applyRewardedAdGrant(current, rewardType, Date.now(), targetFacilityId);
+        if (!grant.ok) return pushToast(grant.reason ?? 'Reward could not be claimed.', 'error');
+        commitFranchise(grant.state);
+        pushToast(`VIP Instant Claim · ${grant.summary ?? 'Reward credited!'}`, 'success');
         return;
       }
 
@@ -2256,26 +2293,46 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const cancelRewardedAd = useCallback(() => setPendingAd(null), []);
 
-  const purchaseStoreSku = useCallback(
-    (sku: StoreSkuId) => {
+  const claimAdMilestone = useCallback(
+    (threshold: 2 | 5 | 8) => {
       const current = franchiseRef.current;
       if (!current) return;
+      const res = claimDailyAdMilestone(current, threshold, Date.now());
+      if (!res.ok) return pushToast(res.reason ?? 'Milestone not unlocked yet.', 'info');
+      commitFranchise(res.state);
+      pushToast(res.summary ?? 'Broadcast milestone claimed!', 'success');
+    },
+    [commitFranchise, pushToast]
+  );
 
-      const isTokenCurrencySku =
-        sku === 'pack_energy_medical' ||
-        sku === 'theme_champions_gold' ||
-        sku === 'theme_cyber_arena';
+  const purchaseStoreSku = useCallback(
+    (sku: StoreSkuId, chosenSportId?: SportId) => {
+      const current = franchiseRef.current;
+      if (!current) return;
 
       const finishPurchase = () => {
         const latest = franchiseRef.current;
         if (!latest) return;
-        const res = applyStorePurchase(latest, sku, Date.now());
+        const res = applyStorePurchase(latest, sku, Date.now(), chosenSportId);
         if (!res.ok) return pushToast(res.reason ?? 'Purchase unavailable.', 'error');
         commitFranchise(res.state);
         pushToast(res.summary ?? 'Purchase complete!', 'success');
+        if (res.signedAthlete) {
+          setActiveCinematic({
+            kind: 'signing',
+            athlete: res.signedAthlete,
+            sourceLabel:
+              sku === 'prodigy_academy_contract'
+                ? 'PRODIGY ACADEMY CONTRACT'
+                : sku === 'elite_youth_trialist'
+                  ? 'ELITE YOUTH TRIALIST'
+                  : 'CLUB STORE SIGNING',
+            feeLabel: `U19 Prospect · ${res.signedAthlete.potential} POT`,
+          });
+        }
       };
 
-      if (isTokenCurrencySku) {
+      if (isTokenCurrencySku(sku)) {
         finishPurchase();
         return;
       }
@@ -2463,6 +2520,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       startScoutMission,
       claimScoutReport,
       claimPassTier,
+      claimPassBonusVault,
       trainPlayer,
       unlockSport,
       playMatch,
@@ -2501,6 +2559,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       triggerRewardedAd,
       completeRewardedAd,
       cancelRewardedAd,
+      claimAdMilestone,
       purchaseStoreSku,
       unlockClubDoctrine,
       pendingSeasonReveal,
@@ -2525,14 +2584,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       swapPlayers, autoPickLineup, setTactic, updateDetailedTactics, toggleAutoManage, runTeamDrill, useSupply, unlockAbility,
       hireOrUpgradeStaff, hireStaffFromMarket, fireStaff, refreshStaffCandidates, inductHallOfFame, upgradeLegacyMonument, claimLegendCycle, setTicketTier,
       setSponsorStyle, bidOnAuction, startScoutMission,
-      claimScoutReport, claimPassTier, trainPlayer, unlockSport, playMatch, playCupMatch, playContinentalMatch, playScrimmage,
+      claimScoutReport, claimPassTier, claimPassBonusVault, trainPlayer, unlockSport, playMatch, playCupMatch, playContinentalMatch, playScrimmage,
       playMatchday, challengeOnlineClub, challengeClubByCode, claimPvpRank, claimAchievement, resolveDilemma, assignLeadership,
       launchOmniShowdown, simOmniShowdownLeg, simFullOmniShowdown, dismissOmniShowdown,
       refreshAssociation, createAssociation, joinAssociationByCode, recruitAssociationPartner,
       leaveAssociation, playAssociationMatch, claimAssociationChest,
       bookSecretCamp, mentorProspect, loanOutAthlete, recallAthlete, negotiateTarget, collectDrawFrenzy, saveClubKits,
       refreshOnlineClubs, advanceSeason, triggerRewardedAd,
-      completeRewardedAd, cancelRewardedAd, purchaseStoreSku,
+      completeRewardedAd, cancelRewardedAd, claimAdMilestone, purchaseStoreSku,
       unlockClubDoctrine, promoteAnnualProspect, releaseAnnualProspect, dismissSeasonReveal,
       signInGoogle, signUpEmail, signInEmail, sendResetPassword, signOutUser,
     ]
