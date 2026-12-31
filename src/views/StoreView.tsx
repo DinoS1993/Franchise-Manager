@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   BatteryCharging,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Crown,
   Gift,
@@ -77,6 +79,7 @@ export const StoreView: React.FC = () => {
   const [storeFilter, setStoreFilter] = useState<StoreSectionFilter>('all');
   const [pendingContract, setPendingContract] = useState<PendingContractChoice | null>(null);
   const [selectedDivision, setSelectedDivision] = useState<SportId>('football');
+  const passTrackRef = useRef<HTMLDivElement | null>(null);
   const tierRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   const clubStoreItems = useMemo(
@@ -115,6 +118,12 @@ export const StoreView: React.FC = () => {
     if (node) {
       node.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
+  };
+
+  const scrollPassTrack = (direction: -1 | 1) => {
+    const el = passTrackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * 380, behavior: 'smooth' });
   };
 
   const openDivisionPicker = (choice: PendingContractChoice) => {
@@ -431,15 +440,33 @@ export const StoreView: React.FC = () => {
               </h2>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={jumpToCurrentTier}
-                className="inline-flex items-center gap-1 rounded-xl border border-sky-400/40 bg-sky-950/50 px-2.5 py-1.5 text-[10px] font-bold text-sky-200 hover:bg-sky-900/60"
-              >
-                <Target className="h-3.5 w-3.5" />
-                <span>{`Current Tier (${currentTierNumber})`}</span>
-              </button>
+            <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/90">
+                <button
+                  type="button"
+                  onClick={() => scrollPassTrack(-1)}
+                  className="p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  aria-label="Scroll Season Pass left"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={jumpToCurrentTier}
+                  className="inline-flex items-center gap-1 border-x border-slate-700/80 bg-sky-950/50 px-2.5 py-1.5 text-[10px] font-bold text-sky-200 hover:bg-sky-900/60"
+                >
+                  <Target className="h-3.5 w-3.5" />
+                  <span>{`Tier ${currentTierNumber}`}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollPassTrack(1)}
+                  className="p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  aria-label="Scroll Season Pass right"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
               {!pass.premiumUnlocked ? (
                 <button
                   type="button"
@@ -459,7 +486,15 @@ export const StoreView: React.FC = () => {
           </div>
 
           {/* Horizontal Scrollable 12-Tier Track */}
-          <div className="fm-scroll-pane flex min-h-0 flex-1 items-stretch gap-2.5 overflow-x-auto overflow-y-hidden pb-1">
+          <div
+            ref={passTrackRef}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && passTrackRef.current) {
+                passTrackRef.current.scrollLeft += e.deltaY;
+              }
+            }}
+            className="fm-scroll-x flex min-h-0 flex-1 items-stretch gap-2.5 pb-1.5"
+          >
             {SEASON_PASS_TIERS.map((t) => {
               const unlocked = pass.xp >= t.xpRequired;
               const freeClaimed = pass.claimedFreeTiers.includes(t.tier);
@@ -706,11 +741,11 @@ export const StoreView: React.FC = () => {
 
       {/* SUB-PAGE 3: FREE OPT-IN REWARDED BROADCASTS + DAILY MILESTONES */}
       {subTab === 'broadcasts' && (
-        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-2.5 overflow-hidden rounded-2xl p-3">
+        <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden rounded-2xl p-2.5">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Gift className="h-5 w-5 text-emerald-400" />
-              <h3 className="font-display text-base font-bold uppercase text-white sm:text-lg">
+              <Gift className="h-4 w-4 text-emerald-400" />
+              <h3 className="font-display text-sm font-bold uppercase text-white sm:text-base">
                 Free Opt-In Rewarded Broadcasts
               </h3>
               {franchise.vip.active && (
@@ -721,17 +756,17 @@ export const StoreView: React.FC = () => {
               )}
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="rounded-lg border border-emerald-500/35 bg-emerald-950/35 px-2.5 py-0.5 font-mono-num font-bold text-emerald-300">
+              <span className="rounded-lg border border-emerald-500/35 bg-emerald-950/35 px-2 py-0.5 font-mono-num text-[11px] font-bold text-emerald-300">
                 {`${adsLeft} Left Today`}
               </span>
-              <span className="hidden text-slate-400 md:inline">
+              <span className="hidden text-[11px] text-slate-400 md:inline">
                 Zero forced pop-ups · Max 2/day per reward
               </span>
             </div>
           </div>
 
-          {/* 5 Reward Cards with 2/2 Per-Card Cap & Explicit Action Button */}
-          <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-2.5 pr-1 sm:grid-cols-5">
+          {/* 5 Uniform Fixed-Height Reward Cards (Zero Scrolling) */}
+          <div className="grid min-h-0 flex-1 grid-cols-5 gap-2 overflow-hidden">
             {broadcastCards.map((card) => {
               const Icon = card.icon;
               const cardLeft = getAdCardRemainingClaims(franchise, card.type);
@@ -739,25 +774,30 @@ export const StoreView: React.FC = () => {
               return (
                 <div
                   key={card.type}
-                  className={`flex flex-col items-center justify-between gap-2 rounded-2xl border p-3 text-center transition ${
+                  className={`flex min-h-0 min-w-0 flex-col items-center justify-between gap-1 overflow-hidden rounded-xl border p-2 text-center transition ${
                     isExhausted
                       ? 'border-slate-800/80 bg-slate-950/50 opacity-60'
                       : `border-slate-800 bg-slate-950/80 ${card.borderHoverClass}`
                   }`}
                 >
-                  <div className="flex w-full items-center justify-between">
+                  <div className="flex w-full shrink-0 items-center justify-between gap-1">
                     <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-slate-300">
                       {`${cardLeft}/${MAX_AD_CLAIMS_PER_CARD} Left`}
                     </span>
                     {franchise.vip.active && !isExhausted && (
-                      <Crown className="h-3.5 w-3.5 text-amber-400" />
+                      <Crown className="h-3 w-3 shrink-0 text-amber-400" />
                     )}
                   </div>
 
-                  <div className="flex flex-col items-center gap-1">
-                    <Icon className={`h-6 w-6 ${card.accentClass}`} />
-                    <span className="text-xs font-bold text-white">{card.title}</span>
-                    <span className="text-[10px] font-semibold text-emerald-300">
+                  <div className="flex w-full min-w-0 flex-col items-center gap-0.5">
+                    <Icon className={`h-5 w-5 shrink-0 ${card.accentClass}`} />
+                    <span className="w-full truncate text-[11px] font-bold leading-tight text-white">
+                      {card.title}
+                    </span>
+                    <span
+                      title={card.rewardDetail}
+                      className="w-full truncate text-[9.5px] font-semibold leading-tight text-emerald-300"
+                    >
                       {card.rewardDetail}
                     </span>
                   </div>
@@ -768,7 +808,7 @@ export const StoreView: React.FC = () => {
                     onClick={() =>
                       triggerRewardedAd(card.type, card.rewardTitle, card.rewardDetail)
                     }
-                    className={`inline-flex w-full items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-bold transition ${
+                    className={`inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-lg py-1 text-[10px] font-bold transition ${
                       isExhausted
                         ? 'bg-slate-800 text-slate-400'
                         : franchise.vip.active
@@ -777,16 +817,16 @@ export const StoreView: React.FC = () => {
                     }`}
                   >
                     {isExhausted ? (
-                      <span>Limit Reached</span>
+                      <span className="truncate">Limit Reached</span>
                     ) : franchise.vip.active ? (
                       <>
-                        <Zap className="h-3 w-3" />
-                        <span>Instant Claim (VIP)</span>
+                        <Zap className="h-3 w-3 shrink-0" />
+                        <span className="truncate">Instant Claim (VIP)</span>
                       </>
                     ) : (
                       <>
-                        <Play className="h-3 w-3 fill-current" />
-                        <span>Watch Ad</span>
+                        <Play className="h-3 w-3 shrink-0 fill-current" />
+                        <span className="truncate">Watch Ad</span>
                       </>
                     )}
                   </button>
@@ -796,9 +836,9 @@ export const StoreView: React.FC = () => {
           </div>
 
           {/* Daily Broadcast Milestones Panel */}
-          <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-950/90 p-2.5">
+          <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-950/90 p-2">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-display text-sm font-extrabold uppercase tracking-wide text-white">
+              <span className="font-display text-xs font-extrabold uppercase tracking-wide text-white sm:text-sm">
                 Daily Broadcast Milestones
               </span>
               <span className="font-mono-num text-[11px] font-bold text-emerald-300">
@@ -806,14 +846,14 @@ export const StoreView: React.FC = () => {
               </span>
             </div>
 
-            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-800">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-400 transition-all duration-300"
                 style={{ width: `${Math.min(100, Math.round((adsClaimed / maxAds) * 100))}%` }}
               />
             </div>
 
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className="mt-1.5 grid grid-cols-3 gap-2">
               {DAILY_AD_MILESTONES.map((m) => {
                 const unlocked = adsClaimed >= m.threshold;
                 const claimed = claimedMilestones.includes(m.threshold);

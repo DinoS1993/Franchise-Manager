@@ -155,6 +155,31 @@
   background: rgba(251, 191, 36, 0.75);
 }
 
+/* Controlled horizontal scrolling for wide multi-tier tracks (e.g., 12-tier Season Pass) */
+.fm-scroll-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.5) rgba(9, 19, 38, 0.45);
+}
+.fm-scroll-x::-webkit-scrollbar {
+  height: 5px;
+}
+.fm-scroll-x::-webkit-scrollbar-track {
+  background: rgba(9, 19, 38, 0.4);
+  border-radius: 999px;
+}
+.fm-scroll-x::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.55);
+  border-radius: 999px;
+}
+.fm-scroll-x::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 191, 36, 0.8);
+}
+
 /* Hide scrollbars cleanly for horizontal sport-pill bars */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
