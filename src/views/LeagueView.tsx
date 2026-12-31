@@ -492,14 +492,14 @@ export const LeagueView: React.FC = () => {
 
       {/* TAB 2: MATCHDAY ANALYTICS / SEASON AWARDS + 5-MATCH RUN-IN */}
       {subTab === 'matchday' && (
-        <div className="fm-scroll-pane flex min-h-0 flex-1 flex-col gap-2 pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
           {division.pendingSeasonSummary ? (
-            <section className="surface-card flex flex-col justify-between gap-2.5 rounded-2xl border-emerald-500/40 bg-emerald-950/20 p-3.5">
+            <section className="surface-card flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden rounded-2xl border-emerald-500/40 bg-emerald-950/20 p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2 text-emerald-300">
                     <Crown className="h-5 w-5 text-amber-400" />
-                    <h3 className="font-display text-xl font-bold uppercase">
+                    <h3 className="font-display text-lg font-bold uppercase sm:text-xl">
                       Season {division.pendingSeasonSummary.season} Complete!
                     </h3>
                   </div>
@@ -536,7 +536,7 @@ export const LeagueView: React.FC = () => {
                     { title: 'Young Star', name: division.pendingSeasonSummary.awards.youngStar.name, stat: division.pendingSeasonSummary.awards.youngStar.statLine, accent: 'border-sky-400/40 text-sky-300' },
                     { title: 'Defensive Wall', name: division.pendingSeasonSummary.awards.defensiveWall.name, stat: division.pendingSeasonSummary.awards.defensiveWall.statLine, accent: 'border-cyan-400/40 text-cyan-300' },
                   ].map((award) => (
-                    <div key={award.title} className={`rounded-xl border bg-slate-900/80 p-2.5 ${award.accent.split(' ')[0]}`}>
+                    <div key={award.title} className={`rounded-xl border bg-slate-900/80 p-2 ${award.accent.split(' ')[0]}`}>
                       <p className={`text-[9px] font-extrabold uppercase ${award.accent.split(' ')[1]}`}>{award.title}</p>
                       <p className="mt-0.5 truncate text-xs font-bold text-white">{award.name}</p>
                       <p className="font-mono-num text-[10px] text-slate-400">{award.stat}</p>
@@ -548,7 +548,7 @@ export const LeagueView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => advanceSeason(sportId)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                className="flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
                 <Sparkles className="h-4 w-4" />
                 <span>{`Collect Rewards, Develop Squad & Start Season ${division.season + 1}`}</span>
@@ -557,57 +557,61 @@ export const LeagueView: React.FC = () => {
           ) : (
             <>
               {oppReport && (
-                <section className="surface-card flex flex-1 flex-col justify-between rounded-2xl border border-sky-500/30 p-2.5">
-                  <div className="flex items-start justify-between gap-2">
+                <section className="surface-card grid min-h-0 flex-1 grid-cols-[1.12fr_1fr] items-stretch gap-2.5 overflow-hidden rounded-2xl border border-sky-500/30 p-2.5">
+                  {/* Left: Fixture Identity, Culture Badges & Tactical CTAs */}
+                  <div className="flex min-h-0 min-w-0 flex-col justify-between gap-1.5 overflow-hidden">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 rounded bg-sky-500/20 px-2 py-0.5 text-[9.5px] font-extrabold uppercase text-sky-300">
-                          {oppReport.userIsHome ? <Home className="h-3 w-3" /> : <Plane className="h-3 w-3" />}
+                      <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-sky-300">
+                          {oppReport.userIsHome ? <Home className="h-2.5 w-2.5" /> : <Plane className="h-2.5 w-2.5" />}
                           {oppReport.userIsHome ? 'Home' : 'Away'}
                         </span>
-                        <span className="text-[10.5px] font-semibold text-slate-400">
-                          {`Round ${division.currentRound} of ${totalRounds}`}
+                        <span className="shrink-0 text-[10px] font-semibold text-slate-400">
+                          {`R${division.currentRound}/${totalRounds}`}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${pulse.meta.badgeClass}`}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-bold ${pulse.meta.badgeClass}`}
                         >
                           <Flame className="h-2.5 w-2.5" />
                           <span>{pulse.meta.shortLabel}</span>
                         </span>
                         {activeSurge.activeForSport && (
-                          <span className="inline-flex items-center gap-1 rounded border border-amber-300/60 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-100">
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300/60 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-100">
                             <Zap className="h-2.5 w-2.5 text-amber-300" />
-                            <span>
-                              {`Society Surge +${activeSurge.gateBonusPct}% Gate${oppReport.userIsHome ? ` · +${pulse.crowdMomentumPct.toFixed(1)}% Crowd` : ''}`}
-                            </span>
+                            <span>{`Surge +${activeSurge.gateBonusPct}%`}</span>
                           </span>
                         )}
                         {activeGrudge?.active && (
                           <span
-                            className="inline-flex items-center gap-1 rounded border border-rose-400/70 bg-rose-500/20 px-1.5 py-0.5 text-[9.5px] font-extrabold text-rose-100"
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-400/70 bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-100"
                             title={activeGrudge.summary}
                           >
                             <Swords className="h-2.5 w-2.5 text-rose-300" />
-                            <span>Cross-Sport Grudge</span>
+                            <span>Grudge</span>
                           </span>
                         )}
                       </div>
-                      <h3 className="mt-0.5 truncate font-display text-lg font-extrabold uppercase leading-tight text-white">
+
+                      <h3 className="mt-1 truncate font-display text-base font-extrabold uppercase leading-tight text-white sm:text-lg">
                         {oppReport.userIsHome ? franchise.club.name : oppReport.opponentName}{' '}
                         <span className="text-slate-500">vs</span>{' '}
                         {oppReport.userIsHome ? oppReport.opponentName : franchise.club.name}
                       </h3>
-                      <p className="text-[10.5px] text-slate-400">
+                      <p className="mt-0.5 truncate text-[10.5px] text-slate-400">
                         You: <strong className="text-sky-300">{userOvr} OVR ({userTactic.toUpperCase()})</strong> · Rival:{' '}
                         <strong className="text-amber-300">{oppReport.opponentRating} OVR ({oppReport.opponentStyleLabel})</strong>
                       </p>
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-slate-300">
+                        {oppReport.keyInsight}
+                      </p>
                     </div>
+
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setTactic(sportId, oppReport.recommendedCounter)}
                         disabled={userTactic === oppReport.recommendedCounter}
-                        className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase ${
+                        className={`rounded-lg px-2.5 py-1.5 text-[10px] font-extrabold uppercase transition ${
                           userTactic === oppReport.recommendedCounter
                             ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                             : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
@@ -620,14 +624,15 @@ export const LeagueView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setScoutedTeamId(oppReport.opponentTeam.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:border-sky-400"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 hover:border-sky-400"
                       >
-                        <Eye className="h-3 w-3 text-sky-400" /> Scout
+                        <Eye className="h-3 w-3 text-sky-400" /> Scout Rival
                       </button>
                     </div>
                   </div>
 
-                  <div className="mt-1.5 rounded-xl border border-slate-800 bg-slate-950/75 px-2.5 py-1.5">
+                  {/* Right: Win Probability & Tale of the Tape */}
+                  <div className="flex min-h-0 flex-col justify-center overflow-hidden rounded-xl border border-slate-800 bg-slate-950/75 px-2.5 py-2">
                     <MatchOddsBar
                       prediction={oppReport.prediction}
                       compact
@@ -635,19 +640,18 @@ export const LeagueView: React.FC = () => {
                       userLabel={`${franchise.club.shortCode} Win`}
                       oppLabel={`${oppReport.opponentTeam.shortCode} Win`}
                     />
-                    <p className="mt-1 truncate text-[9.5px] text-slate-400">{oppReport.keyInsight}</p>
                   </div>
                 </section>
               )}
 
               {upcomingRunIn.length > 0 && (
-                <section className="surface-card shrink-0 rounded-2xl px-3 py-2">
+                <section className="surface-card shrink-0 rounded-2xl px-2.5 py-1.5">
                   <div className="mb-1 flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 font-display text-xs font-bold uppercase text-white sm:text-sm">
+                    <span className="inline-flex items-center gap-1 font-display text-xs font-bold uppercase text-white">
                       <Flame className="h-3.5 w-3.5 text-amber-400" />
                       Upcoming 5-Match Run-In
                     </span>
-                    <span className="text-[10px] text-slate-400">Tap any rival to scout</span>
+                    <span className="text-[9.5px] text-slate-400">Tap any rival to scout</span>
                   </div>
                   <div className="grid grid-cols-5 gap-1.5">
                     {upcomingRunIn.map((item) => {
@@ -664,12 +668,16 @@ export const LeagueView: React.FC = () => {
                           onClick={() => setScoutedTeamId(item.opponent.id)}
                           className={`rounded-xl border px-2 py-1 text-left transition hover:scale-[1.02] ${diffStyle}`}
                         >
-                          <div className="flex items-center justify-between font-mono-num text-[9px] font-bold">
+                          <div className="flex items-center justify-between font-mono-num text-[9px] font-bold leading-none">
                             <span>R{item.round}</span>
                             <span>{item.userIsHome ? 'H' : 'A'}</span>
                           </div>
-                          <p className="truncate text-xs font-bold text-white">{item.opponent.shortCode}</p>
-                          <p className="font-mono-num text-[9px] uppercase">{item.opponent.rating} · {item.difficulty}</p>
+                          <p className="mt-0.5 truncate text-[11px] font-bold leading-tight text-white">
+                            {item.opponent.shortCode}
+                          </p>
+                          <p className="font-mono-num text-[8.5px] uppercase leading-tight">
+                            {item.opponent.rating} · {item.difficulty}
+                          </p>
                         </button>
                       );
                     })}
