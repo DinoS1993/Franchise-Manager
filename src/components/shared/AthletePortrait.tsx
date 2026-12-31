@@ -8,7 +8,7 @@ interface AthletePortraitProps {
   athlete: Athlete;
   clubPrimary?: string;
   clubSecondary?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 }
 
 function hashStr(input: string): number {
@@ -67,6 +67,7 @@ const SIZE_CLASSES = {
   sm: 'h-11 w-11 rounded-xl',
   md: 'h-14 w-14 rounded-xl',
   lg: 'h-24 w-24 rounded-2xl',
+  xl: 'h-28 w-28 rounded-2xl',
 };
 
 interface StudioLookPreset {
@@ -304,7 +305,7 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
       />
 
       {/* Country Flag Badge */}
-      {size === 'lg' ? (
+      {size === 'lg' || size === 'xl' ? (
         <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 ring-1 ring-white/15 backdrop-blur-sm">
           {meta.flag} {meta.nationality}
         </span>
@@ -314,8 +315,8 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
         </span>
       ) : null}
 
-      {/* Jersey number tag on md/lg */}
-      {(size === 'md' || size === 'lg') && athlete.jerseyNumber !== undefined && (
+      {/* Jersey number tag on md/lg/xl */}
+      {(size === 'md' || size === 'lg' || size === 'xl') && athlete.jerseyNumber !== undefined && (
         <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 py-[1px] font-mono-num text-[9px] font-extrabold text-white ring-1 ring-white/15">
           #{athlete.jerseyNumber}
         </span>
