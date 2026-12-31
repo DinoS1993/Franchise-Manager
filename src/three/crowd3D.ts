@@ -809,6 +809,27 @@ function extractFanParts(
     }
 
     const geo = m.geometry.clone();
+    // Guard against quantized Int16/Uint16 GLB attributes collapsing when applyMatrix4 writes floats back
+    const posAttr = geo.getAttribute('position');
+    if (posAttr && !(posAttr.array instanceof Float32Array)) {
+      const f32 = new Float32Array(posAttr.count * 3);
+      for (let i = 0; i < posAttr.count; i++) {
+        f32[i * 3] = posAttr.getX(i);
+        f32[i * 3 + 1] = posAttr.getY(i);
+        f32[i * 3 + 2] = posAttr.getZ(i);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(f32, 3));
+    }
+    const normAttr = geo.getAttribute('normal');
+    if (normAttr && !(normAttr.array instanceof Float32Array)) {
+      const nf32 = new Float32Array(normAttr.count * 3);
+      for (let i = 0; i < normAttr.count; i++) {
+        nf32[i * 3] = normAttr.getX(i);
+        nf32[i * 3 + 1] = normAttr.getY(i);
+        nf32[i * 3 + 2] = normAttr.getZ(i);
+      }
+      geo.setAttribute('normal', new THREE.BufferAttribute(nf32, 3));
+    }
     geo.applyMatrix4(m.matrixWorld);
     geo.computeBoundingBox();
     const bb = geo.boundingBox;
@@ -1316,10 +1337,20 @@ function bakeRealPlayerCrowdVariants(
 
             const skinned = obj as THREE.SkinnedMesh;
             const bakedGeo = mesh.geometry.clone();
-            const posAttr = bakedGeo.getAttribute('position');
+            let posAttr = bakedGeo.getAttribute('position');
             if (!posAttr || posAttr.count === 0) {
               bakedGeo.dispose();
               return;
+            }
+            if (!(posAttr.array instanceof Float32Array)) {
+              const f32 = new Float32Array(posAttr.count * 3);
+              for (let i = 0; i < posAttr.count; i++) {
+                f32[i * 3] = posAttr.getX(i);
+                f32[i * 3 + 1] = posAttr.getY(i);
+                f32[i * 3 + 2] = posAttr.getZ(i);
+              }
+              posAttr = new THREE.BufferAttribute(f32, 3);
+              bakedGeo.setAttribute('position', posAttr);
             }
 
             if (skinned.isSkinnedMesh && skinned.skeleton) {

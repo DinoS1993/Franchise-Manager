@@ -127,12 +127,24 @@ async function main() {
 
     try {
       const doc = await io.read(inputFile);
+      const normRel = rel.replace(/\\/g, '/').toLowerCase();
+      const isPrecisionSensitive =
+        normRel.includes('all_stadiums_and_arenas/') ||
+        normRel.includes('stadiums/') ||
+        normRel.includes('crowd') ||
+        normRel.includes('players/');
+
+      // Keep Float32 vertex precision on stadiums, arenas, crowds & rigged players:
+      // 14-bit position quantization snaps millimeter-spaced pitch turf/lines onto the same Y plane
+      // (causing black Z-fighting stripes) and distorts Int16 crowd/seat geometry!
       const transforms = [
         functions.dedup(),
         functions.prune(),
-        functions.weld({ tolerance: 0.0001 }),
-        functions.quantize(),
       ];
+
+      if (!isPrecisionSensitive) {
+        transforms.push(functions.weld({ tolerance: 0.0001 }));
+      }
 
       if (sharpMod?.default && typeof functions.textureCompress === 'function') {
         transforms.push(
@@ -145,15 +157,18 @@ async function main() {
         );
       }
 
-      if (CODEC === 'draco' && typeof functions.draco === 'function') {
-        transforms.push(functions.draco());
-      } else if (meshoptEncoder?.MeshoptEncoder && typeof functions.meshopt === 'function') {
-        transforms.push(
-          functions.meshopt({
-            encoder: meshoptEncoder.MeshoptEncoder,
-            level: 'medium',
-          })
-        );
+      // Only apply lossy geometry codecs (Meshopt/Draco) to static props (e.g., trophies, baked sets)
+      if (!isPrecisionSensitive) {
+        if (CODEC === 'draco' && typeof functions.draco === 'function') {
+          transforms.push(functions.draco());
+        } else if (meshoptEncoder?.MeshoptEncoder && typeof functions.meshopt === 'function') {
+          transforms.push(
+            functions.meshopt({
+              encoder: meshoptEncoder.MeshoptEncoder,
+              level: 'medium',
+            })
+          );
+        }
       }
 
       await doc.transform(...transforms);
