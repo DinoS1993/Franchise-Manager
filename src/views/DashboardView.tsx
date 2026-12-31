@@ -254,61 +254,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* MAIN 2-ZONE LANDSCAPE LOBBY COMPOSITION (~70% Hero/Match/Utils Left | ~30% Action Column Right) */}
-        <div className="relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_215px] items-stretch gap-2.5 overflow-hidden px-2.5 py-1.5 sm:px-3.5 lg:grid-cols-[minmax(0,1fr)_275px]">
+        <div className="relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_210px] items-stretch gap-2 overflow-hidden px-2.5 py-1 sm:px-3.5 sm:py-1.5 lg:grid-cols-[minmax(0,1fr)_275px]">
           {/* LEFT MAIN COLUMN (~70%): Dominant Club Hero Card -> Next Match Preview -> 6-Tile Utility Row */}
-          <div className="flex min-h-0 min-w-0 flex-col justify-between gap-2 overflow-hidden">
-            {/* 1. DOMINANT CLUB HERO CARD */}
-            <div className="relative flex min-h-0 flex-1 flex-col justify-center gap-2.5 overflow-hidden rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/85 via-[#09152b]/80 to-[#071124]/90 px-3 py-2 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:px-3.5 sm:py-2.5">
-              {/* Top Row: Club Crest + Enlarged Star Captain Spotlight + Club Title + Dynasty Pill */}
-              <div className="flex min-w-0 items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex min-h-0 min-w-0 flex-col justify-between gap-1.5 overflow-hidden">
+            {/* 1. DOMINANT CLUB HERO CARD (Never clips top/bottom even with Guide Banner active) */}
+            <div className="fm-scroll-pane relative flex min-h-0 flex-1 flex-col justify-between gap-1.5 rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/85 via-[#09152b]/80 to-[#071124]/90 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:px-3.5 sm:py-2">
+              {/* Top Row: Club Crest + Full Unobstructed Club Name + Status Pills + Dynasty Pill */}
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className="shrink-0">
                     <ClubShield
                       shortCode={franchise.club.shortCode}
                       primaryColor={franchise.club.primaryColor}
                       secondaryColor={franchise.club.secondaryColor}
                       crest={franchise.club.crest}
-                      size={compact ? 'md' : 'lg'}
+                      size={compact ? 'sm' : 'md'}
                     />
-                    {starCaptain && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('roster')}
-                        className="group relative flex items-center gap-2 rounded-xl border border-amber-400/35 bg-[#0a162c]/90 py-1 pl-1 pr-2.5 transition-transform hover:scale-[1.03] hover:border-amber-300"
-                        title="Inspect Squad & Tactics"
-                      >
-                        <AthletePortrait
-                          athlete={starCaptain}
-                          clubPrimary={franchise.club.primaryColor}
-                          clubSecondary={franchise.club.secondaryColor}
-                          size="lg"
-                        />
-                        <div className="min-w-0 text-left">
-                          <span className="block font-mono-num text-[11px] font-black leading-none text-amber-300">
-                            ★ {starCaptain.overall} OVR
-                          </span>
-                          <span
-                            data-i18n-ignore="true"
-                            className="mt-0.5 block max-w-[92px] truncate text-[11px] font-extrabold leading-tight text-white"
-                          >
-                            {starCaptain.name.split(' ').slice(-1)[0]}
-                          </span>
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-sky-300">
-                            Captain · {starCaptain.position}
-                          </span>
-                        </div>
-                      </button>
-                    )}
                   </div>
 
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h2
                       data-i18n-ignore="true"
-                      className="truncate font-display text-2xl font-black uppercase leading-none tracking-wide text-white drop-shadow sm:text-3xl"
+                      title={franchise.club.name}
+                      className={`line-clamp-2 break-words font-display font-black uppercase leading-tight tracking-wide text-white drop-shadow ${
+                        franchise.club.name.length > 22
+                          ? 'text-sm sm:text-base lg:text-xl'
+                          : franchise.club.name.length > 14
+                            ? 'text-base sm:text-lg lg:text-2xl'
+                            : 'text-lg sm:text-xl lg:text-2xl'
+                      }`}
                     >
                       {franchise.club.name}
                     </h2>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px] sm:gap-1.5 sm:text-[10px]">
                       <span className="rounded-md border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-extrabold uppercase text-sky-200">
                         {activeConfig.shortName}
                       </span>
@@ -350,7 +328,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setHqTab('dynasty')}
-                  className={`relative shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black uppercase transition ${
+                  className={`relative shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black uppercase transition sm:gap-1.5 sm:px-2.5 sm:py-1.5 ${
                     claimableAchievementsCount > 0
                       ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-amber-100 shadow'
                       : 'border-amber-400/40 bg-[#122242]/90 text-amber-200 hover:border-amber-300'
@@ -366,51 +344,80 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </button>
               </div>
 
-              {/* Hero Footer: Clean Sponsor Payout Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-[#0a162c]/90 px-2.5 py-1.5 text-[10.5px]">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span data-i18n-ignore="true" className="truncate font-extrabold text-amber-300">
-                    {franchise.sponsor.name}
-                  </span>
-                  <span data-i18n-ignore="true" className="shrink-0 font-mono-num font-black text-emerald-300">
-                    +{formatCurrency(franchise.sponsor.payoutPerClaim, true)}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    id="claim-sponsor-btn"
-                    type="button"
-                    disabled={!sponsorReady}
-                    onClick={claimSponsor}
-                    className={`rounded-md px-2.5 py-1 text-[10px] font-black uppercase transition ${
-                      sponsorReady
-                        ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                        : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    {sponsorReady ? 'Claim' : formatCountdown(sponsorCountdown)}
-                  </button>
+              {/* Hero Footer: Compact Star Captain Spotlight + Sponsor Payout Bar */}
+              <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/25 bg-[#0a162c]/90 px-2 py-1 text-[10px] sm:gap-2 sm:px-2.5 sm:py-1.5">
+                {starCaptain && (
                   <button
                     type="button"
-                    onClick={() =>
-                      triggerRewardedAd(
-                        'sponsor_double',
-                        '2× Sponsor Broadcast Bonus',
-                        `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
-                      )
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500/25 px-2 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/35"
+                    onClick={() => onNavigate('roster')}
+                    className="group flex min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-amber-400/35 bg-[#10203d]/90 py-0.5 pl-0.5 pr-2 transition hover:border-amber-300"
+                    title="Inspect Squad & Tactics"
                   >
-                    <Tv className="h-3 w-3" />
-                    <span>2× Ad</span>
+                    <AthletePortrait
+                      athlete={starCaptain}
+                      clubPrimary={franchise.club.primaryColor}
+                      clubSecondary={franchise.club.secondaryColor}
+                      size="sm"
+                    />
+                    <div className="min-w-0 text-left leading-tight">
+                      <span className="block font-mono-num text-[9.5px] font-black text-amber-300">
+                        ★ {starCaptain.overall} · {starCaptain.position}
+                      </span>
+                      <span
+                        data-i18n-ignore="true"
+                        className="block max-w-[88px] truncate text-[10px] font-extrabold text-white"
+                      >
+                        {starCaptain.name.split(' ').slice(-1)[0]}
+                      </span>
+                    </div>
                   </button>
+                )}
+
+                <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span data-i18n-ignore="true" className="truncate font-extrabold text-amber-300">
+                      {franchise.sponsor.name}
+                    </span>
+                    <span data-i18n-ignore="true" className="shrink-0 font-mono-num font-black text-emerald-300">
+                      +{formatCurrency(franchise.sponsor.payoutPerClaim, true)}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      id="claim-sponsor-btn"
+                      type="button"
+                      disabled={!sponsorReady}
+                      onClick={claimSponsor}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase transition sm:px-2.5 sm:py-1 ${
+                        sponsorReady
+                          ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {sponsorReady ? 'Claim' : formatCountdown(sponsorCountdown)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerRewardedAd(
+                          'sponsor_double',
+                          '2× Sponsor Broadcast Bonus',
+                          `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/35 sm:px-2 sm:py-1"
+                    >
+                      <Tv className="h-3 w-3" />
+                      <span>2× Ad</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* 2. HORIZONTAL NEXT MATCH PREVIEW CARD */}
             {oppReport && !activeDivision.pendingSeasonSummary && (
-              <div className="shrink-0 rounded-xl border border-sky-400/35 bg-[#0e1c36]/95 px-3 py-2 text-left text-[11px] shadow">
+              <div className="shrink-0 rounded-xl border border-sky-400/35 bg-[#0e1c36]/95 px-2.5 py-1.5 text-left text-[11px] shadow sm:px-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5 text-white">
                     <Eye className="h-3.5 w-3.5 shrink-0 text-sky-300" />
@@ -431,7 +438,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     type="button"
                     onClick={() => setTactic(franchise.activeSportId, oppReport.recommendedCounter)}
                     disabled={(activeDivision.detailedTactics?.mentality ?? activeDivision.tactic) === oppReport.recommendedCounter}
-                    className={`shrink-0 rounded-md px-2.5 py-0.5 text-[10px] font-black uppercase transition ${
+                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-black uppercase transition sm:px-2.5 ${
                       (activeDivision.detailedTactics?.mentality ?? activeDivision.tactic) === oppReport.recommendedCounter
                         ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
                         : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
@@ -442,7 +449,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : `Counter · ${oppReport.recommendedCounter}`}
                   </button>
                 </div>
-                <div className="mt-1.5">
+                <div className="mt-1">
                   <MatchOddsBar
                     prediction={oppReport.prediction}
                     compact
@@ -459,7 +466,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => (franchise.daily.loginClaimed ? setHqTab('quests') : claimDailyLogin())}
-                className={`mlbb-tile relative flex min-h-[46px] flex-col items-center justify-center px-1 py-1.5 text-center ${
+                className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] sm:py-1.5 ${
                   !franchise.daily.loginClaimed
                     ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-white'
                     : 'border-amber-400/35 bg-[#142444]/95 text-slate-100 hover:border-amber-300'
@@ -477,7 +484,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setHqTab('quests')}
-                className="mlbb-tile relative flex min-h-[46px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/30 to-[#12243f]/95 px-1 py-1.5 text-center hover:border-emerald-300"
+                className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/30 to-[#12243f]/95 px-1 py-1.5 text-center hover:border-emerald-300"
               >
                 <Flame className="h-3.5 w-3.5 text-emerald-300" />
                 <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
@@ -493,7 +500,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setDrawFrenzyOpen(true)}
-                className={`mlbb-tile relative flex min-h-[46px] flex-col items-center justify-center px-1 py-1.5 text-center ${
+                className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1.5 text-center ${
                   frenzyFree
                     ? 'border-rose-400 bg-gradient-to-b from-rose-500/35 via-amber-500/25 to-[#1b1f3b]/95'
                     : 'border-rose-400/35 bg-[#192344]/95 hover:border-rose-300'
@@ -517,7 +524,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   setHqTab('inbox');
                   if (unreadCount > 0) markInboxRead();
                 }}
-                className={`mlbb-tile relative flex min-h-[46px] flex-col items-center justify-center px-1 py-1.5 text-center ${
+                className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1.5 text-center ${
                   franchise.activeDilemma
                     ? 'border-amber-300 bg-gradient-to-b from-amber-500/35 to-sky-900/85'
                     : 'border-sky-400/40 bg-gradient-to-b from-sky-600/25 to-[#122242]/95 hover:border-sky-300'
@@ -537,7 +544,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setHqTab('operations')}
-                className="mlbb-tile flex min-h-[46px] flex-col items-center justify-center border-cyan-400/40 bg-gradient-to-b from-cyan-600/25 to-[#112340]/95 px-1 py-1.5 text-center hover:border-cyan-300"
+                className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-cyan-400/40 bg-gradient-to-b from-cyan-600/25 to-[#112340]/95 px-1 py-1.5 text-center hover:border-cyan-300"
               >
                 <Briefcase className="h-3.5 w-3.5 text-cyan-300" />
                 <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
@@ -548,7 +555,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setHqTab('expand')}
-                className="mlbb-tile relative flex min-h-[46px] flex-col items-center justify-center border-indigo-400/55 bg-gradient-to-b from-indigo-600/35 to-[#122242]/95 px-1 py-1.5 text-center hover:border-indigo-300"
+                className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-indigo-400/55 bg-gradient-to-b from-indigo-600/35 to-[#122242]/95 px-1 py-1.5 text-center hover:border-indigo-300"
               >
                 <Layers className="h-3.5 w-3.5 text-indigo-200" />
                 <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
@@ -564,13 +571,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* RIGHT ACTION COLUMN (~30%, STRICTLY PROPORTIONAL) */}
-          <div className="flex min-h-0 flex-col justify-between gap-2 overflow-hidden">
+          <div className="fm-scroll-pane flex min-h-0 flex-col justify-between gap-1.5">
             {/* Primary Play Match CTA (Burnt-Orange) */}
             {activeDivision.pendingSeasonSummary ? (
               <button
                 type="button"
                 onClick={() => advanceSeason(franchise.activeSportId)}
-                className="mlbb-tile relative overflow-hidden border-emerald-200 bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500 px-3 py-2.5 text-left shadow-[0_8px_22px_rgba(16,185,129,0.38)]"
+                className="mlbb-tile relative shrink-0 overflow-hidden border-emerald-200 bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500 px-3 py-2 text-left shadow-[0_8px_22px_rgba(16,185,129,0.38)]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -588,7 +595,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => playMatch(franchise.activeSportId, true)}
-                className="mlbb-tile relative w-full overflow-hidden border-orange-200 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 px-3 py-2 text-left shadow-[0_8px_20px_rgba(234,88,12,0.4)]"
+                className="mlbb-tile relative w-full shrink-0 overflow-hidden border-orange-200 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 px-3 py-1.5 text-left shadow-[0_8px_20px_rgba(234,88,12,0.4)]"
               >
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
@@ -616,7 +623,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 id="play-active-match-btn"
                 type="button"
                 onClick={() => playMatch(franchise.activeSportId)}
-                className="mlbb-tile relative overflow-hidden border-orange-300/90 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 px-3 py-2 text-left shadow-[0_8px_24px_rgba(234,88,12,0.45)]"
+                className="mlbb-tile relative shrink-0 overflow-hidden border-orange-300/90 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 px-3 py-1.5 text-left shadow-[0_8px_24px_rgba(234,88,12,0.45)]"
               >
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
@@ -644,7 +651,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('pvp')}
-              className="mlbb-tile relative overflow-hidden border-sky-300/75 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 px-3 py-2 text-left shadow-[0_6px_18px_rgba(37,99,235,0.38)]"
+              className="mlbb-tile relative shrink-0 overflow-hidden border-sky-300/75 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 px-3 py-1.5 text-left shadow-[0_6px_18px_rgba(37,99,235,0.38)]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -660,11 +667,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
 
             {/* Two Slim Stacked Dark Utility Cards */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex shrink-0 flex-col gap-1">
               <button
                 type="button"
                 onClick={() => playScrimmage(franchise.activeSportId)}
-                className="mlbb-tile flex min-h-[42px] items-center justify-between gap-2 border-emerald-400/45 bg-gradient-to-r from-[#0e2038] to-[#112744] px-3 py-1.5 text-left hover:border-emerald-300"
+                className="mlbb-tile flex min-h-[36px] items-center justify-between gap-2 border-emerald-400/45 bg-gradient-to-r from-[#0e2038] to-[#112744] px-2.5 py-1 text-left hover:border-emerald-300"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Zap className="h-4 w-4 shrink-0 text-emerald-300" />
@@ -680,7 +687,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('roster')}
-                className="mlbb-tile flex min-h-[42px] items-center justify-between gap-2 border-sky-400/45 bg-gradient-to-r from-[#0e2038] to-[#112744] px-3 py-1.5 text-left hover:border-sky-300"
+                className="mlbb-tile flex min-h-[36px] items-center justify-between gap-2 border-sky-400/45 bg-gradient-to-r from-[#0e2038] to-[#112744] px-2.5 py-1 text-left hover:border-sky-300"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Swords className="h-4 w-4 shrink-0 text-sky-300" />

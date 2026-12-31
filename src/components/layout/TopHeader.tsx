@@ -182,7 +182,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
               <div className="flex items-center gap-1.5">
                 <h1
                   data-i18n-ignore="true"
-                  className="truncate font-display text-base font-extrabold uppercase leading-none tracking-wider text-white sm:text-lg"
+                  title={franchise.club.name}
+                  className={`truncate font-display font-extrabold uppercase leading-none tracking-wide text-white ${
+                    franchise.club.name.length > 20
+                      ? 'text-xs sm:text-sm'
+                      : franchise.club.name.length > 13
+                        ? 'text-sm sm:text-base'
+                        : 'text-base sm:text-lg'
+                  }`}
                 >
                   {franchise.club.name}
                 </h1>

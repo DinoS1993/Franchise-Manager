@@ -119,20 +119,20 @@ export const FtueGuideBanner: React.FC<FtueGuideBannerProps> = ({
   const onTargetTab = activeTab === meta.targetTab;
 
   return (
-    <div className="safe-pad-x shrink-0 border-b border-amber-400/35 bg-gradient-to-r from-[#132347] via-[#172c56] to-[#0f1d3a] py-1.5">
+    <div className="safe-pad-x shrink-0 border-b border-amber-400/35 bg-gradient-to-r from-[#132347] via-[#172c56] to-[#0f1d3a] py-1">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-400 text-slate-950 shadow">
-            <Icon className="h-3.5 w-3.5" />
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-amber-400 text-slate-950 shadow sm:h-6 sm:w-6 sm:rounded-lg">
+            <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono-num text-[9px] font-black uppercase text-amber-300">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:block">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 font-mono-num text-[9px] font-black uppercase text-amber-300">
                 Guide {meta.stepNum}/4
               </span>
-              <p className="truncate text-xs font-extrabold text-white">{meta.title}</p>
+              <p className="truncate text-[11px] font-extrabold text-white sm:text-xs">{meta.title}</p>
             </div>
-            <p className="truncate text-[10px] text-slate-300">{meta.hint}</p>
+            <p className="hidden truncate text-[10px] text-slate-300 lg:block">{meta.hint}</p>
           </div>
         </div>
 
@@ -141,10 +141,10 @@ export const FtueGuideBanner: React.FC<FtueGuideBannerProps> = ({
             <button
               type="button"
               onClick={() => onNavigate(meta.targetTab)}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black uppercase text-slate-950 shadow hover:bg-amber-300"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase text-slate-950 shadow hover:bg-amber-300 sm:px-2.5 sm:py-1 sm:text-[11px]"
             >
               <span>{meta.cta}</span>
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             </button>
           ) : (
             <button
@@ -155,9 +155,9 @@ export const FtueGuideBanner: React.FC<FtueGuideBannerProps> = ({
                 }
                 onAdvance(meta.nextStep);
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-black uppercase text-slate-950 shadow hover:bg-emerald-300"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-400 px-2 py-0.5 text-[10px] font-black uppercase text-slate-950 shadow hover:bg-emerald-300 sm:px-2.5 sm:py-1 sm:text-[11px]"
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
+              <CheckCircle2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
               <span>{meta.nextStep === 'complete' ? 'Finish Guide' : 'Next Step'}</span>
             </button>
           )}
@@ -167,11 +167,11 @@ export const FtueGuideBanner: React.FC<FtueGuideBannerProps> = ({
               logFtueAnalyticsEvent('ftue_complete', { skipped: true });
               onSkip();
             }}
-            className="inline-flex items-center gap-0.5 rounded-lg border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-slate-500 hover:text-white"
+            className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/90 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:border-slate-500 hover:text-white sm:px-2 sm:py-1"
             title="Skip Guided Tutorial"
           >
             <X className="h-3 w-3" />
-            <span className="hidden sm:inline">Skip Tutorial</span>
+            <span className="hidden md:inline">Skip Tutorial</span>
           </button>
         </div>
       </div>
