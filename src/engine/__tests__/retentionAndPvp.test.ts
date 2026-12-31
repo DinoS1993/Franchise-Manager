@@ -8,6 +8,7 @@ import {
 } from '../clubOps';
 import { startFacilityUpgrade } from '../facilities';
 import { createNewFranchise, migrateFranchiseState } from '../franchise';
+import { deriveClubShortCode } from '../shortCode';
 import { applyPvpMatchResult, calculateEloDelta, SEED_ONLINE_CLUBS, snapshotToLeagueTeam } from '../pvp';
 import {
   applyRewardedAdGrant,
@@ -256,5 +257,74 @@ describe('retention economy, rewarded ads, VIP store & Online PvP', () => {
     expect(migrated.seasonPass!.claimedFreeTiers).toEqual([1, 2, 3]);
     expect(migrated.seasonPass!.bonusVaultsClaimed).toBe(0);
     expect(migrated.vip.ownedCosmetics).toContain('theme_champions_gold');
+  });
+
+  it('derives clean broadcast shortCodes without club prefixes and migrates legacy saves', () => {
+    expect(deriveClubShortCode('AC Valen')).toBe('VAL');
+    expect(deriveClubShortCode('FK Jadran')).toBe('JAD');
+    expect(deriveClubShortCode('FC Nordstern')).toBe('NOR');
+    expect(deriveClubShortCode('BC Vesuvio')).toBe('VES');
+    expect(deriveClubShortCode('KK Jadranski')).toBe('JAD');
+    expect(deriveClubShortCode('RK Balkan Pro')).toBe('BAL');
+    expect(deriveClubShortCode('SK Dunav Crest')).toBe('DUN');
+    expect(deriveClubShortCode('Femeni Estrella')).toBe('EST');
+
+    // Deterministic collision resolution when primary code is already used
+    const jadCollision = deriveClubShortCode('FK Jadran', new Set(['JAD']));
+    expect(jadCollision).toBe('JDR');
+    const valCollision = deriveClubShortCode('Sporting Valen', new Set(['VAL']));
+    expect(valCollision).toBe('SPV');
+
+    // Legacy save with old prefix codes auto-upgrades cleanly (without touching custom codes)
+    const state = createNewFranchise(
+      { name: 'AC Valen', city: 'Valen', primaryColor: '#0EA5E9', secondaryColor: '#F59E0B' },
+      t0,
+      createRng(61)
+    );
+    expect(state.club.shortCode).toBe('VAL');
+
+    const footballDiv = state.sports.football!;
+    const legacySave = {
+      ...state,
+      club: {
+        ...state.club,
+        shortCode: 'AVA',
+        kits: { ...state.club.kits!, sponsorText: 'AVA AIR' },
+      },
+      sports: {
+        ...state.sports,
+        football: {
+          ...footballDiv,
+          teams: footballDiv.teams.map((t, idx) =>
+            t.isUser
+              ? { ...t, shortCode: 'AVA' }
+              : idx === 1
+                ? { ...t, name: 'FK Jadran', shortCode: 'FJA', isOnlineGhost: false }
+                : t
+          ),
+        },
+      },
+      rivalryLedger: {
+        fk_jadran: {
+          key: 'fk_jadran',
+          clubName: 'FK Jadran',
+          shortCode: 'FJA',
+          primaryColor: '#2563EB',
+          wins: 1,
+          draws: 0,
+          losses: 0,
+          currentStreak: 1,
+          lastThree: [],
+          lastPlayedAt: t0,
+        },
+      },
+    };
+
+    const migrated = migrateFranchiseState(legacySave, t0);
+    expect(migrated.club.shortCode).toBe('VAL');
+    expect(migrated.club.kits?.sponsorText).toBe('VAL AIR');
+    expect(migrated.sports.football?.teams.find((t) => t.isUser)?.shortCode).toBe('VAL');
+    expect(migrated.sports.football?.teams.find((t) => t.name === 'FK Jadran')?.shortCode).toBe('JAD');
+    expect(migrated.rivalryLedger?.fk_jadran?.shortCode).toBe('JAD');
   });
 });

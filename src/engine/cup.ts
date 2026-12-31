@@ -20,6 +20,7 @@ import { createInitialBoard, evaluateBoardObjectives, pushInboxMessage } from '.
 import { simulateAiScoreline } from './league';
 import { consumeMatchEnergy, recordQuestProgress } from './retention';
 import { clamp, createId, createRng, type Rng } from './rng';
+import { deriveClubShortCode } from './shortCode';
 import { applyPostMatchAvailability } from './tactics';
 
 function hashSeed(input: string): number {
@@ -640,7 +641,7 @@ function commitTournamentMatchInternal(
   const oppName = matchResult.userIsHome ? matchResult.awayTeamName : matchResult.homeTeamName;
   const nextRivalryLedger = recordRivalryMatch(state, {
     opponentName: oppName,
-    opponentShortCode: oppTeam?.shortCode ?? oppName.slice(0, 3).toUpperCase(),
+    opponentShortCode: oppTeam?.shortCode ?? deriveClubShortCode(oppName),
     opponentColor: oppTeam?.primaryColor ?? '#64748B',
     sportId,
     userScore: matchResult.userIsHome ? finalHome : finalAway,

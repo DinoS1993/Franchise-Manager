@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { CLUB_PRESETS, STARTING_PRESTIGE, STARTING_TREASURY } from '../../engine/franchise';
+import { deriveClubShortCode } from '../../engine/shortCode';
 import { useGame } from '../../context/GameContext';
 import { useI18n } from '../../i18n';
 import type {
@@ -87,12 +88,7 @@ export const OnboardingScreen: React.FC = () => {
   const [studioTab, setStudioTab] = useState<StudioTab>('identity');
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  const shortCode = (name.trim() || 'AVA')
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 3)
-    .toUpperCase();
+  const shortCode = deriveClubShortCode(name.trim() || 'AC Valen');
 
   const applyPreset = (presetId: string) => {
     const found = CLUB_PRESETS.find((p) => p.id === presetId);
@@ -292,7 +288,7 @@ export const OnboardingScreen: React.FC = () => {
                     >
                       <div className="shrink-0">
                         <ClubShield
-                          shortCode={preset.name.slice(0, 3)}
+                          shortCode={deriveClubShortCode(preset.name)}
                           primaryColor={preset.primaryColor}
                           secondaryColor={preset.secondaryColor}
                           crest={preset.crest}

@@ -16,6 +16,7 @@ import { ageAndDevelopRoster, generateStarterRoster, getLineupAverageRating } fr
 import { buildSeasonHonorArchiveEntry } from './clubDepthPhase2';
 import { clamp, createId, createRng, type Rng } from './rng';
 import { computeSeasonAwards } from './seasonLifecycle';
+import { deriveClubShortCode } from './shortCode';
 import { deriveOpponentTacticsForTeam, getFormationPreset } from './tactics';
 
 const AI_TEAM_COLORS = [
@@ -29,14 +30,6 @@ const AI_TEAM_COLORS = [
 ];
 
 const AI_TACTICS: TacticStyle[] = ['attacking', 'balanced', 'defensive'];
-
-function makeShortCode(name: string): string {
-  const words = name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/);
-  if (words.length >= 2) {
-    return (words[0][0] + words[1].slice(0, 2)).toUpperCase();
-  }
-  return name.slice(0, 3).toUpperCase();
-}
 
 export function createLeagueTeams(
   sportId: SportId,
@@ -119,15 +112,22 @@ export function createLeagueTeams(
   const ratingSpread = [-4, -3, -2, -1, -1, 0, 0, 1, 2, 3, 4];
   const neededAi = Math.max(0, 11 - matchingGhosts.length);
 
+  const usedCodes = new Set<string>([
+    club.shortCode.toUpperCase(),
+    ...matchingGhosts.map((g) => g.shortCode.toUpperCase()),
+  ]);
+
   const aiTeams: LeagueTeam[] = allAiNames.slice(0, neededAi).map((name, idx) => {
     const id = `ai_${sportId}_${idx + 1}`;
     const tactic = AI_TACTICS[(idx + rng.int(0, 2)) % AI_TACTICS.length];
     const derived = deriveOpponentTacticsForTeam(sportId, { id, name, tactic });
     const formName = getFormationPreset(sportId, derived.formation).name;
+    const shortCode = deriveClubShortCode(name, usedCodes);
+    usedCodes.add(shortCode);
     return {
       id,
       name,
-      shortCode: makeShortCode(name),
+      shortCode,
       isUser: false,
       rating: clamp(tierBase + (ratingSpread[idx] ?? 0) + rng.int(-1, 1), 50, 94),
       tactic,

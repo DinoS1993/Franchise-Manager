@@ -75,6 +75,7 @@ import {
   isAthleteUnavailable,
   pickBestFormationStarterIds,
 } from './tactics';
+import { deriveClubShortCode, deriveLegacyShortCode } from './shortCode';
 import {
   createInitialTransferMarket,
   generateIncomingOffersForListedPlayers,
@@ -152,11 +153,7 @@ export interface CreateClubInput {
 }
 
 function deriveShortCode(name: string): string {
-  const parts = name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1].slice(0, 2)).toUpperCase();
-  }
-  return (parts[0] ?? 'FMC').slice(0, 3).toUpperCase();
+  return deriveClubShortCode(name);
 }
 
 const LEGACY_SURNAME_REPLACEMENTS: Record<string, string> = {
@@ -230,10 +227,49 @@ export function migrateFranchiseState(
   raw: FranchiseState,
   now: number = Date.now()
 ): FranchiseState {
+  // Automatically upgrade legacy prefix-letter shortCodes (e.g. AC Valen: AVA -> VAL, FK Jadran: FJA -> JAD)
+  const oldClubCode = (raw.club.shortCode ?? '').toUpperCase();
+  const upgradedClubCode =
+    !oldClubCode || oldClubCode === deriveLegacyShortCode(raw.club.name)
+      ? deriveClubShortCode(raw.club.name)
+      : raw.club.shortCode;
+  const migratedClub: ClubIdentity =
+    upgradedClubCode !== raw.club.shortCode
+      ? {
+          ...raw.club,
+          shortCode: upgradedClubCode,
+          kits: raw.club.kits
+            ? {
+                ...raw.club.kits,
+                sponsorText:
+                  raw.club.kits.sponsorText === `${oldClubCode} AIR`
+                    ? `${upgradedClubCode} AIR`
+                    : raw.club.kits.sponsorText,
+              }
+            : raw.club.kits,
+        }
+      : raw.club;
+
   const nextSports: Partial<Record<SportId, SportDivisionState>> = {};
   for (const sid of raw.unlockedSports) {
     if (raw.sports[sid]) {
-      nextSports[sid] = enrichDivision(raw.sports[sid]!);
+      const enriched = enrichDivision(raw.sports[sid]!);
+      const usedCodes = new Set<string>([migratedClub.shortCode.toUpperCase()]);
+      const migratedTeams = enriched.teams.map((t) => {
+        if (t.isUser) {
+          return { ...t, shortCode: migratedClub.shortCode };
+        }
+        if (t.isOnlineGhost) {
+          usedCodes.add(t.shortCode.toUpperCase());
+          return t;
+        }
+        const cur = (t.shortCode ?? '').toUpperCase();
+        const isLegacyCode = !cur || cur === deriveLegacyShortCode(t.name);
+        const nextCode = isLegacyCode ? deriveClubShortCode(t.name, usedCodes) : t.shortCode;
+        usedCodes.add(nextCode.toUpperCase());
+        return nextCode !== t.shortCode ? { ...t, shortCode: nextCode } : t;
+      });
+      nextSports[sid] = { ...enriched, teams: migratedTeams };
     }
   }
 
@@ -332,8 +368,20 @@ export function migrateFranchiseState(
           eliteTrialistsBought: raw.storeSeasonCaps?.eliteTrialistsBought ?? 0,
         };
 
+  const migratedRivalryLedger: NonNullable<FranchiseState['rivalryLedger']> = {};
+  for (const [key, entry] of Object.entries(raw.rivalryLedger ?? {})) {
+    const cur = (entry.shortCode ?? '').toUpperCase();
+    const upgraded =
+      !cur || cur === deriveLegacyShortCode(entry.clubName)
+        ? deriveClubShortCode(entry.clubName)
+        : entry.shortCode;
+    migratedRivalryLedger[key] =
+      upgraded !== entry.shortCode ? { ...entry, shortCode: upgraded } : entry;
+  }
+
   const migrated: FranchiseState = {
     ...raw,
+    club: migratedClub,
     schemaVersion: FRANCHISE_SCHEMA_VERSION,
     tokens: typeof raw.tokens === 'number' ? raw.tokens : STARTING_TOKENS,
     ticketPriceTier: raw.ticketPriceTier ?? 'standard',
@@ -362,7 +410,7 @@ export function migrateFranchiseState(
         raw.clubRecords?.currentWinStreak ?? 0
       ),
     hqDirective: raw.hqDirective ?? null,
-    rivalryLedger: raw.rivalryLedger ?? {},
+    rivalryLedger: migratedRivalryLedger,
     doctrine: raw.doctrine ?? { unlockedPerks: [] },
     seasonHonorsArchive: raw.seasonHonorsArchive ?? [],
     inbox: raw.inbox && raw.inbox.length > 0 ? raw.inbox : createInitialInbox(raw.club.name, now),
@@ -1000,7 +1048,7 @@ export function commitLeagueMatchResult(
 
   const nextRivalryLedger = recordRivalryMatch(state, {
     opponentName: oppName,
-    opponentShortCode: oppTeam?.shortCode ?? oppName.slice(0, 3).toUpperCase(),
+    opponentShortCode: oppTeam?.shortCode ?? deriveClubShortCode(oppName),
     opponentColor: oppTeam?.primaryColor ?? '#64748B',
     sportId,
     userScore,

@@ -116,7 +116,7 @@ function drawClubCrest(
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(2, 6, 23, 0.55)';
   ctx.shadowBlur = 10;
-  ctx.fillText((club.shortCode || 'AVA').slice(0, 4).toUpperCase(), cx, cy + 4);
+  ctx.fillText((club.shortCode || 'VAL').slice(0, 4).toUpperCase(), cx, cy + 4);
   ctx.restore();
 }
 
