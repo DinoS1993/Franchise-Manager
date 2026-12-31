@@ -1056,107 +1056,133 @@ export const LeagueView: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* RIVAL SCOUT DOSSIER MODAL (CLICK ANY CLUB IN STANDINGS OR RUN-IN)   */}
+      {/* RIVAL SCOUT DOSSIER MODAL (ZERO-SCROLL 2-COL LANDSCAPE CARD)        */}
       {/* =================================================================== */}
       {scoutedTeam && scoutedStyle && scoutedH2H && scoutedPrediction && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3"
           role="dialog"
           aria-modal="true"
           aria-label={`Rival Scout — ${scoutedTeam.name}`}
+          onClick={() => setScoutedTeamId(null)}
         >
-          <div className="surface-card fm-scroll-pane max-h-[94dvh] w-full max-w-lg rounded-2xl border border-sky-500/30 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 bg-[#111A2E] px-4 py-3">
-              <div className="flex items-center gap-2.5">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="surface-card flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sky-500/35 shadow-2xl"
+          >
+            {/* Compact Modal Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-[#111A2E] px-3.5 py-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="h-4 w-4 rounded-full ring-2 ring-white/25"
+                  className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/25"
                   style={{ backgroundColor: scoutedTeam.primaryColor }}
                 />
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                <div className="min-w-0">
+                  <p className="text-[9.5px] font-bold uppercase leading-none tracking-wider text-sky-400">
                     Opposition Scout Dossier · {config.shortName}
                   </p>
-                  <h3 className="font-display text-xl font-extrabold uppercase text-white">
+                  <h3 className="mt-0.5 truncate font-display text-base font-extrabold uppercase leading-tight text-white sm:text-lg">
                     {scoutedTeam.name}
                   </h3>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setScoutedTeamId(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTactic(sportId, scoutedStyle.recommendedCounter)}
+                  disabled={userTactic === scoutedStyle.recommendedCounter}
+                  className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase transition ${
+                    userTactic === scoutedStyle.recommendedCounter
+                      ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                  }`}
+                >
+                  {userTactic === scoutedStyle.recommendedCounter
+                    ? `Counter Active (${scoutedStyle.recommendedCounter})`
+                    : `Apply Counter: ${scoutedStyle.recommendedCounter}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScoutedTeamId(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  aria-label="Close scout dossier"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-4 p-4 text-xs">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                  <p className="text-[10px] uppercase text-slate-400">Club Avg OVR</p>
-                  <p className="mt-0.5 font-mono-num text-xl font-black text-amber-300">
-                    {scoutedTeam.rating}
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    vs You {userOvr} ({userOvr - scoutedTeam.rating >= 0 ? '+' : ''}
-                    {userOvr - scoutedTeam.rating})
-                  </p>
+            {/* Zero-Scroll 2-Column Landscape Body */}
+            <div className="grid min-h-0 flex-1 grid-cols-[1.2fr_0.95fr] gap-2.5 overflow-hidden p-3 text-xs">
+              {/* Left Column: 3 KPI Tiles + Matchup Odds */}
+              <div className="flex min-h-0 flex-col justify-between gap-2 overflow-hidden">
+                <div className="grid shrink-0 grid-cols-3 gap-1.5 text-center">
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-2 py-1.5">
+                    <p className="text-[9px] uppercase leading-none text-slate-400">Avg OVR</p>
+                    <p className="mt-1 font-mono-num text-base font-black leading-none text-amber-300">
+                      {scoutedTeam.rating}
+                    </p>
+                    <p className="mt-0.5 text-[9px] text-slate-400">
+                      vs {userOvr} ({userOvr - scoutedTeam.rating >= 0 ? '+' : ''}
+                      {userOvr - scoutedTeam.rating})
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-2 py-1.5">
+                    <p className="text-[9px] uppercase leading-none text-slate-400">Style</p>
+                    <p className="mt-1 truncate text-[11px] font-bold leading-tight text-white">
+                      {scoutedStyle.label}
+                    </p>
+                    <p className="mt-0.5 text-[9px] uppercase text-sky-300">{scoutedTeam.tactic}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-2 py-1.5">
+                    <p className="text-[9px] uppercase leading-none text-slate-400">Season H2H</p>
+                    <p className="mt-1 font-mono-num text-sm font-extrabold leading-none text-white">
+                      <span className="text-emerald-300">{scoutedH2H.wins}W</span>-
+                      <span className="text-slate-400">{scoutedH2H.draws}D</span>-
+                      <span className="text-rose-300">{scoutedH2H.losses}L</span>
+                    </p>
+                    <p className="mt-0.5 text-[9px] text-slate-400">
+                      {scoutedH2H.meetings.length} played
+                    </p>
+                  </div>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                  <p className="text-[10px] uppercase text-slate-400">Style of Play</p>
-                  <p className="mt-0.5 font-bold text-white">{scoutedStyle.label}</p>
-                  <p className="text-[10px] uppercase text-sky-300">{scoutedTeam.tactic}</p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                  <p className="text-[10px] uppercase text-slate-400">Season H2H</p>
-                  <p className="mt-0.5 font-mono-num text-base font-extrabold text-white">
-                    <span className="text-emerald-300">{scoutedH2H.wins}W</span>-
-                    <span className="text-slate-400">{scoutedH2H.draws}D</span>-
-                    <span className="text-rose-300">{scoutedH2H.losses}L</span>
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    {scoutedH2H.meetings.length} played
+
+                <div className="flex min-h-0 flex-1 flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
+                  <MatchOddsBar
+                    prediction={scoutedPrediction}
+                    compact
+                    showStrengthBars
+                    userLabel={`${franchise.club.shortCode} Win`}
+                    oppLabel={`${scoutedTeam.shortCode} Win`}
+                  />
+                  <p className="mt-1.5 line-clamp-2 text-[10px] leading-snug text-slate-400">
+                    {scoutedStyle.description}
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Projected Matchup Odds (Home Simulation)
+              {/* Right Column: Recent League Form */}
+              <div className="flex min-h-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
+                <div className="flex shrink-0 items-center justify-between">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-300">
+                    Recent Results ({scoutedTeam.shortCode})
+                  </p>
+                  <span className="font-mono-num text-[9.5px] text-slate-400">
+                    Last {Math.min(5, scoutedH2H.recentRivalResults.length)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setTactic(sportId, scoutedStyle.recommendedCounter)}
-                    className="rounded-lg bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30"
-                  >
-                    Counter: {scoutedStyle.recommendedCounter}
-                  </button>
                 </div>
-                <MatchOddsBar
-                  prediction={scoutedPrediction}
-                  showStrengthBars
-                  userLabel={`${franchise.club.shortCode} Win`}
-                  oppLabel={`${scoutedTeam.shortCode} Win`}
-                />
-                <p className="mt-2 text-[11px] text-slate-400">{scoutedStyle.description}</p>
-              </div>
 
-              {scoutedH2H.recentRivalResults.length > 0 && (
-                <div>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Recent League Results ({scoutedTeam.shortCode})
-                  </p>
-                  <div className="space-y-1">
-                    {scoutedH2H.recentRivalResults.map((r) => (
+                {scoutedH2H.recentRivalResults.length > 0 ? (
+                  <div className="mt-1.5 flex min-h-0 flex-1 flex-col justify-start gap-1 overflow-hidden">
+                    {scoutedH2H.recentRivalResults.slice(0, 5).map((r) => (
                       <div
                         key={`r_${r.round}_${r.opponentName}`}
-                        className="flex items-center justify-between rounded-lg bg-slate-950/75 px-2.5 py-1.5 text-[11px]"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/70 px-2 py-1 text-[10.5px]"
                       >
-                        <span className="text-slate-400">
+                        <span className="min-w-0 truncate text-slate-400">
                           R{r.round} vs <strong className="text-slate-200">{r.opponentName}</strong>
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <span className="font-mono-num font-bold text-white">
                             {r.teamScore}–{r.oppScore}
                           </span>
@@ -1175,8 +1201,12 @@ export const LeagueView: React.FC = () => {
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="flex flex-1 items-center justify-center text-center text-[11px] text-slate-400">
+                    No completed league fixtures yet this season.
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
