@@ -224,7 +224,7 @@ export const RosterView: React.FC = () => {
     return (
       <div
         key={athlete.id}
-        className={`rounded-xl border p-2.5 transition-all ${
+        className={`flex flex-col justify-between rounded-xl border p-2 transition-all ${
           isSwapSource
             ? 'border-amber-400 bg-amber-950/25'
             : isRecommendedBest
@@ -236,149 +236,168 @@ export const RosterView: React.FC = () => {
                   : 'border-slate-800/90 bg-slate-950/60 hover:border-slate-700'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setDossierAthleteId(athlete.id)}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-          >
-            <AthletePortrait
-              athlete={athlete}
-              clubPrimary={franchise.club.primaryColor}
-              clubSecondary={franchise.club.secondaryColor}
-              size="sm"
-            />
+        {/* Top Row: Full-Width Portrait + Compact 2-Line Identity & Badges (Zero Vertical Bloat) */}
+        <button
+          type="button"
+          onClick={() => setDossierAthleteId(athlete.id)}
+          className="flex w-full min-w-0 items-center gap-2 text-left"
+        >
+          <AthletePortrait
+            athlete={athlete}
+            clubPrimary={franchise.club.primaryColor}
+            clubSecondary={franchise.club.secondaryColor}
+            size="sm"
+          />
 
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono-num text-xs font-extrabold text-white">
-                  {athlete.overall}
-                  {form.modifier !== 0 && (
-                    <span
-                      className={`ml-0.5 text-[10px] ${
-                        form.modifier > 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                      title={`Form: ${form.label}`}
-                    >
-                      {form.modifier > 0 ? `+${form.modifier}` : form.modifier}
-                    </span>
-                  )}
-                </span>
-                <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
-                  {athlete.position}
-                </span>
-                {isStarter && slotLabel && (
-                  <span
-                    title={
-                      isNaturalFit
-                        ? `Starting slot: ${slotLabel}`
-                        : `Playing out of position at ${slotLabel} (natural ${athlete.position})`
-                    }
-                    className={`rounded px-1 py-0.5 font-mono-num text-[9px] font-bold ${
-                      isNaturalFit
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-amber-500/25 text-amber-300'
-                    }`}
-                  >
-                    {slotLabel}
-                  </span>
-                )}
-                {injuredMatches > 0 && (
-                  <span
-                    title={`${athlete.injuryLabel ?? 'Injury'} — out ${injuredMatches} match${injuredMatches > 1 ? 'es' : ''}. Use a Med-Lab Pack to heal immediately.`}
-                    className="rounded border border-rose-400/50 bg-rose-500/25 px-1 py-0.5 font-mono-num text-[9px] font-black text-rose-200"
-                  >
-                    INJ {injuredMatches}M
-                  </span>
-                )}
-                {suspendedMatches > 0 && (
-                  <span
-                    title={`Suspended for ${suspendedMatches} match${suspendedMatches > 1 ? 'es' : ''} (disciplinary ban)`}
-                    className="rounded border border-amber-400/50 bg-amber-500/25 px-1 py-0.5 font-mono-num text-[9px] font-black text-amber-200"
-                  >
-                    SUS {suspendedMatches}M
-                  </span>
-                )}
-                <p className="truncate text-sm font-bold text-white">{athlete.name}</p>
-                {athlete.nationality && (
-                  <span
-                    className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-300"
-                    title={athlete.countryName ?? athlete.nationality}
-                  >
-                    {getCountryFlag(athlete.nationality)} {athlete.nationality}
-                  </span>
-                )}
-                <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${rarity.badgeClass}`}>
-                  {rarity.label}
-                </span>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {/* Line 1: OVR + Pos + Name + Flag + Rarity */}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 font-mono-num text-xs font-extrabold text-white">
+                {athlete.overall}
                 {form.modifier !== 0 && (
-                  <span className={`rounded border px-1 py-0.5 font-mono-num text-[8.5px] font-bold ${form.badgeClass}`}>
-                    {form.arrow} {form.label}
+                  <span
+                    className={`ml-0.5 text-[10px] ${
+                      form.modifier > 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                    title={`Form: ${form.label}`}
+                  >
+                    {form.modifier > 0 ? `+${form.modifier}` : form.modifier}
                   </span>
                 )}
-                {athlete.transferRequested && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/25 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-rose-200">
-                    <AlertTriangle className="h-2.5 w-2.5" />
-                    Unsettled
-                  </span>
-                )}
-                {athlete.transferListed && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-amber-200">
-                    <Tag className="h-2.5 w-2.5" />
-                    Listed
-                  </span>
-                )}
-                {athlete.specialAbility && (
-                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                    ★ {SPECIAL_ABILITY_META[athlete.specialAbility].label}
-                  </span>
-                )}
-                {(athlete.traits ?? []).map((trId) => {
-                  const meta = ATHLETE_TRAIT_META[trId];
-                  if (!meta) return null;
-                  return (
-                    <span
-                      key={trId}
-                      title={meta.description}
-                      className={`rounded border px-1.5 py-0.5 text-[8.5px] font-bold ${meta.badgeClass}`}
-                    >
-                      {meta.shortTag}
-                    </span>
-                  );
-                })}
-                {((athlete.careerStats?.appearances ?? 0) >= 40 ||
-                  (athlete.careerStats?.trophies ?? 0) >= 2 ||
-                  (athlete.careerStats?.seasonsAtClub ?? 1) >= 3) && (
-                  <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-200">
-                    ★ Club Legend
-                  </span>
-                )}
-                {athlete.onLoan && (
-                  <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-indigo-200">
-                    On Loan · {athlete.loanClubName ?? 'Partner Club'}
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
-                <span>{athlete.playerRole ?? 'Starter'}</span>
-                <span>·</span>
-                <span>
-                  POT <strong className="font-mono-num text-emerald-300">{athlete.potential}</strong>
+              </span>
+              <span className="shrink-0 rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold leading-none text-sky-300">
+                {athlete.position}
+              </span>
+              {isStarter && slotLabel && (
+                <span
+                  title={
+                    isNaturalFit
+                      ? `Starting slot: ${slotLabel}`
+                      : `Playing out of position at ${slotLabel} (natural ${athlete.position})`
+                  }
+                  className={`shrink-0 rounded px-1 py-0.5 font-mono-num text-[9px] font-bold leading-none ${
+                    isNaturalFit
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/25 text-amber-300'
+                  }`}
+                >
+                  {slotLabel}
                 </span>
-                <span className={`font-mono-num font-semibold ${cond < 65 ? 'text-rose-400' : 'text-emerald-300'}`}>
-                  Cond {cond}%
+              )}
+              <p className="min-w-0 flex-1 truncate text-xs font-bold text-white sm:text-sm">
+                {athlete.name}
+              </p>
+              {athlete.nationality && (
+                <span
+                  className="shrink-0 rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold leading-none text-slate-300"
+                  title={athlete.countryName ?? athlete.nationality}
+                >
+                  {getCountryFlag(athlete.nationality)} {athlete.nationality}
                 </span>
-                <span className="text-amber-400">{formatStars(computeStarRating(athlete.overall))}</span>
-              </div>
+              )}
+              <span
+                className={`shrink-0 rounded border px-1 py-0.5 text-[8.5px] font-bold uppercase leading-none ${rarity.badgeClass}`}
+              >
+                {rarity.label}
+              </span>
             </div>
-          </button>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+            {/* Line 2: POT + Condition + Compact Status / Trait Pills (Single Line, Zero Wrapping) */}
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-[10px] text-slate-400">
+              <span className="shrink-0">
+                POT <strong className="font-mono-num text-emerald-300">{athlete.potential}</strong>
+              </span>
+              <span
+                className={`shrink-0 font-mono-num font-semibold ${
+                  cond < 65 ? 'text-rose-400' : 'text-emerald-300'
+                }`}
+              >
+                Cond {cond}%
+              </span>
+              {injuredMatches > 0 && (
+                <span
+                  title={`${athlete.injuryLabel ?? 'Injury'} — out ${injuredMatches} match${injuredMatches > 1 ? 'es' : ''}. Use a Med-Lab Pack to heal immediately.`}
+                  className="shrink-0 rounded border border-rose-400/50 bg-rose-500/25 px-1 py-0.5 font-mono-num text-[8.5px] font-black leading-none text-rose-200"
+                >
+                  INJ {injuredMatches}M
+                </span>
+              )}
+              {suspendedMatches > 0 && (
+                <span
+                  title={`Suspended for ${suspendedMatches} match${suspendedMatches > 1 ? 'es' : ''} (disciplinary ban)`}
+                  className="shrink-0 rounded border border-amber-400/50 bg-amber-500/25 px-1 py-0.5 font-mono-num text-[8.5px] font-black leading-none text-amber-200"
+                >
+                  SUS {suspendedMatches}M
+                </span>
+              )}
+              {athlete.onLoan && (
+                <span className="shrink-0 rounded bg-indigo-500/25 px-1 py-0.5 text-[8.5px] font-bold uppercase leading-none text-indigo-200">
+                  Loan · {athlete.loanClubName ?? 'Partner'}
+                </span>
+              )}
+              {form.modifier !== 0 && (
+                <span
+                  className={`shrink-0 rounded border px-1 py-0.5 font-mono-num text-[8.5px] font-bold leading-none ${form.badgeClass}`}
+                >
+                  {form.arrow} {form.label}
+                </span>
+              )}
+              {athlete.transferRequested && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-500/25 px-1 py-0.5 text-[8.5px] font-bold uppercase leading-none text-rose-200">
+                  <AlertTriangle className="h-2.5 w-2.5" />
+                  Unsettled
+                </span>
+              )}
+              {athlete.transferListed && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1 py-0.5 text-[8.5px] font-bold uppercase leading-none text-amber-200">
+                  <Tag className="h-2.5 w-2.5" />
+                  Listed
+                </span>
+              )}
+              {(athlete.traits ?? []).map((trId) => {
+                const meta = ATHLETE_TRAIT_META[trId];
+                if (!meta) return null;
+                return (
+                  <span
+                    key={trId}
+                    title={meta.description}
+                    className={`shrink-0 rounded border px-1 py-0.5 text-[8.5px] font-bold leading-none ${meta.badgeClass}`}
+                  >
+                    {meta.shortTag}
+                  </span>
+                );
+              })}
+              {((athlete.careerStats?.appearances ?? 0) >= 40 ||
+                (athlete.careerStats?.trophies ?? 0) >= 2 ||
+                (athlete.careerStats?.seasonsAtClub ?? 1) >= 3) && (
+                <span className="shrink-0 rounded border border-amber-400/60 bg-amber-500/20 px-1 py-0.5 text-[8.5px] font-black uppercase leading-none text-amber-200">
+                  ★ Legend
+                </span>
+              )}
+            </div>
+          </div>
+        </button>
+
+        {/* Bottom Row: Role / Stars / Ability + Action Buttons */}
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-1.5">
+          <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-slate-400">
+            <span className="truncate">{athlete.playerRole ?? 'Starter'}</span>
+            <span className="shrink-0 text-amber-400">
+              {formatStars(computeStarRating(athlete.overall))}
+            </span>
+            {athlete.specialAbility && (
+              <span className="hidden truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-[8.5px] font-bold text-amber-300 sm:inline">
+                ★ {SPECIAL_ABILITY_META[athlete.specialAbility].label}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
             {athlete.onLoan ? (
               <button
                 type="button"
                 onClick={() => recallAthlete(sportId, athlete.id)}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-500/30"
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-indigo-500/20 px-2 py-1 text-[10.5px] font-bold text-indigo-200 hover:bg-indigo-500/30"
               >
                 <span>Recall</span>
               </button>
@@ -388,7 +407,7 @@ export const RosterView: React.FC = () => {
                   type="button"
                   disabled={cooldownMs > 0}
                   onClick={() => trainPlayer(sportId, athlete.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold ${
                     cooldownMs > 0
                       ? 'border border-slate-800 bg-slate-900 text-slate-500'
                       : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
@@ -412,7 +431,7 @@ export const RosterView: React.FC = () => {
                     type="button"
                     onClick={() => loanOutAthlete(sportId, athlete.id)}
                     title={`Loan out for Season ${division.season} (0 wages, +3–5 OVR return at S${division.season + 1})`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2 py-1.5 text-[11px] font-bold text-indigo-200 hover:bg-indigo-500/25"
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2 py-1 text-[10.5px] font-bold text-indigo-200 hover:bg-indigo-500/25"
                   >
                     <span>Loan</span>
                   </button>
@@ -428,7 +447,7 @@ export const RosterView: React.FC = () => {
                         ? `Use 1 Med-Lab Pack to heal ${athlete.injuryLabel ?? 'injury'} instantly`
                         : 'No Med-Lab Packs available'
                     }
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold ${
                       supplies.medicalKits > 0
                         ? 'border border-rose-400/60 bg-rose-500/25 text-rose-100 hover:bg-rose-500/35'
                         : 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
@@ -443,7 +462,7 @@ export const RosterView: React.FC = () => {
                   type="button"
                   disabled={benchUnavailable}
                   onClick={() => handleSwapClick(athlete.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold ${
                     benchUnavailable
                       ? 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
                       : isSwapSource
