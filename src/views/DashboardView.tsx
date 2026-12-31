@@ -253,82 +253,111 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* MAIN 2-ZONE LANDSCAPE LOBBY COMPOSITION (~70% Hero/Match/Utils Left | ~30% Action Column Right) */}
-        <div className="relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_210px] items-stretch gap-2 overflow-hidden px-2.5 py-1 sm:px-3.5 sm:py-1.5 lg:grid-cols-[minmax(0,1fr)_275px]">
-          {/* LEFT MAIN COLUMN (~70%): Dominant Club Hero Card -> Next Match Preview -> 6-Tile Utility Row */}
-          <div className="flex min-h-0 min-w-0 flex-col justify-between gap-1.5 overflow-hidden">
-            {/* 1. DOMINANT CLUB HERO CARD (Never clips top/bottom even with Guide Banner active) */}
-            <div className="fm-scroll-pane relative flex min-h-0 flex-1 flex-col justify-between gap-1.5 rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/85 via-[#09152b]/80 to-[#071124]/90 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:px-3.5 sm:py-2">
-              {/* Top Row: Club Crest + Full Unobstructed Club Name + Status Pills + Dynasty Pill */}
-              <div className="flex min-w-0 items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <div className="shrink-0">
-                    <ClubShield
-                      shortCode={franchise.club.shortCode}
-                      primaryColor={franchise.club.primaryColor}
-                      secondaryColor={franchise.club.secondaryColor}
-                      crest={franchise.club.crest}
-                      size={compact ? 'sm' : 'md'}
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <h2
-                      data-i18n-ignore="true"
-                      title={franchise.club.name}
-                      className={`line-clamp-2 break-words font-display font-black uppercase leading-tight tracking-wide text-white drop-shadow ${
-                        franchise.club.name.length > 22
-                          ? 'text-sm sm:text-base lg:text-xl'
-                          : franchise.club.name.length > 14
-                            ? 'text-base sm:text-lg lg:text-2xl'
-                            : 'text-lg sm:text-xl lg:text-2xl'
-                      }`}
-                    >
-                      {franchise.club.name}
-                    </h2>
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px] sm:gap-1.5 sm:text-[10px]">
-                      <span className="rounded-md border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-extrabold uppercase text-sky-200">
-                        {activeConfig.shortName}
-                      </span>
-                      <span className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num font-bold text-emerald-200">
-                        Board {board.confidence}%
-                      </span>
-                      <span className="rounded-md border border-amber-400/30 bg-amber-500/15 px-1.5 py-0.5 font-mono-num font-bold text-amber-200">
-                        {`+${activeDivision.prep?.attackBonus ?? 2}% ATT · +${activeDivision.prep?.defenseBonus ?? 2}% DEF`}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${pulse.meta.badgeClass}`}
-                        title={`Club Supporter Pulse (${pulse.state.score}/100) · Powered by Fan Plaza & winning runs`}
-                      >
-                        <Flame className="h-2.5 w-2.5" />
-                        <span>{`Pulse: ${pulse.meta.shortLabel}`}</span>
-                      </span>
-                      {pulse.surgeActive && (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-300/65 bg-gradient-to-r from-amber-500/25 to-orange-500/25 px-1.5 py-0.5 font-extrabold text-amber-100"
-                          title={
-                            activeSurge.activeForSport
-                              ? `Cross-Sport Society Surge active from ${activeSurge.sourceSportName}: +${activeSurge.gateBonusPct}% Gate Income & +${pulse.crowdMomentumPct.toFixed(1)}% Home Momentum`
-                              : `Society Surge triggered by ${pulse.surgeSourceName} — boosting gate income & crowd momentum across all other divisions`
-                          }
-                        >
-                          <Zap className="h-2.5 w-2.5 text-amber-300" />
-                          <span>
-                            {activeSurge.activeForSport
-                              ? `Society Surge +${activeSurge.gateBonusPct}% Gate`
-                              : `Surge Live · ${formatCountdown(pulse.surgeRemainingMs)}`}
-                          </span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
+        {/* PANORAMIC FULL-WIDTH LANDSCAPE LOBBY: Full-Width Club Hero -> Horizontal Match/PvP Action Row -> 8-Tile Dock */}
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between gap-1.5 overflow-hidden px-2.5 py-1 sm:gap-2 sm:px-3.5 sm:py-1.5">
+          {/* 1. FULL-WIDTH DOMINANT CLUB HERO WINDOW (Spans 100% left-to-right!) */}
+          <div className="fm-scroll-pane relative flex min-h-0 flex-1 flex-col justify-between gap-1.5 rounded-xl border border-sky-400/30 bg-gradient-to-br from-[#0e1e3d]/85 via-[#09152b]/80 to-[#071124]/90 px-3 py-2 shadow-[0_10px_28px_rgba(2,6,23,0.45)] sm:px-4 sm:py-2.5">
+            {/* Top Row: Club Crest + Full Unobstructed Club Name + Pills | Star Captain + Dynasty T1 */}
+            <div className="flex min-w-0 items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                <div className="shrink-0">
+                  <ClubShield
+                    shortCode={franchise.club.shortCode}
+                    primaryColor={franchise.club.primaryColor}
+                    secondaryColor={franchise.club.secondaryColor}
+                    crest={franchise.club.crest}
+                    size={compact ? 'md' : 'lg'}
+                  />
                 </div>
 
-                {/* 1-Tap Dynasty / Trophy Museum / HoF Pill */}
+                <div className="min-w-0 flex-1">
+                  <h2
+                    data-i18n-ignore="true"
+                    title={franchise.club.name}
+                    className={`line-clamp-2 break-words font-display font-black uppercase leading-tight tracking-wide text-white drop-shadow ${
+                      franchise.club.name.length > 26
+                        ? 'text-base sm:text-xl lg:text-2xl'
+                        : franchise.club.name.length > 16
+                          ? 'text-lg sm:text-2xl lg:text-3xl'
+                          : 'text-xl sm:text-2xl lg:text-3xl'
+                    }`}
+                  >
+                    {franchise.club.name}
+                  </h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px] sm:gap-1.5 sm:text-[10.5px]">
+                    <span className="rounded-md border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-extrabold uppercase text-sky-200">
+                      {activeConfig.shortName}
+                    </span>
+                    <span className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono-num font-bold text-emerald-200">
+                      Board {board.confidence}%
+                    </span>
+                    <span className="rounded-md border border-amber-400/30 bg-amber-500/15 px-1.5 py-0.5 font-mono-num font-bold text-amber-200">
+                      {`+${activeDivision.prep?.attackBonus ?? 2}% ATT · +${activeDivision.prep?.defenseBonus ?? 2}% DEF`}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${pulse.meta.badgeClass}`}
+                      title={`Club Supporter Pulse (${pulse.state.score}/100) · Powered by Fan Plaza & winning runs`}
+                    >
+                      <Flame className="h-2.5 w-2.5" />
+                      <span>{`Pulse: ${pulse.meta.shortLabel}`}</span>
+                    </span>
+                    {pulse.surgeActive && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-300/65 bg-gradient-to-r from-amber-500/25 to-orange-500/25 px-1.5 py-0.5 font-extrabold text-amber-100"
+                        title={
+                          activeSurge.activeForSport
+                            ? `Cross-Sport Society Surge active from ${activeSurge.sourceSportName}: +${activeSurge.gateBonusPct}% Gate Income & +${pulse.crowdMomentumPct.toFixed(1)}% Home Momentum`
+                            : `Society Surge triggered by ${pulse.surgeSourceName} — boosting gate income & crowd momentum across all other divisions`
+                        }
+                      >
+                        <Zap className="h-2.5 w-2.5 text-amber-300" />
+                        <span>
+                          {activeSurge.activeForSport
+                            ? `Society Surge +${activeSurge.gateBonusPct}% Gate`
+                            : `Surge Live · ${formatCountdown(pulse.surgeRemainingMs)}`}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Cluster inside Hero: Star Captain Spotlight + 1-Tap Dynasty Pill */}
+              <div className="flex shrink-0 items-center gap-2">
+                {starCaptain && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('roster')}
+                    className="group relative flex items-center gap-2 rounded-xl border border-amber-400/35 bg-[#0a162c]/90 py-1 pl-1 pr-2.5 transition-transform hover:scale-[1.02] hover:border-amber-300"
+                    title="Inspect Squad & Tactics"
+                  >
+                    <AthletePortrait
+                      athlete={starCaptain}
+                      clubPrimary={franchise.club.primaryColor}
+                      clubSecondary={franchise.club.secondaryColor}
+                      size="md"
+                    />
+                    <div className="min-w-0 text-left leading-tight">
+                      <span className="block font-mono-num text-[10px] font-black text-amber-300">
+                        ★ {starCaptain.overall} OVR
+                      </span>
+                      <span
+                        data-i18n-ignore="true"
+                        className="mt-0.5 block max-w-[92px] truncate text-[11px] font-extrabold text-white"
+                      >
+                        {starCaptain.name.split(' ').slice(-1)[0]}
+                      </span>
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-sky-300">
+                        Captain · {starCaptain.position}
+                      </span>
+                    </div>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setHqTab('dynasty')}
-                  className={`relative shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black uppercase transition sm:gap-1.5 sm:px-2.5 sm:py-1.5 ${
+                  className={`relative shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black uppercase transition ${
                     claimableAchievementsCount > 0
                       ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-amber-100 shadow'
                       : 'border-amber-400/40 bg-[#122242]/90 text-amber-200 hover:border-amber-300'
@@ -343,81 +372,91 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   )}
                 </button>
               </div>
-
-              {/* Hero Footer: Compact Star Captain Spotlight + Sponsor Payout Bar */}
-              <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/25 bg-[#0a162c]/90 px-2 py-1 text-[10px] sm:gap-2 sm:px-2.5 sm:py-1.5">
-                {starCaptain && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('roster')}
-                    className="group flex min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-amber-400/35 bg-[#10203d]/90 py-0.5 pl-0.5 pr-2 transition hover:border-amber-300"
-                    title="Inspect Squad & Tactics"
-                  >
-                    <AthletePortrait
-                      athlete={starCaptain}
-                      clubPrimary={franchise.club.primaryColor}
-                      clubSecondary={franchise.club.secondaryColor}
-                      size="sm"
-                    />
-                    <div className="min-w-0 text-left leading-tight">
-                      <span className="block font-mono-num text-[9.5px] font-black text-amber-300">
-                        ★ {starCaptain.overall} · {starCaptain.position}
-                      </span>
-                      <span
-                        data-i18n-ignore="true"
-                        className="block max-w-[88px] truncate text-[10px] font-extrabold text-white"
-                      >
-                        {starCaptain.name.split(' ').slice(-1)[0]}
-                      </span>
-                    </div>
-                  </button>
-                )}
-
-                <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span data-i18n-ignore="true" className="truncate font-extrabold text-amber-300">
-                      {franchise.sponsor.name}
-                    </span>
-                    <span data-i18n-ignore="true" className="shrink-0 font-mono-num font-black text-emerald-300">
-                      +{formatCurrency(franchise.sponsor.payoutPerClaim, true)}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      id="claim-sponsor-btn"
-                      type="button"
-                      disabled={!sponsorReady}
-                      onClick={claimSponsor}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase transition sm:px-2.5 sm:py-1 ${
-                        sponsorReady
-                          ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                          : 'bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      {sponsorReady ? 'Claim' : formatCountdown(sponsorCountdown)}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerRewardedAd(
-                          'sponsor_double',
-                          '2× Sponsor Broadcast Bonus',
-                          `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/35 sm:px-2 sm:py-1"
-                    >
-                      <Tv className="h-3 w-3" />
-                      <span>2× Ad</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
 
-            {/* 2. HORIZONTAL NEXT MATCH PREVIEW CARD */}
-            {oppReport && !activeDivision.pendingSeasonSummary && (
-              <div className="shrink-0 rounded-xl border border-sky-400/35 bg-[#0e1c36]/95 px-2.5 py-1.5 text-left text-[11px] shadow sm:px-3">
+            {/* Hero Footer: Full-Width Sponsor Payout Bar + Last Match Replay Pill */}
+            <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-[#0a162c]/90 px-2.5 py-1 text-[10.5px] sm:px-3 sm:py-1.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span data-i18n-ignore="true" className="truncate font-extrabold text-amber-300">
+                  {franchise.sponsor.name}
+                </span>
+                <span data-i18n-ignore="true" className="shrink-0 font-mono-num font-black text-emerald-300">
+                  +{formatCurrency(franchise.sponsor.payoutPerClaim, true)}
+                </span>
+                <button
+                  id="claim-sponsor-btn"
+                  type="button"
+                  disabled={!sponsorReady}
+                  onClick={claimSponsor}
+                  className={`shrink-0 rounded-md px-2.5 py-0.5 text-[10px] font-black uppercase transition sm:py-1 ${
+                    sponsorReady
+                      ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {sponsorReady ? 'Claim' : formatCountdown(sponsorCountdown)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerRewardedAd(
+                      'sponsor_double',
+                      '2× Sponsor Broadcast Bonus',
+                      `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
+                    )
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500/25 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-500/35 sm:py-1"
+                >
+                  <Tv className="h-3 w-3" />
+                  <span>2× Ad</span>
+                </button>
+              </div>
+
+              {activeDivision.lastMatchResult && (() => {
+                const lr = activeDivision.lastMatchResult!;
+                const userScore = lr.userIsHome ? lr.homeScore : lr.awayScore;
+                const oppScore = lr.userIsHome ? lr.awayScore : lr.homeScore;
+                const rawOpp = lr.userIsHome ? lr.awayTeamName : lr.homeTeamName;
+                const oppWords = rawOpp.trim().split(/\s+/);
+                const shortOpp =
+                  oppWords.length >= 3
+                    ? `${oppWords.slice(0, -1).map((w) => w[0]).join('')} ${oppWords[oppWords.length - 1]}`
+                    : rawOpp;
+                const outcomeTag = userScore > oppScore ? 'W' : userScore < oppScore ? 'L' : 'D';
+                const outcomeColor =
+                  outcomeTag === 'W'
+                    ? 'text-emerald-300'
+                    : outcomeTag === 'L'
+                      ? 'text-[#FF6B6B]'
+                      : 'text-amber-300';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => openMatchReplay(lr)}
+                    className="flex min-w-0 max-w-[260px] shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-slate-950/85 px-2 py-0.5 text-[10px] text-slate-200 hover:border-sky-400/50 hover:text-white sm:py-1"
+                  >
+                    <span className="min-w-0 truncate">
+                      <span className="text-slate-400">Last:</span>{' '}
+                      <strong className="font-mono-num text-white">
+                        {userScore}–{oppScore}
+                      </strong>{' '}
+                      <strong className={outcomeColor}>{outcomeTag}</strong>{' '}
+                      <span data-i18n-ignore="true" className="text-slate-200">
+                        vs {shortOpp}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-bold text-sky-400">Replay</span>
+                  </button>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* 2. HORIZONTAL MATCHDAY & ACTION BAR: Next Match Preview + Play Match CTA + Online PvP Arena */}
+          <div className="flex shrink-0 items-stretch gap-2">
+            {/* Next Match Preview (or Season Complete Banner) */}
+            {oppReport && !activeDivision.pendingSeasonSummary ? (
+              <div className="flex min-w-0 flex-1 flex-col justify-center rounded-xl border border-sky-400/35 bg-[#0e1c36]/95 px-2.5 py-1.5 text-left text-[11px] shadow sm:px-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5 text-white">
                     <Eye className="h-3.5 w-3.5 shrink-0 text-sky-300" />
@@ -459,132 +498,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   />
                 </div>
               </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-emerald-400/35 bg-[#0e2236]/95 px-3 py-1.5 text-xs font-bold text-emerald-200">
+                <Trophy className="h-4 w-4 shrink-0 text-amber-300" />
+                <span className="truncate">
+                  {`Season ${activeDivision.season} complete — claim your trophy & start Season ${activeDivision.season + 1}!`}
+                </span>
+              </div>
             )}
 
-            {/* 3. SINGLE COMPACT HORIZONTAL ROW OF 6 SLEEK UTILITY TILES */}
-            <div className="grid shrink-0 grid-cols-6 gap-1.5">
-              <button
-                type="button"
-                onClick={() => (franchise.daily.loginClaimed ? setHqTab('quests') : claimDailyLogin())}
-                className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] sm:py-1.5 ${
-                  !franchise.daily.loginClaimed
-                    ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-white'
-                    : 'border-amber-400/35 bg-[#142444]/95 text-slate-100 hover:border-amber-300'
-                }`}
-              >
-                <Gift className="h-3.5 w-3.5 text-amber-300" />
-                <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                  {franchise.daily.loginClaimed ? `Day ${franchise.daily.streak}` : 'Daily Gift'}
-                </span>
-                {!franchise.daily.loginClaimed && (
-                  <span className="absolute right-1 top-1 h-2 w-2 animate-ping rounded-full bg-amber-300" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setHqTab('quests')}
-                className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/30 to-[#12243f]/95 px-1 py-1.5 text-center hover:border-emerald-300"
-              >
-                <Flame className="h-3.5 w-3.5 text-emerald-300" />
-                <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                  Quests
-                </span>
-                {claimableQuestsCount > 0 && (
-                  <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[8px] font-black text-slate-950">
-                    {claimableQuestsCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDrawFrenzyOpen(true)}
-                className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1.5 text-center ${
-                  frenzyFree
-                    ? 'border-rose-400 bg-gradient-to-b from-rose-500/35 via-amber-500/25 to-[#1b1f3b]/95'
-                    : 'border-rose-400/35 bg-[#192344]/95 hover:border-rose-300'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-amber-100">
-                  Draw Vault
-                </span>
-                {frenzyFree && (
-                  <span className="absolute right-0.5 top-0.5 rounded bg-amber-400 px-1 text-[7.5px] font-black text-slate-950">
-                    FREE
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setInboxSubPage(franchise.activeDilemma ? 'dilemma' : 'mail');
-                  setHqTab('inbox');
-                  if (unreadCount > 0) markInboxRead();
-                }}
-                className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1.5 text-center ${
-                  franchise.activeDilemma
-                    ? 'border-amber-300 bg-gradient-to-b from-amber-500/35 to-sky-900/85'
-                    : 'border-sky-400/40 bg-gradient-to-b from-sky-600/25 to-[#122242]/95 hover:border-sky-300'
-                }`}
-              >
-                <Inbox className="h-3.5 w-3.5 text-sky-300" />
-                <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                  {franchise.activeDilemma ? 'Press!' : 'Press'}
-                </span>
-                {(unreadCount > 0 || franchise.activeDilemma) && (
-                  <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white">
-                    {unreadCount + (franchise.activeDilemma ? 1 : 0)}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setHqTab('operations')}
-                className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-cyan-400/40 bg-gradient-to-b from-cyan-600/25 to-[#112340]/95 px-1 py-1.5 text-center hover:border-cyan-300"
-              >
-                <Briefcase className="h-3.5 w-3.5 text-cyan-300" />
-                <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                  Staff &amp; Kits
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setHqTab('expand')}
-                className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-indigo-400/55 bg-gradient-to-b from-indigo-600/35 to-[#122242]/95 px-1 py-1.5 text-center hover:border-indigo-300"
-              >
-                <Layers className="h-3.5 w-3.5 text-indigo-200" />
-                <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                  {`Sports (${franchise.unlockedSports.length}/8)`}
-                </span>
-                {unlockableReadyCount > 0 && (
-                  <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[8px] font-black text-slate-950">
-                    {unlockableReadyCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* RIGHT ACTION COLUMN (~30%, STRICTLY PROPORTIONAL) */}
-          <div className="fm-scroll-pane flex min-h-0 flex-col justify-between gap-1.5">
-            {/* Primary Play Match CTA (Burnt-Orange) */}
+            {/* Primary Play Match CTA (Burnt-Orange / Emerald Season Claim) */}
             {activeDivision.pendingSeasonSummary ? (
               <button
                 type="button"
                 onClick={() => advanceSeason(franchise.activeSportId)}
-                className="mlbb-tile relative shrink-0 overflow-hidden border-emerald-200 bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500 px-3 py-2 text-left shadow-[0_8px_22px_rgba(16,185,129,0.38)]"
+                className="mlbb-tile relative w-[195px] shrink-0 overflow-hidden border-emerald-200 bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500 px-3 py-1.5 text-left shadow-[0_8px_22px_rgba(16,185,129,0.38)] sm:w-[230px] lg:w-[260px]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-[9.5px] font-black uppercase tracking-wider text-slate-950/80">
+                    <p className="truncate text-[9px] font-black uppercase tracking-wider text-slate-950/80">
                       {`Season ${activeDivision.season} Complete!`}
                     </p>
-                    <p className="truncate font-display text-lg font-black uppercase leading-tight text-slate-950">
+                    <p className="truncate font-display text-base font-black uppercase leading-tight text-slate-950 sm:text-lg">
                       {`Claim Trophy & S${activeDivision.season + 1}`}
                     </p>
                   </div>
@@ -595,18 +530,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => playMatch(franchise.activeSportId, true)}
-                className="mlbb-tile relative w-full shrink-0 overflow-hidden border-orange-200 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 px-3 py-1.5 text-left shadow-[0_8px_20px_rgba(234,88,12,0.4)]"
+                className="mlbb-tile relative w-[195px] shrink-0 overflow-hidden border-orange-200 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 px-3 py-1.5 text-left shadow-[0_8px_20px_rgba(234,88,12,0.4)] sm:w-[230px] lg:w-[260px]"
               >
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider text-slate-950/90">
+                    <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-slate-950/90">
                       <Clock className="h-3 w-3 shrink-0" />
                       <span className="truncate font-mono-num">
                         {`R${activeDivision.currentRound}/${totalRounds} · ${formatCountdown(nextWaitMs)}`}
                       </span>
                     </div>
-                    <p className="mt-0.5 font-display text-lg font-black uppercase leading-none text-white drop-shadow-sm">
+                    <p className="mt-0.5 truncate font-display text-base font-black uppercase leading-none text-white drop-shadow-sm sm:text-lg">
                       Play Match Now
                     </p>
                     <p className="mt-0.5 truncate text-[9px] font-bold text-slate-950/85">
@@ -623,15 +558,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 id="play-active-match-btn"
                 type="button"
                 onClick={() => playMatch(franchise.activeSportId)}
-                className="mlbb-tile relative shrink-0 overflow-hidden border-orange-300/90 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 px-3 py-1.5 text-left shadow-[0_8px_24px_rgba(234,88,12,0.45)]"
+                className="mlbb-tile relative w-[195px] shrink-0 overflow-hidden border-orange-300/90 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 px-3 py-1.5 text-left shadow-[0_8px_24px_rgba(234,88,12,0.45)] sm:w-[230px] lg:w-[260px]"
               >
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[9px] font-black uppercase tracking-wider text-slate-950/85">
-                      {`${activeConfig.shortName} · Round ${activeDivision.currentRound}/${totalRounds}`}
+                      {`${activeConfig.shortName} · R${activeDivision.currentRound}/${totalRounds}`}
                     </p>
-                    <p className="mt-0.5 font-display text-lg font-black uppercase leading-none tracking-wide text-slate-950">
+                    <p className="mt-0.5 truncate font-display text-base font-black uppercase leading-none tracking-wide text-slate-950 sm:text-lg">
                       Play Match
                     </p>
                     {oppReport && (
@@ -647,97 +582,156 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             )}
 
-            {/* Royal-Blue Online PvP Arena Card */}
+            {/* Royal-Blue Online PvP Arena CTA */}
             <button
               type="button"
               onClick={() => onNavigate('pvp')}
-              className="mlbb-tile relative shrink-0 overflow-hidden border-sky-300/75 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 px-3 py-1.5 text-left shadow-[0_6px_18px_rgba(37,99,235,0.38)]"
+              className="mlbb-tile relative w-[150px] shrink-0 overflow-hidden border-sky-300/75 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 px-2.5 py-1.5 text-left shadow-[0_6px_18px_rgba(37,99,235,0.38)] sm:w-[180px] sm:px-3 lg:w-[215px]"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5">
                 <div className="min-w-0">
                   <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-sky-100">
-                    {`Ranked Ladder · ELO ${franchise.pvp.elo}`}
+                    {`Ranked · ELO ${franchise.pvp.elo}`}
                   </p>
-                  <p className="truncate font-display text-base font-black uppercase leading-tight text-white">
+                  <p className="mt-0.5 truncate font-display text-sm font-black uppercase leading-tight text-white sm:text-base">
                     Online PvP Arena
                   </p>
                 </div>
                 <Globe2 className="h-5 w-5 shrink-0 text-sky-100" />
               </div>
             </button>
+          </div>
 
-            {/* Two Slim Stacked Dark Utility Cards */}
-            <div className="flex shrink-0 flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => playScrimmage(franchise.activeSportId)}
-                className="mlbb-tile flex min-h-[36px] items-center justify-between gap-2 border-emerald-400/45 bg-gradient-to-r from-[#0e2038] to-[#112744] px-2.5 py-1 text-left hover:border-emerald-300"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <Zap className="h-4 w-4 shrink-0 text-emerald-300" />
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-sm font-black uppercase leading-none text-white">
-                      Free 3D Scrimmage
-                    </p>
-                    <p className="truncate text-[9px] text-emerald-200/80">Zero energy · Test tactics</p>
-                  </div>
-                </div>
-              </button>
+          {/* 3. FULL-WIDTH 8-TILE BOTTOM UTILITY & QUICK-LAUNCH DOCK */}
+          <div className="grid shrink-0 grid-cols-8 gap-1.5">
+            <button
+              type="button"
+              onClick={() => (franchise.daily.loginClaimed ? setHqTab('quests') : claimDailyLogin())}
+              className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] ${
+                !franchise.daily.loginClaimed
+                  ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-white'
+                  : 'border-amber-400/35 bg-[#142444]/95 text-slate-100 hover:border-amber-300'
+              }`}
+            >
+              <Gift className="h-3.5 w-3.5 text-amber-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                {franchise.daily.loginClaimed ? `Day ${franchise.daily.streak}` : 'Daily Gift'}
+              </span>
+              {!franchise.daily.loginClaimed && (
+                <span className="absolute right-1 top-1 h-2 w-2 animate-ping rounded-full bg-amber-300" />
+              )}
+            </button>
 
-              <button
-                type="button"
-                onClick={() => onNavigate('roster')}
-                className="mlbb-tile flex min-h-[36px] items-center justify-between gap-2 border-sky-400/45 bg-gradient-to-r from-[#0e2038] to-[#112744] px-2.5 py-1 text-left hover:border-sky-300"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <Swords className="h-4 w-4 shrink-0 text-sky-300" />
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-sm font-black uppercase leading-none text-white">
-                      Top XI Tactics
-                    </p>
-                    <p className="truncate text-[9px] text-sky-200/80">Lineup, roles &amp; instructions</p>
-                  </div>
-                </div>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setHqTab('quests')}
+              className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/30 to-[#12243f]/95 px-1 py-1 text-center hover:border-emerald-300 sm:min-h-[44px]"
+            >
+              <Flame className="h-3.5 w-3.5 text-emerald-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                Quests
+              </span>
+              {claimableQuestsCount > 0 && (
+                <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[8px] font-black text-slate-950">
+                  {claimableQuestsCount}
+                </span>
+              )}
+            </button>
 
-            {activeDivision.lastMatchResult && (() => {
-              const lr = activeDivision.lastMatchResult!;
-              const userScore = lr.userIsHome ? lr.homeScore : lr.awayScore;
-              const oppScore = lr.userIsHome ? lr.awayScore : lr.homeScore;
-              const rawOpp = lr.userIsHome ? lr.awayTeamName : lr.homeTeamName;
-              const oppWords = rawOpp.trim().split(/\s+/);
-              const shortOpp =
-                oppWords.length >= 3
-                  ? `${oppWords.slice(0, -1).map((w) => w[0]).join('')} ${oppWords[oppWords.length - 1]}`
-                  : rawOpp;
-              const outcomeTag = userScore > oppScore ? 'W' : userScore < oppScore ? 'L' : 'D';
-              const outcomeColor =
-                outcomeTag === 'W'
-                  ? 'text-emerald-300'
-                  : outcomeTag === 'L'
-                    ? 'text-[#FF6B6B]'
-                    : 'text-amber-300';
-              return (
-                <button
-                  type="button"
-                  onClick={() => openMatchReplay(lr)}
-                  className="flex shrink-0 items-center justify-between gap-1.5 rounded-lg border border-white/15 bg-slate-950/85 px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/50 hover:text-white"
-                >
-                  <span className="min-w-0 truncate">
-                    <span className="text-slate-400">Last:</span>{' '}
-                    <strong className="font-mono-num text-white">
-                      {userScore}–{oppScore}
-                    </strong>{' '}
-                    <strong className={outcomeColor}>{outcomeTag}</strong>{' '}
-                    <span data-i18n-ignore="true" className="text-slate-200">
-                      vs {shortOpp}
-                    </span>
-                  </span>
-                  <span className="shrink-0 font-bold text-sky-400">Replay</span>
-                </button>
-              );
-            })()}
+            <button
+              type="button"
+              onClick={() => setDrawFrenzyOpen(true)}
+              className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] ${
+                frenzyFree
+                  ? 'border-rose-400 bg-gradient-to-b from-rose-500/35 via-amber-500/25 to-[#1b1f3b]/95'
+                  : 'border-rose-400/35 bg-[#192344]/95 hover:border-rose-300'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-amber-100">
+                Draw Vault
+              </span>
+              {frenzyFree && (
+                <span className="absolute right-0.5 top-0.5 rounded bg-amber-400 px-1 text-[7.5px] font-black text-slate-950">
+                  FREE
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setInboxSubPage(franchise.activeDilemma ? 'dilemma' : 'mail');
+                setHqTab('inbox');
+                if (unreadCount > 0) markInboxRead();
+              }}
+              className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] ${
+                franchise.activeDilemma
+                  ? 'border-amber-300 bg-gradient-to-b from-amber-500/35 to-sky-900/85'
+                  : 'border-sky-400/40 bg-gradient-to-b from-sky-600/25 to-[#122242]/95 hover:border-sky-300'
+              }`}
+            >
+              <Inbox className="h-3.5 w-3.5 text-sky-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                {franchise.activeDilemma ? 'Press!' : 'Press'}
+              </span>
+              {(unreadCount > 0 || franchise.activeDilemma) && (
+                <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white">
+                  {unreadCount + (franchise.activeDilemma ? 1 : 0)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHqTab('operations')}
+              className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-cyan-400/40 bg-gradient-to-b from-cyan-600/25 to-[#112340]/95 px-1 py-1 text-center hover:border-cyan-300 sm:min-h-[44px]"
+            >
+              <Briefcase className="h-3.5 w-3.5 text-cyan-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                Staff &amp; Kits
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHqTab('expand')}
+              className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-indigo-400/55 bg-gradient-to-b from-indigo-600/35 to-[#122242]/95 px-1 py-1 text-center hover:border-indigo-300 sm:min-h-[44px]"
+            >
+              <Layers className="h-3.5 w-3.5 text-indigo-200" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                {`Sports (${franchise.unlockedSports.length}/8)`}
+              </span>
+              {unlockableReadyCount > 0 && (
+                <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[8px] font-black text-slate-950">
+                  {unlockableReadyCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => playScrimmage(franchise.activeSportId)}
+              title="Free 3D Scrimmage · Zero energy · Test tactics"
+              className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/25 to-[#0e2038]/95 px-1 py-1 text-center hover:border-emerald-300 sm:min-h-[44px]"
+            >
+              <Zap className="h-3.5 w-3.5 text-emerald-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                Scrimmage
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('roster')}
+              title="Top XI Tactics · Lineup, roles & instructions"
+              className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-sky-400/45 bg-gradient-to-b from-sky-600/25 to-[#0e2038]/95 px-1 py-1 text-center hover:border-sky-300 sm:min-h-[44px]"
+            >
+              <Swords className="h-3.5 w-3.5 text-sky-300" />
+              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
+                Tactics
+              </span>
+            </button>
           </div>
         </div>
 
