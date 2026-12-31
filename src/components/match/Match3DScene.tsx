@@ -41,6 +41,12 @@ import {
   type SportActionState,
 } from '../../three/sportPlayerAnimator';
 import {
+  clampGoaliePosition3D,
+  computeGoalieOpenPlayTarget3D,
+  computeGoalieShotDefenseTarget3D,
+  getSportGoalieZone3D,
+} from '../../three/goalieZone';
+import {
   mountArenaJumbotron3D,
   mountBasketballHoops3D,
   mountSportGoals3D,
@@ -1154,6 +1160,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const dims = getVenueDimensions(sportId);
     const halfLen = dims.length / 2;
     const halfWid = dims.width / 2;
+    const goalieZone = getSportGoalieZone3D(sportId, halfLen, arenaSpec.goalLineInset);
 
     const scene = new THREE.Scene();
     const bgHex =
@@ -2018,10 +2025,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           const lane = (i % 3) - 1; // -1, 0, +1
           bx = sideSign * (isFront ? 2.35 : 6.45);
           bz = lane * (halfWid * 0.46);
-        } else if (dims.isIce && isGk) {
-          // Stand squarely inside the painted blue goal crease right in front of the red hockey goal!
+        } else if (isGk && goalieZone.hasGoalie) {
+          // Stand squarely inside each sport's crease / goal area, strictly ahead of the goal line
           const sideSign = isHome ? -1 : 1;
-          bx = sideSign * (halfLen - (arenaSpec.goalLineInset + 0.75));
+          bx = sideSign * goalieZone.restAbsX;
           bz = 0;
         }
         const rig = buildArticulatedAthlete(
@@ -2040,10 +2047,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           const ownSign = isHome ? -1 : 1;
           const isKickoffTaker = i === dims.playersPerSide - 1;
           const isSecondForward = i === dims.playersPerSide - 2;
-          if (isGk) {
-            startX = dims.isIce
-              ? ownSign * (halfLen - (arenaSpec.goalLineInset + 0.75))
-              : ownSign * (halfLen - (dims.isPool ? 1.5 : isHandball ? 1.4 : 2.6));
+          if (isGk && goalieZone.hasGoalie) {
+            startX = ownSign * goalieZone.restAbsX;
             startZ = 0;
           } else if (dims.hasHoops) {
             // Basketball tip-off: centers inside jump circle, teammates around perimeter
@@ -3039,9 +3044,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         cx = p.isHome
           ? Math.min(-1.5, Math.max(-halfLen + 1.4, cx))
           : Math.max(1.5, Math.min(halfLen - 1.4, cx));
-      } else if (dims.isIce && p.isGk) {
-        cx = p.isHome ? -(halfLen - 3.35) : halfLen - 3.35;
-        cz = Math.max(-0.82, Math.min(0.82, cz));
+      } else if (p.isGk && goalieZone.hasGoalie) {
+        const clampedTarget = clampGoaliePosition3D(goalieZone, p.isHome, cx, cz);
+        cx = clampedTarget.x;
+        cz = clampedTarget.z;
       } else {
         cx = Math.max(-halfLen + 1.25, Math.min(halfLen - 1.25, cx));
       }
@@ -3080,14 +3086,19 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         p.vz = desVz;
       }
 
-      const nx = Math.max(
+      let nx = Math.max(
         -halfLen + 1.15,
         Math.min(halfLen - 1.15, p.root.position.x + p.vx * stepDt)
       );
-      const nz = Math.max(
+      let nz = Math.max(
         -halfWid + 0.95,
         Math.min(halfWid - 0.95, p.root.position.z + p.vz * stepDt)
       );
+      if (p.isGk && goalieZone.hasGoalie) {
+        const clampedPos = clampGoaliePosition3D(goalieZone, p.isHome, nx, nz);
+        nx = clampedPos.x;
+        nz = clampedPos.z;
+      }
       p.root.position.x = nx;
       p.root.position.z = nz;
       p.prevX = nx;
@@ -4034,9 +4045,10 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const isActiveActor =
         forcedState === 'celebrate' ||
         forcedState === 'tackle' ||
-        activePlay?.carrier === p ||
+        carrier === p ||
         activePlay?.shooter === p ||
-        activePlay?.passer === p;
+        activePlay?.passer === p ||
+        activePlay?.defender === p;
       const tier = sportAnimator.classifyTier(
         p.root.position.x,
         p.root.position.z,
@@ -4780,12 +4792,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 play.shotOriginX = ball.position.x;
                 play.shotOriginY = startShotY;
                 play.shotOriginZ = ball.position.z;
-                const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
+                const saveStopAbsX = goalieZone.hasGoalie
+                  ? goalieZone.saveAbsX
+                  : halfLen - (dims.hasHoops ? 2.1 : 2.3);
                 const stopX =
                   play.kind === 'defense'
                     ? play.attackHome
-                      ? halfLen - saveOffset
-                      : -(halfLen - saveOffset)
+                      ? saveStopAbsX
+                      : -saveStopAbsX
                     : play.goalX;
                 const shotDist = Math.hypot(stopX - play.shotOriginX, play.goalZ - play.shotOriginZ);
                 play.phase = 'shot_flight';
@@ -4949,17 +4963,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             let tz = p.baseZ;
             let useSprint = false;
 
-            if (p.isGk) {
-              const gkInset = dims.isIce
-                ? arenaSpec.goalLineInset + 0.75
-                : dims.isPool
-                  ? 1.5
-                  : isHandball
-                    ? 1.35
-                    : 2.8;
-              tx = -dir * (halfLen - gkInset);
-              const maxGkZ = dims.isIce ? 0.85 : isHandball || dims.isPool ? 1.4 : 3.2;
-              tz = Math.max(-maxGkZ, Math.min(maxGkZ, ball.position.z * 0.28));
+            if (p.isGk && goalieZone.hasGoalie) {
+              const gkTarget = computeGoalieOpenPlayTarget3D(goalieZone, {
+                isHome: p.isHome,
+                ballX: ball.position.x,
+                ballZ: ball.position.z,
+                halfLen,
+                isOwnTeamAttacking: isAttackingTeam,
+              });
+              tx = gkTarget.tx;
+              tz = gkTarget.tz;
             } else if (isHandball) {
               if (isAttackingTeam) {
                 const horseshoe: [number, number][] = [
@@ -5139,14 +5152,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 }
               } else if (p === livePlay.defender) {
                 useSprint = true;
-                if (p.isGk) {
-                  tx = livePlay.attackHome
-                    ? halfLen - (dims.isIce ? 3.35 : 1.6)
-                    : -(halfLen - (dims.isIce ? 3.35 : 1.6));
-                  tz =
-                    livePlay.phase === 'shot_flight' || livePlay.phase === 'rebound'
-                      ? livePlay.goalZ
-                      : livePlay.shotZ * (dims.isIce ? 0.25 : 0.45);
+                if (p.isGk && goalieZone.hasGoalie) {
+                  const shotDef = computeGoalieShotDefenseTarget3D(goalieZone, {
+                    isHome: p.isHome,
+                    shotZ: livePlay.shotZ,
+                    goalZ: livePlay.goalZ,
+                    isShotInFlightOrRebound:
+                      livePlay.phase === 'shot_flight' || livePlay.phase === 'rebound',
+                  });
+                  tx = shotDef.tx;
+                  tz = shotDef.tz;
                 } else {
                   tx = livePlay.shotX + (livePlay.attackHome ? 1.55 : -1.55);
                   tz = livePlay.shotZ;
@@ -5168,8 +5183,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               });
             }
 
-            // Smooth shortest-arc quaternion slerp facing (receivers & defenders face the ball!)
-            const faceBall = !isAttackingTeam || isPassReceiver || speedPerSec <= 0.85;
+            // Smooth shortest-arc quaternion slerp facing (goalkeepers, receivers & defenders ALWAYS face the ball!)
+            const faceBall = p.isGk || !isAttackingTeam || isPassReceiver || speedPerSec <= 0.85;
             const faceX = faceBall ? ball.position.x - nx : p.vx;
             const faceZ = faceBall ? ball.position.z - nz : p.vz;
             const desiredYaw = Math.atan2(faceX, faceZ);
@@ -5229,12 +5244,14 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             const rawU = Math.min(1, Math.max(0, (simTimeMs - livePlay.phaseStartMs) / Math.max(120, livePlay.phaseDurMs)));
             // Ballistic horizontal deceleration (crisp release off foot/hand, natural drag)
             const u = 1 - Math.pow(1 - rawU, 1.45);
-            const saveOffset = dims.isIce ? 3.2 : dims.hasHoops ? 2.1 : 2.3;
+            const saveStopAbsX = goalieZone.hasGoalie
+              ? goalieZone.saveAbsX
+              : halfLen - (dims.hasHoops ? 2.1 : 2.3);
             const stopX =
               livePlay.kind === 'defense'
                 ? livePlay.attackHome
-                  ? halfLen - saveOffset
-                  : -(halfLen - saveOffset)
+                  ? saveStopAbsX
+                  : -saveStopAbsX
                 : livePlay.goalX;
             bx = livePlay.shotOriginX + (stopX - livePlay.shotOriginX) * u;
             bz = livePlay.shotOriginZ + (livePlay.goalZ - livePlay.shotOriginZ) * u;

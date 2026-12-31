@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Radio, Sparkles } from 'lucide-react';
 import { getFormationPreset } from '../../engine/tactics';
+import { clampGoaliePosition2D, getSportGoalieZone2D } from '../../three/goalieZone';
 import type { Athlete, ClubKitStyle, MatchEvent, SportId, TacticStyle } from '../../types/game';
 import { getSportVenueBackdrop } from '../../utils/venueArt';
 import { AthletePortrait } from '../shared/AthletePortrait';
@@ -155,6 +156,38 @@ function drawSportSurface(
     ctx.moveTo(w / 2, pad);
     ctx.lineTo(w / 2, h - pad);
     ctx.stroke();
+    // Red goal lines, behind-line goal cages, and painted blue goal creases facing center ice
+    const goalLineX = pad + 44; // aligns with sim pad(34) + goalLineInset(38) = 72px
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(goalLineX, pad);
+    ctx.lineTo(goalLineX, h - pad);
+    ctx.moveTo(w - goalLineX, pad);
+    ctx.lineTo(w - goalLineX, h - pad);
+    ctx.stroke();
+    // Blue semi-circular goal creases extending toward center ice
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(goalLineX, h / 2, 18, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(w - goalLineX, h / 2, 18, Math.PI / 2, Math.PI * 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Goal nets tucked strictly behind the red goal lines
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.strokeStyle = '#B91C1C';
+    ctx.lineWidth = 2;
+    ctx.fillRect(goalLineX - 12, h / 2 - 14, 12, 28);
+    ctx.strokeRect(goalLineX - 12, h / 2 - 14, 12, 28);
+    ctx.fillRect(w - goalLineX, h / 2 - 14, 12, 28);
+    ctx.strokeRect(w - goalLineX, h / 2 - 14, 12, 28);
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = '#0F172A';
     ctx.strokeRect(pad, pad, fw, fh);
@@ -408,7 +441,8 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     const fw = W - pad * 2;
     const fh = H - pad * 2;
     const perSide = getPlayersPerSide(sportId);
-    const hasGk = sportId !== 'basketball' && sportId !== 'volleyball' && sportId !== 'tennis';
+    const goalieZone2D = getSportGoalieZone2D(sportId, fh);
+    const hasGk = goalieZone2D.hasGoalie;
     const hasNetCenter = sportId === 'volleyball' || sportId === 'tennis';
     const isTennis = sportId === 'tennis';
     const isVolleyball = sportId === 'volleyball';
@@ -442,8 +476,8 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           ? W / 2 - (isFront ? fw * 0.11 : fw * 0.3)
           : W / 2 + (isFront ? fw * 0.11 : fw * 0.3);
         by = H / 2 + lane * (fh * 0.28);
-      } else if (isIceHockey && i === 0) {
-        bx = isHome ? pad + 44 : W - pad - 44;
+      } else if (hasGk && i === 0) {
+        bx = isHome ? pad + goalieZone2D.restInset : W - pad - goalieZone2D.restInset;
         by = H / 2;
       }
       return { bx, by };
@@ -948,10 +982,10 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ? attHome
           ? W - pad - 24
           : pad + 24
-        : isIceHockey
+        : hasGk
           ? attHome
-            ? W - pad - 36
-            : pad + 36
+            ? W - pad - goalieZone2D.goalInsideInset
+            : pad + goalieZone2D.goalInsideInset
           : attHome
             ? W - pad - 6
             : pad + 6;
@@ -1422,14 +1456,14 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
           let targetX =
             d.baseX +
-            tac +
+            (isGk ? 0 : tac) +
             (isGk ? 0 : attPush) +
-            (ball.x - W / 2) * (isGk ? 0.06 : 0.3) +
-            Math.sin(simTime * 1.1 + d.phase) * (isGk ? 4 : 11);
+            (ball.x - W / 2) * (isGk ? 0.04 : 0.3) +
+            Math.sin(simTime * 1.1 + d.phase) * (isGk ? 2.5 : 11);
           let targetY =
             d.baseY +
-            (ball.y - H / 2) * (isGk ? 0.22 : 0.26) +
-            Math.cos(simTime * 0.95 + d.phase) * (isGk ? 8 : 10);
+            (ball.y - H / 2) * (isGk ? 0.2 : 0.26) +
+            Math.cos(simTime * 0.95 + d.phase) * (isGk ? 4 : 10);
 
           // Role-specific choreography during Score / Save chances so the user clearly sees the play unfold!
           let useSprint = false;
@@ -1450,10 +1484,14 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             } else if (idx === play.defenderIdx) {
               useSprint = true;
               if (isGk) {
-                // GK shifts across goalmouth / blue hockey crease and dives toward the shot!
-                const gkInset = isIceHockey ? 44 : 18;
-                targetX = play.attackHome ? W - pad - gkInset : pad + gkInset;
-                targetY = elapsed >= 1.55 ? play.goalY : H / 2 + (play.shotOriginY - H / 2) * (isIceHockey ? 0.22 : 0.35);
+                // GK steps to top of crease / 6-yard box and tracks across goalmouth toward the shot!
+                targetX = play.attackHome
+                  ? W - pad - goalieZone2D.challengeInset
+                  : pad + goalieZone2D.challengeInset;
+                targetY =
+                  elapsed >= 1.55
+                    ? play.goalY
+                    : H / 2 + (play.shotOriginY - H / 2) * (isIceHockey ? 0.22 : 0.35);
               } else {
                 targetX = play.shotOriginX + (play.attackHome ? 22 : -22);
                 targetY = play.shotOriginY;
@@ -1468,9 +1506,10 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             targetX = d.isHome
               ? Math.max(pad + 18, Math.min(W / 2 - 22, targetX))
               : Math.max(W / 2 + 22, Math.min(W - pad - 18, targetX));
-          } else if (isIceHockey && isGk) {
-            targetX = d.isHome ? pad + 44 : W - pad - 44;
-            targetY = Math.max(H / 2 - 22, Math.min(H / 2 + 22, targetY));
+          } else if (isGk) {
+            const clampedGk = clampGoaliePosition2D(goalieZone2D, d.isHome, targetX, targetY, W, H, pad);
+            targetX = clampedGk.x;
+            targetY = clampedGk.y;
           } else {
             targetX = Math.max(pad + 16, Math.min(W - pad - 16, targetX));
           }
@@ -1482,6 +1521,11 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             const k = useSprint ? sprintAlpha : moveAlpha;
             d.x += (targetX - d.x) * k;
             d.y += (targetY - d.y) * k;
+            if (isGk) {
+              const clampedLive = clampGoaliePosition2D(goalieZone2D, d.isHome, d.x, d.y, W, H, pad);
+              d.x = clampedLive.x;
+              d.y = clampedLive.y;
+            }
             d.vx = d.x - prevX;
             d.vy = d.y - prevY;
           }
@@ -1517,7 +1561,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               const u = easeOutCubic((elapsed - 1.6) / 0.78);
               const fromX = play.shotOriginX;
               const fromY = play.shotOriginY;
-              const saveInset = isIceHockey ? 42 : 24;
+              const saveInset = hasGk ? goalieZone2D.saveInset : 24;
               const endX =
                 play.kind === 'defense'
                   ? play.attackHome
@@ -1537,7 +1581,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             } else {
               // Defense: GK parry / defender clearance rebound away from goal!
               const u = easeOutCubic(Math.min(1, (elapsed - 2.38) / 0.95));
-              const saveInset = isIceHockey ? 42 : 24;
+              const saveInset = hasGk ? goalieZone2D.saveInset : 24;
               const startX = play.attackHome ? W - pad - saveInset : pad + saveInset;
               ball.x = startX + (play.clearX - startX) * u;
               ball.y = play.goalY + (play.clearY - play.goalY) * u;
