@@ -46,7 +46,7 @@ import type { RewardedAdType, SportId, StoreSkuId } from '../types/game';
 import { formatCurrency } from '../utils/format';
 
 type StoreSubTab = 'pass' | 'store' | 'broadcasts';
-type StoreSectionFilter = 'all' | 'club_store' | 'token_boutique';
+type StoreSectionFilter = 'club_store' | 'token_boutique';
 
 type PendingContractChoice =
   | {
@@ -76,7 +76,7 @@ export const StoreView: React.FC = () => {
     claimAdMilestone,
   } = useGame();
   const [subTab, setSubTab] = useState<StoreSubTab>('pass');
-  const [storeFilter, setStoreFilter] = useState<StoreSectionFilter>('all');
+  const [storeFilter, setStoreFilter] = useState<StoreSectionFilter>('club_store');
   const [pendingContract, setPendingContract] = useState<PendingContractChoice | null>(null);
   const [selectedDivision, setSelectedDivision] = useState<SportId>('football');
   const passTrackRef = useRef<HTMLDivElement | null>(null);
@@ -667,11 +667,10 @@ export const StoreView: React.FC = () => {
       {/* SUB-PAGE 2: CLUB STORE (Play Billing) & TOKEN BOUTIQUE (Club Tokens) */}
       {subTab === 'store' && (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-          {/* Clean Section Filter Pills + Subtle Fair-Play Footer/Header Note */}
+          {/* Clean 2-Way Toggle: Club Store (Play Billing) vs Token Boutique (Club Tokens) */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-950/75 px-3 py-1.5">
             <div className="flex items-center gap-1.5 text-[11px]">
               {([
-                { id: 'all', label: 'All Sections' },
                 { id: 'club_store', label: 'Club Store (Play Billing €)' },
                 { id: 'token_boutique', label: 'Token Boutique (Club Tokens)' },
               ] as const).map((pill) => (
@@ -700,7 +699,7 @@ export const StoreView: React.FC = () => {
           </div>
 
           <div className="fm-scroll-pane min-h-0 flex-1 space-y-3 pr-1">
-            {(storeFilter === 'all' || storeFilter === 'club_store') && (
+            {storeFilter === 'club_store' && (
               <section className="space-y-2">
                 <div className="flex items-center justify-between rounded-xl border border-sky-500/30 bg-sky-950/30 px-3 py-1.5">
                   <div className="flex items-center gap-2">
@@ -722,7 +721,7 @@ export const StoreView: React.FC = () => {
               </section>
             )}
 
-            {(storeFilter === 'all' || storeFilter === 'token_boutique') && (
+            {storeFilter === 'token_boutique' && (
               <section className="space-y-2">
                 <div className="flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-950/25 px-3 py-1.5">
                   <div className="flex items-center gap-2">
