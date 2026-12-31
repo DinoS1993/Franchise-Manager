@@ -3042,7 +3042,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       tx: number,
       tz: number,
       useSprint: boolean,
-      stepDt: number
+      stepDt: number,
+      speedMult = 1
     ): number => {
       let cx = tx;
       let cz = tz;
@@ -3062,11 +3063,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const dx = cx - p.root.position.x;
       const dz = cz - p.root.position.z;
       const dist = Math.hypot(dx, dz);
-      const maxSpd = p.isGk
-        ? sportPhys.sprintSpeed * 0.78
-        : useSprint
-          ? sportPhys.sprintSpeed
-          : sportPhys.jogSpeed;
+      const maxSpd =
+        (p.isGk
+          ? sportPhys.sprintSpeed * 0.78
+          : useSprint
+            ? sportPhys.sprintSpeed
+            : sportPhys.jogSpeed) * speedMult;
 
       let desVx = 0;
       let desVz = 0;
@@ -3869,8 +3871,9 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         const heightSeed = evHash % 3; // 0, 1, 2
         const shotPoints = nextEv.points ?? 1;
         // Aim strictly DEEP INSIDE each sport's true goal mouth & beneath the crossbar (never beside the post!)
+        const rimAbsX = halfLen - arenaSpec.goalLineInset;
         const goalX = dims.hasHoops
-          ? dir * (halfLen - arenaSpec.goalLineInset)
+          ? dir * rimAbsX
           : dims.isIce
             ? dir * (halfLen - arenaSpec.goalLineInset + 0.72)
             : isHandball || dims.isPool
@@ -3892,26 +3895,90 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             : isHandball || dims.isPool
               ? laneSeed * 0.88
               : laneSeed * 2.15;
-        const shotX = dims.hasHoops
-          ? shotPoints === 3
-            ? dir * (halfLen * 0.44)
-            : shotPoints === 1
-              ? dir * (halfLen * 0.62)
-              : dir * (halfLen * 0.77)
-          : isHandball
-            ? dir * (halfLen - 8.2)
-            : dims.isPool
-              ? dir * (halfLen - 4.8)
-              : dims.isIce
-                ? dir * (halfLen * 0.66)
-                : dir * (halfLen * 0.64);
-        const shotZ = dims.hasHoops
-          ? shotPoints === 1
-            ? 0
-            : shotPoints === 3
-              ? laneSeed * (halfWid * 0.48)
-              : laneSeed * (halfWid * 0.22)
-          : laneSeed * (halfWid * 0.34);
+
+        let shotX: number;
+        let shotZ: number;
+        if (dims.hasHoops) {
+          // Real FIBA 28×15m court: rim at ±12.425m, FT line 4.6m from rim, 3PT arc 6.75m from rim
+          if (shotPoints === 1) {
+            shotX = dir * (rimAbsX - 4.6);
+            shotZ = 0;
+          } else if (shotPoints === 3) {
+            if (evHash % 5 === 4) {
+              // Corner 3-pointer right outside corner arc
+              shotX = dir * (rimAbsX - 1.15);
+              shotZ = (laneSeed >= 0 ? 1 : -1) * Math.min(halfWid - 0.85, 6.55);
+            } else if (laneSeed === 0) {
+              // Top-of-key 3-pointer directly behind the 6.75m arc
+              shotX = dir * (rimAbsX - 6.85);
+              shotZ = 0;
+            } else {
+              // Wing 3-pointer along the 6.85m arc (sqrt(5.35^2 + 4.3^2) ≈ 6.86m)
+              shotX = dir * (rimAbsX - 5.35);
+              shotZ = laneSeed * 4.3;
+            }
+          } else {
+            // 2PT: rim drive/dunk (2.0m), paint floater (3.3m), or elbow mid-range (4.6m)
+            const twoPtVariant = evHash % 3;
+            if (twoPtVariant === 0) {
+              shotX = dir * (rimAbsX - 2.0);
+              shotZ = laneSeed * 1.15;
+            } else if (twoPtVariant === 1) {
+              shotX = dir * (rimAbsX - 3.3);
+              shotZ = laneSeed * 1.65;
+            } else {
+              shotX = dir * (rimAbsX - 4.6);
+              shotZ = (laneSeed === 0 ? 1 : laneSeed) * 2.4;
+            }
+          }
+        } else if (isHandball) {
+          shotX = dir * (halfLen - 8.2);
+          shotZ = laneSeed * (halfWid * 0.32);
+        } else if (dims.isPool) {
+          shotX = dir * (halfLen - 4.8);
+          shotZ = laneSeed * (halfWid * 0.32);
+        } else if (dims.isIce) {
+          // Slot / faceoff circles (~6–8m from goal line)
+          shotX = dir * (halfLen - arenaSpec.goalLineInset - (6.2 + (evHash % 3) * 1.1));
+          shotZ = laneSeed * (halfWid * 0.28);
+        } else {
+          // Football & Women's Football (105×68m, penalty box = 16.5m): ~83% inside the box, rare edge-of-box curler
+          const fbVariant = evHash % 6;
+          if (fbVariant <= 1) {
+            shotX = dir * (halfLen - 9.2);
+            shotZ = laneSeed * 4.2;
+          } else if (fbVariant <= 3) {
+            shotX = dir * (halfLen - 12.0);
+            shotZ = laneSeed * 6.0;
+          } else if (fbVariant === 4) {
+            shotX = dir * (halfLen - 14.5);
+            shotZ = (laneSeed === 0 ? 1 : laneSeed) * 8.2;
+          } else {
+            shotX = dir * (halfLen - 17.5);
+            shotZ = laneSeed * 5.2;
+          }
+        }
+
+        // Prefer an advanced attacker already nearest the shooting zone so passes never force 40m sprints
+        if (topShooters.length > 1) {
+          const candidates = topShooters.filter((cand) => cand !== passer);
+          if (candidates.length > 0) {
+            candidates.sort(
+              (a, b) =>
+                Math.hypot(a.root.position.x - shotX, a.root.position.z - shotZ) -
+                Math.hypot(b.root.position.x - shotX, b.root.position.z - shotZ)
+            );
+            shooter = candidates[0];
+          }
+        }
+
+        const shooterCarryDist = Math.hypot(
+          shooter.root.position.x - shotX,
+          shooter.root.position.z - shotZ
+        );
+        const carryDurMs = dims.hasHoops
+          ? Math.max(680, Math.min(1450, (shooterCarryDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 260))
+          : Math.max(820, Math.min(1750, (shooterCarryDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 300));
         const clearX = dir * (halfLen * 0.22);
         const clearZ = -laneSeed * (halfWid * 0.42);
 
@@ -3926,7 +3993,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           startSimMs: simTimeMs,
           phase: needsTurnover ? 'turnover' : passer === shooter ? 'carry_to_shot' : 'final_pass',
           phaseStartMs: simTimeMs,
-          phaseDurMs: needsTurnover ? 380 : passer === shooter ? 580 : 650,
+          phaseDurMs: needsTurnover ? 380 : passer === shooter ? carryDurMs : 650,
           passer,
           shooter,
           defender,
@@ -3952,14 +4019,20 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           // Launch assist/through-pass directly from live ball coordinates (ZERO ball teleport!)
           launchBallPass(passer, shooter, simTimeMs, {
             trailColor: 0x38bdf8,
-            speedMult: 1.08,
-            minDurMs: 320,
-            maxDurMs: 880,
+            speedMult: 1.15,
+            minDurMs: 280,
+            maxDurMs: 780,
             onArrive: () => {
               if (activePlay === playObj && playObj.phase === 'final_pass') {
+                const remDist = Math.hypot(
+                  playObj.shooter.root.position.x - playObj.shotX,
+                  playObj.shooter.root.position.z - playObj.shotZ
+                );
                 playObj.phase = 'carry_to_shot';
                 playObj.phaseStartMs = simTimeMs;
-                playObj.phaseDurMs = dims.hasHoops ? 480 : 620;
+                playObj.phaseDurMs = dims.hasHoops
+                  ? Math.max(620, Math.min(1400, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 240))
+                  : Math.max(750, Math.min(1650, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 260));
               }
             },
           });
@@ -4753,32 +4826,50 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   play.passer.actionLockUntilMs = simTimeMs + 360;
                 }
                 if (play.passer === play.shooter) {
+                  const remDist = Math.hypot(
+                    play.shooter.root.position.x - play.shotX,
+                    play.shooter.root.position.z - play.shotZ
+                  );
                   play.phase = 'carry_to_shot';
                   play.phaseStartMs = simTimeMs;
-                  play.phaseDurMs = dims.hasHoops ? 480 : 620;
+                  play.phaseDurMs = dims.hasHoops
+                    ? Math.max(620, Math.min(1400, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 240))
+                    : Math.max(750, Math.min(1650, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 260));
                 } else {
                   play.phase = 'final_pass';
                   play.phaseStartMs = simTimeMs;
                   play.phaseDurMs = 900;
                   launchBallPass(play.passer, play.shooter, simTimeMs, {
                     trailColor: 0x38bdf8,
-                    speedMult: 1.1,
-                    minDurMs: 320,
-                    maxDurMs: 880,
+                    speedMult: 1.15,
+                    minDurMs: 280,
+                    maxDurMs: 780,
                     onArrive: () => {
                       if (activePlay === play && play.phase === 'final_pass') {
+                        const remDist = Math.hypot(
+                          play.shooter.root.position.x - play.shotX,
+                          play.shooter.root.position.z - play.shotZ
+                        );
                         play.phase = 'carry_to_shot';
                         play.phaseStartMs = simTimeMs;
-                        play.phaseDurMs = dims.hasHoops ? 480 : 620;
+                        play.phaseDurMs = dims.hasHoops
+                          ? Math.max(620, Math.min(1400, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 240))
+                          : Math.max(750, Math.min(1650, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 260));
                       }
                     },
                   });
                 }
               }
             } else if (play.phase === 'final_pass' && !ballFlight) {
+              const remDist = Math.hypot(
+                play.shooter.root.position.x - play.shotX,
+                play.shooter.root.position.z - play.shotZ
+              );
               play.phase = 'carry_to_shot';
               play.phaseStartMs = simTimeMs;
-              play.phaseDurMs = dims.hasHoops ? 480 : 620;
+              play.phaseDurMs = dims.hasHoops
+                ? Math.max(620, Math.min(1400, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 240))
+                : Math.max(750, Math.min(1650, (remDist / (sportPhys.sprintSpeed * 1.32)) * 1000 + 260));
               carrier = play.shooter;
               ballInFlight = false;
             } else if (play.phase === 'carry_to_shot') {
@@ -4786,7 +4877,30 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                 play.shooter.root.position.x - play.shotX,
                 play.shooter.root.position.z - play.shotZ
               );
-              if (distToSpot < 2.2 || phaseElapsed >= play.phaseDurMs) {
+              const distToGoal = Math.hypot(
+                play.goalX - play.shooter.root.position.x,
+                play.goalZ - play.shooter.root.position.z
+              );
+              // Never release a shot from half-court or midfield if the shooter is still driving into range
+              const maxRealisticRange = dims.hasHoops
+                ? play.shotPoints === 3
+                  ? 7.5
+                  : play.shotPoints === 1
+                    ? 5.2
+                    : 5.6
+                : isHandball
+                  ? 10.8
+                  : dims.isPool
+                    ? 7.2
+                    : dims.isIce
+                      ? 12.5
+                      : 20.5;
+              const inRealisticRange = distToGoal <= maxRealisticRange;
+              const readyToShoot =
+                distToSpot < 2.0 ||
+                (phaseElapsed >= play.phaseDurMs && inRealisticRange) ||
+                phaseElapsed >= 2450;
+              if (readyToShoot) {
                 // Launch shot from the ball's EXACT live world coordinates (ZERO shot teleport!)
                 const startShotY = dims.hasHoops
                   ? 1.92
@@ -5175,7 +5289,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               }
             }
 
-            const speedPerSec = steerPlayer(p, tx, tz, useSprint, simDt);
+            const shooterDriveMult =
+              livePlay &&
+              p === livePlay.shooter &&
+              (livePlay.phase === 'final_pass' || livePlay.phase === 'carry_to_shot')
+                ? 1.38
+                : 1;
+            const speedPerSec = steerPlayer(p, tx, tz, useSprint, simDt, shooterDriveMult);
             const nx = p.root.position.x;
             const nz = p.root.position.z;
             p.root.position.y = dims.isPool ? Math.sin(t * 2.9 + p.phase) * 0.032 : 0;

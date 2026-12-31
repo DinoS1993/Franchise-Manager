@@ -376,7 +376,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     if (latestEvent?.type === 'score') {
       const label =
         config.id === 'basketball'
-          ? 'BUCKET!'
+          ? latestEvent.points === 3
+            ? '3PT SPLASH!'
+            : latestEvent.points === 1
+              ? 'FREE THROW!'
+              : 'BUCKET!'
           : config.id === 'tennis'
             ? 'RUBBER CLINCHED!'
             : config.id === 'volleyball'
@@ -384,7 +388,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
               : 'GOAL!!';
       const impactDelayMs = speed <= 1 ? 1550 : 200;
       const showTimer = window.setTimeout(() => {
-        setBannerAlert(`${label} ${latestEvent.actorName ?? ''}`);
+        setBannerAlert(`${label} ${latestEvent.actorName ?? ''}`.trim());
       }, impactDelayMs);
       const clearTimer = window.setTimeout(() => setBannerAlert(null), impactDelayMs + 2200);
       return () => {
@@ -912,56 +916,101 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       <div className="safe-pad-all pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-2 sm:p-2.5">
         {/* TOP ROW: Single-row Top-Left Scorebug (+ Tennis Tag) | Single-row Top-Right Floating Pills */}
         <div className="flex items-start justify-between gap-1.5">
-          {/* TOP-LEFT: Compact Broadcast Scorebug + Clock (+ Tennis Rubber Format Pill) */}
-          <div className="pointer-events-auto flex min-w-0 max-w-[48vw] items-center gap-1.5">
-            <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#0a1222]/92 px-2 py-1 shadow-xl">
-              <div className="flex min-w-0 items-center gap-1">
-                <span
-                  className="h-3.5 w-1.5 shrink-0 rounded-sm"
-                  style={{ backgroundColor: effectiveHomeColor }}
-                />
-                <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
-                  {match.homeTeamName}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1 rounded-md bg-slate-900 px-1.5 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
-                {(config.matchFormat === 'sets' || config.matchFormat === 'club_tie') && (
-                  <span className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
-                    {config.matchFormat === 'sets' ? 'SETS' : 'TIE'}
+          {/* TOP-LEFT: Compact Broadcast Scorebug + Clock + Docked Score/Event Chyron */}
+          <div className="pointer-events-none flex min-w-0 max-w-[54vw] flex-col items-start gap-1.5">
+            <div className="pointer-events-auto flex min-w-0 max-w-[48vw] items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#0a1222]/92 px-2 py-1 shadow-xl">
+                <div className="flex min-w-0 items-center gap-1">
+                  <span
+                    className="h-3.5 w-1.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: effectiveHomeColor }}
+                  />
+                  <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
+                    {match.homeTeamName}
                   </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1 rounded-md bg-slate-900 px-1.5 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
+                  {(config.matchFormat === 'sets' || config.matchFormat === 'club_tie') && (
+                    <span className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                      {config.matchFormat === 'sets' ? 'SETS' : 'TIE'}
+                    </span>
+                  )}
+                  <span>
+                    {liveHomeScore}–{liveAwayScore}
+                  </span>
+                </div>
+                <div className="flex min-w-0 items-center gap-1">
+                  <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
+                    {match.awayTeamName}
+                  </span>
+                  <span
+                    className="h-3.5 w-1.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: effectiveAwayColor }}
+                  />
+                </div>
+                <span className="ml-0.5 shrink-0 rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
+                  {isFinished ? 'FT' : latestEvent?.clock ?? 'LIVE'}
+                </span>
+                {match.isDerby && (
+                  <Flame
+                    className="h-3 w-3 shrink-0 text-rose-400"
+                    aria-label="Derby Match"
+                  />
                 )}
-                <span>
-                  {liveHomeScore}–{liveAwayScore}
-                </span>
               </div>
-              <div className="flex min-w-0 items-center gap-1">
-                <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
-                  {match.awayTeamName}
+
+              {/* Tennis Rubber Format Tag neatly anchored beside top-left scorebug (never collides with top-right) */}
+              {config.id === 'tennis' && (
+                <span className="hidden max-w-[138px] shrink-0 truncate rounded-lg border border-lime-400/40 bg-[#0a1222]/92 px-2 py-1 text-[9.5px] font-extrabold uppercase tracking-wider text-lime-300 shadow-lg sm:inline-block">
+                  {(latestEvent?.period ?? 1) >= 5
+                    ? 'R5 · Doubles'
+                    : `R${Math.min(4, latestEvent?.period ?? 1)} · Singles`}
                 </span>
-                <span
-                  className="h-3.5 w-1.5 shrink-0 rounded-sm"
-                  style={{ backgroundColor: effectiveAwayColor }}
-                />
-              </div>
-              <span className="ml-0.5 shrink-0 rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
-                {isFinished ? 'FT' : latestEvent?.clock ?? 'LIVE'}
-              </span>
-              {match.isDerby && (
-                <Flame
-                  className="h-3 w-3 shrink-0 text-rose-400"
-                  aria-label="Derby Match"
-                />
               )}
             </div>
 
-            {/* Tennis Rubber Format Tag neatly anchored beside top-left scorebug (never collides with top-right) */}
-            {config.id === 'tennis' && (
-              <span className="hidden max-w-[138px] shrink-0 truncate rounded-lg border border-lime-400/40 bg-[#0a1222]/92 px-2 py-1 text-[9.5px] font-extrabold uppercase tracking-wider text-lime-300 shadow-lg sm:inline-block">
-                {(latestEvent?.period ?? 1) >= 5
-                  ? 'R5 · Doubles'
-                  : `R${Math.min(4, latestEvent?.period ?? 1)} · Singles`}
-              </span>
-            )}
+            {/* TV Broadcast Score / Save / Tactical Chyron (tucked beneath scorebug — never blocks the pitch!) */}
+            {bannerAlert && !activePenaltyEvent && !isFinished && (() => {
+              const isScoreEv = latestEvent?.type === 'score';
+              const isDefEv = latestEvent?.type === 'defense';
+              const stripeColor = isScoreEv
+                ? latestEvent.team === 'home'
+                  ? effectiveHomeColor
+                  : effectiveAwayColor
+                : isDefEv
+                  ? '#38BDF8'
+                  : '#FBBF24';
+              const borderClass = isScoreEv
+                ? 'border-amber-400/75'
+                : isDefEv
+                  ? 'border-sky-400/65'
+                  : 'border-emerald-400/60';
+              const textClass = isScoreEv
+                ? 'text-amber-300'
+                : isDefEv
+                  ? 'text-sky-200'
+                  : 'text-emerald-200';
+              return (
+                <div
+                  className={`flex max-w-full items-center gap-2 rounded-xl border ${borderClass} bg-[#0a1222]/94 px-2.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)]`}
+                >
+                  <span
+                    className="h-4 w-1 shrink-0 rounded-full"
+                    style={{ backgroundColor: stripeColor }}
+                  />
+                  <span
+                    className={`truncate font-display text-xs font-extrabold uppercase tracking-wider sm:text-sm ${textClass}`}
+                  >
+                    {bannerAlert}
+                  </span>
+                  {isScoreEv && latestEvent?.clock && (
+                    <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-amber-200">
+                      {latestEvent.clock}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* TOP-RIGHT: Single Unclipped Horizontal Row (3D|2D, Broadcast ▾, 1x ▾, [swap] 5, Stats, Pause) */}
@@ -1460,15 +1509,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
           </div>
         )}
 
-        {/* CENTER OVERLAYS: Pre-Match Team Talk / Period Break / Banner Alert / Full-Time Report */}
+        {/* CENTER OVERLAYS: Pause Menu / Formation / Pre-Match Team Talk / Period Break / Full-Time Report */}
         <div className="pointer-events-none flex flex-col items-center justify-end gap-2">
-          {/* Dynamic Tactical Shout / Goal Alert Pill */}
-          {bannerAlert && !activePenaltyEvent && !isFinished && (
-            <div className="rounded-xl border border-amber-400/75 bg-[#0a1222]/92 px-4 py-1 font-display text-base font-extrabold uppercase tracking-wider text-amber-300 shadow-2xl sm:text-lg">
-              {bannerAlert}
-            </div>
-          )}
-
           {/* Pause Modal (Resume, Audio Toggle, Skip to FT, Exit Match) */}
           {pauseMenuOpen && (
             <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-sky-400/50 bg-[#0a1222] p-3.5 shadow-2xl">

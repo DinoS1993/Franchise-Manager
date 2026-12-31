@@ -977,6 +977,10 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         : defPool[0] ?? { d: dots[0], idx: 0 };
 
       const dir = attHome ? 1 : -1;
+      const evHash =
+        ev.id.charCodeAt(ev.id.length - 1) +
+        ev.id.charCodeAt(Math.max(0, ev.id.length - 2)) * 7;
+      const laneSeed = (evHash % 3) - 1; // -1, 0, 1
       const shotPts = ev.points ?? 1;
       const goalX = isBasketball
         ? attHome
@@ -989,33 +993,61 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           : attHome
             ? W - pad - 6
             : pad + 6;
-      const goalOffset = ((ev.id.charCodeAt(ev.id.length - 1) % 3) - 1) * (isIceHockey ? 14 : 26);
+      const goalOffset = laneSeed * (isIceHockey ? 14 : 24);
       const goalY = isBasketball ? H / 2 : H / 2 + goalOffset;
-      const shotOriginX = isBasketball
-        ? shotPts === 3
-          ? attHome
-            ? W - pad - fw * 0.3
-            : pad + fw * 0.3
-          : shotPts === 1
-            ? attHome
-              ? W - pad - fw * 0.21
-              : pad + fw * 0.21
-            : attHome
-              ? W - pad - fw * 0.11
-              : pad + fw * 0.11
-        : hasNetCenter
-          ? attHome
-            ? W / 2 - fw * 0.14
-            : W / 2 + fw * 0.14
-          : attHome
-            ? W - pad - fw * 0.2
-            : pad + fw * 0.2;
-      const shotOriginY =
-        isBasketball && shotPts === 1
-          ? H / 2
-          : isBasketball && shotPts === 3
-            ? H / 2 + goalOffset * 2.4
-            : H / 2 + goalOffset * 1.4;
+
+      let shotOriginX: number;
+      let shotOriginY: number;
+      if (isBasketball) {
+        // Painted 3PT arc is centered at (28+42, H/2) with radius (H-56)*0.40; paint ends at 28 + (W-56)*0.17
+        const drawPad = 28;
+        const drawFw = W - drawPad * 2;
+        const drawFh = H - drawPad * 2;
+        const arcCenterX = attHome ? W - drawPad - 42 : drawPad + 42;
+        const arcRadius = drawFh * 0.4 + 9;
+        if (shotPts === 3) {
+          const isCorner3 = evHash % 5 === 4;
+          if (isCorner3) {
+            shotOriginX = attHome ? W - drawPad - 30 : drawPad + 30;
+            shotOriginY = H / 2 + (laneSeed >= 0 ? 1 : -1) * (drawFh * 0.41);
+          } else {
+            const angle = laneSeed * 0.62; // ~±35° wing or top of key
+            shotOriginX = arcCenterX - dir * Math.cos(angle) * arcRadius;
+            shotOriginY = H / 2 + Math.sin(angle) * arcRadius;
+          }
+        } else if (shotPts === 1) {
+          // Exact free-throw line at top of the painted key
+          shotOriginX = attHome ? W - drawPad - drawFw * 0.17 : drawPad + drawFw * 0.17;
+          shotOriginY = H / 2;
+        } else {
+          // 2PT: layup/dunk near rim, paint floater, or elbow mid-range strictly inside the 3PT arc
+          const twoPtVariant = evHash % 3;
+          const depthFrac = twoPtVariant === 0 ? 0.068 : twoPtVariant === 1 ? 0.11 : 0.155;
+          shotOriginX = attHome ? W - drawPad - drawFw * depthFrac : drawPad + drawFw * depthFrac;
+          shotOriginY =
+            twoPtVariant === 2
+              ? H / 2 + (laneSeed === 0 ? 1 : laneSeed) * (drawFh * 0.16)
+              : H / 2 + laneSeed * (drawFh * 0.09);
+        }
+      } else if (hasNetCenter) {
+        shotOriginX = attHome ? W / 2 - fw * 0.14 : W / 2 + fw * 0.14;
+        shotOriginY = H / 2 + goalOffset * 1.4;
+      } else if (sportId === 'football' || sportId === 'womens_football') {
+        // Football penalty box is 0.15 * fw deep — keep ~83% of shots inside the box, only rare edge-of-box curlers
+        const fbVariant = evHash % 6;
+        const boxDepthFrac =
+          fbVariant <= 1 ? 0.075 : fbVariant <= 3 ? 0.105 : fbVariant === 4 ? 0.132 : 0.162;
+        shotOriginX = attHome ? W - pad - fw * boxDepthFrac : pad + fw * boxDepthFrac;
+        shotOriginY =
+          fbVariant === 4
+            ? H / 2 + (laneSeed === 0 ? 1 : laneSeed) * (fh * 0.16)
+            : H / 2 + laneSeed * (fh * 0.1);
+      } else {
+        // Handball / Water Polo / Ice Hockey: crisp realistic slot & 6m/9m shooting arcs
+        const slotFrac = isIceHockey ? 0.165 : sportId === 'water_polo' ? 0.14 : 0.175;
+        shotOriginX = attHome ? W - pad - fw * slotFrac : pad + fw * slotFrac;
+        shotOriginY = H / 2 + goalOffset * 1.25;
+      }
       const clearX = attHome ? W - pad - fw * 0.38 : pad + fw * 0.38;
       const clearY = H / 2 - goalOffset * 1.6;
 
@@ -1446,6 +1478,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         // 2. Choreograph players smoothly with dt-independent exponential damping
         const moveAlpha = 1 - Math.exp(-3.8 * dt);
         const sprintAlpha = 1 - Math.exp(-6.2 * dt);
+        const driveAlpha = 1 - Math.exp(-9.5 * dt);
 
         dots.forEach((d, idx) => {
           const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
@@ -1467,10 +1500,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
           // Role-specific choreography during Score / Save chances so the user clearly sees the play unfold!
           let useSprint = false;
+          let useDriveBurst = false;
           if (play) {
             if (idx === play.shooterIdx) {
               useSprint = true;
               if (elapsed < 1.6) {
+                useDriveBurst = true;
                 targetX = play.shotOriginX;
                 targetY = play.shotOriginY;
               } else if (play.kind === 'score' && elapsed > 2.4) {
@@ -1518,7 +1553,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           if (st.isPlaying) {
             const prevX = d.x;
             const prevY = d.y;
-            const k = useSprint ? sprintAlpha : moveAlpha;
+            const k = useDriveBurst ? driveAlpha : useSprint ? sprintAlpha : moveAlpha;
             d.x += (targetX - d.x) * k;
             d.y += (targetY - d.y) * k;
             if (isGk) {
@@ -1924,10 +1959,10 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         </div>
       </div>
 
-      {/* Photorealistic Scorer TV Cut-In Highlight Overlay */}
+      {/* Photorealistic Scorer TV Lower-Third Cut-In (tucked bottom-left above controls — never centered over action) */}
       {showHighlightCard && latestEvent && (
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center">
-          <div className="flex max-w-md items-center gap-2.5 rounded-xl border border-amber-400/80 bg-slate-950/95 px-3 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.85)]">
+        <div className="pointer-events-none absolute bottom-14 left-2.5 z-20 flex max-w-[72vw] sm:max-w-sm">
+          <div className="flex items-center gap-2 rounded-xl border border-amber-400/75 bg-slate-950/94 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.85)]">
             {highlightScorer && (
               <AthletePortrait
                 athlete={highlightScorer}
@@ -1937,21 +1972,25 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                <span className="font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                <Sparkles className="h-3 w-3 shrink-0 text-amber-400" />
+                <span className="truncate font-display text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                   {sportId === 'basketball'
-                    ? 'CLUTCH BUCKET!'
+                    ? latestEvent.points === 3
+                      ? '3PT SPLASH!'
+                      : latestEvent.points === 1
+                        ? 'FREE THROW!'
+                        : 'CLUTCH BUCKET!'
                     : sportId === 'tennis'
                       ? 'SET / RUBBER WON!'
                       : sportId === 'volleyball'
                         ? 'MONSTER POINT!'
                         : 'GOAL!!'}
                 </span>
-                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-200">
+                <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-amber-200">
                   {latestEvent.clock}
                 </span>
               </div>
-              <p className="line-clamp-1 text-[11px] text-slate-100">{latestEvent.text}</p>
+              <p className="line-clamp-1 text-[10.5px] text-slate-100">{latestEvent.text}</p>
             </div>
           </div>
         </div>

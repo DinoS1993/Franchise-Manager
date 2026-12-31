@@ -71,9 +71,9 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
     const scene = new THREE.Scene();
     const width = Math.max(180, container.clientWidth);
     const height = Math.max(180, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
-    camera.position.set(0, 0.72, 2.35);
-    camera.lookAt(0, 0.48, 0);
+    const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 40);
+    camera.position.set(0, 0.52, 3.05);
+    camera.lookAt(0, 0.42, 0);
 
     const envRT = createStudioEnvironment(renderer, scene, 1.05);
 
@@ -90,6 +90,9 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
 
     // Sleek museum pedestal plinth (upgrades to Obsidian Gold when equipped from Token Boutique)
     const isObsidianGold = pedestalStyle === 'obsidian_gold';
+    const showcaseRoot = new THREE.Group();
+    scene.add(showcaseRoot);
+
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.42, 0.48, 0.12, isObsidianGold ? 8 : 28),
       new THREE.MeshStandardMaterial({
@@ -99,7 +102,7 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
       })
     );
     pedestal.position.y = -0.06;
-    scene.add(pedestal);
+    showcaseRoot.add(pedestal);
 
     const pedestalRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.43, isObsidianGold ? 0.02 : 0.014, 10, 36),
@@ -111,7 +114,7 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
     );
     pedestalRing.rotation.x = Math.PI / 2;
     pedestalRing.position.y = 0.0;
-    scene.add(pedestalRing);
+    showcaseRoot.add(pedestalRing);
     if (isObsidianGold) {
       const lowerGoldRing = new THREE.Mesh(
         new THREE.TorusGeometry(0.48, 0.016, 10, 36),
@@ -123,26 +126,55 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
       );
       lowerGoldRing.rotation.x = Math.PI / 2;
       lowerGoldRing.position.y = -0.11;
-      scene.add(lowerGoldRing);
+      showcaseRoot.add(lowerGoldRing);
     }
 
     const mount = new THREE.Group();
-    scene.add(mount);
+    showcaseRoot.add(mount);
+
+    const fitBox = new THREE.Box3();
+    const fitSize = new THREE.Vector3();
+    const fitCenter = new THREE.Vector3();
+
+    const fitCameraToShowcase = () => {
+      showcaseRoot.updateMatrixWorld(true);
+      fitBox.setFromObject(showcaseRoot);
+      if (fitBox.isEmpty()) return;
+      fitBox.getSize(fitSize);
+      fitBox.getCenter(fitCenter);
+
+      const vFov = THREE.MathUtils.degToRad(camera.fov);
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.5, camera.aspect));
+      // Generous vertical margin clears top badges + bottom 3D/Artwork toggle with zero top/bottom cutoff
+      const paddedHeight = Math.max(1.05, fitSize.y) * 1.46;
+      const paddedWidth = Math.max(0.95, Math.max(fitSize.x, fitSize.z)) * 1.32;
+      const distV = paddedHeight / (2 * Math.tan(vFov / 2));
+      const distH = paddedWidth / (2 * Math.tan(hFov / 2));
+      const halfDepth = Math.max(fitSize.x, fitSize.z) * 0.52;
+      const dist = Math.max(distV, distH) + halfDepth;
+
+      const lookY = fitCenter.y;
+      camera.position.set(0, lookY + dist * 0.08, dist);
+      camera.lookAt(0, lookY, 0);
+      camera.updateProjectionMatrix();
+    };
 
     const fallbackMesh = create3DTrophyMesh(category);
-    fallbackMesh.scale.setScalar(0.86);
+    fallbackMesh.scale.setScalar(0.8);
     mount.add(fallbackMesh);
+    fitCameraToShowcase();
 
     const competitionType: TrophyCompetitionType = category;
     void loadTrophyFromRegistry({
       sportId,
       competitionType,
       divisionTier,
-      targetHeight: 0.96,
+      targetHeight: 0.88,
     }).then((loaded) => {
       if (disposed || !loaded) return;
       mount.clear();
       mount.add(loaded.group);
+      fitCameraToShowcase();
     });
 
     const detachGuards = attachWebGLContextGuards(renderer, {
@@ -198,8 +230,8 @@ export const Trophy3DPreview: React.FC<Trophy3DPreviewProps> = ({
       const w = Math.max(180, container.clientWidth);
       const h = Math.max(180, container.clientHeight);
       camera.aspect = w / h;
-      camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      fitCameraToShowcase();
     });
     ro.observe(container);
 

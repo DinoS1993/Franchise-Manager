@@ -544,11 +544,11 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
           onClick={() => setInspectOpen(false)}
         >
           <div
-            className="surface-card flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-amber-400/45 shadow-2xl"
+            className="surface-card flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-amber-400/45 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-400/20 bg-[#0b152a] px-4 py-2.5">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-400/20 bg-[#0b152a] px-4 py-2">
               <div className="flex items-center gap-2">
                 <Trophy className="h-4 w-4 text-amber-400" />
                 <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
@@ -566,9 +566,9 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
             </div>
 
             {/* Spacious 2-Column Exhibition Body */}
-            <div className="grid min-h-0 flex-1 grid-cols-[0.88fr_1.32fr] gap-4 overflow-hidden p-4">
+            <div className="grid min-h-0 flex-1 grid-cols-[0.88fr_1.32fr] gap-3.5 overflow-hidden p-3 sm:p-4">
               {/* Left Full Trophy Pedestal Showcase (3D GLB Registry + Shipped Artwork Toggle) */}
-              <div className="relative flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-amber-400/35 bg-[#060b16] p-3">
+              <div className="relative flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-amber-400/35 bg-[#060b16] px-2 py-2">
                 <div
                   className="pointer-events-none absolute inset-0 opacity-35"
                   style={{
@@ -586,13 +586,15 @@ export const TrophyAndAchievementsPanel: React.FC<TrophyAndAchievementsPanelProp
                     className="relative z-10 h-full w-full"
                   />
                 ) : (
-                  <img
-                    src={selectedSlot.spec.imageUrl}
-                    alt={selectedSlot.spec.officialName}
-                    className={`relative z-10 max-h-full w-auto rounded-xl object-contain shadow-2xl ${
-                      selectedSlot.unlocked ? '' : 'opacity-70 saturate-50'
-                    }`}
-                  />
+                  <div className="relative z-10 flex h-full w-full items-center justify-center px-2 py-8">
+                    <img
+                      src={selectedSlot.spec.imageUrl}
+                      alt={selectedSlot.spec.officialName}
+                      className={`max-h-full max-w-full rounded-xl object-contain shadow-2xl ${
+                        selectedSlot.unlocked ? '' : 'opacity-70 saturate-50'
+                      }`}
+                    />
+                  </div>
                 )}
                 <div className="absolute left-2.5 top-2.5 z-20 flex items-center gap-1.5">
                   <span
