@@ -7,6 +7,7 @@ import { ATHLETE_TRAIT_META } from '../../engine/clubDepthPhase2';
 import type { SeasonRolloverReveal } from '../../types/game';
 import { formatCurrency, formatStars } from '../../utils/format';
 import { AthletePortrait } from './AthletePortrait';
+import { resolveAthleteCardTheme } from './athleteCardThemes';
 
 interface SeasonRolloverRevealModalProps {
   reveal: SeasonRolloverReveal;
@@ -160,12 +161,24 @@ export const SeasonRolloverRevealModal: React.FC<SeasonRolloverRevealModalProps>
               <div className="fm-scroll-pane min-h-0 flex-1 space-y-2 pr-1">
                 {reveal.intakeProspects.map((prospect) => {
                   const ath = prospect.athlete;
+                  const cardTheme = resolveAthleteCardTheme(ath);
                   return (
                     <div
                       key={prospect.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5"
+                      className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border p-2.5 ${cardTheme.borderClass}`}
+                      style={{ background: cardTheme.cardBg }}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <div
+                        className="pointer-events-none absolute inset-0"
+                        style={{ background: cardTheme.patternBg }}
+                      />
+                      {cardTheme.foilGradient && (
+                        <div
+                          className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                          style={{ background: cardTheme.foilGradient }}
+                        />
+                      )}
+                      <div className="relative z-10 flex min-w-0 items-center gap-2.5">
                         <AthletePortrait
                           athlete={ath}
                           clubPrimary={franchise.club.primaryColor}
@@ -180,11 +193,24 @@ export const SeasonRolloverRevealModal: React.FC<SeasonRolloverRevealModalProps>
                             <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-200">
                               {ath.position}
                             </span>
-                            <span className="text-[9.5px] text-slate-400">Age {ath.age}</span>
+                            <span
+                              className={`rounded border px-1 py-0.5 text-[8px] font-extrabold uppercase ${cardTheme.tierBadgeClass}`}
+                            >
+                              {cardTheme.label}
+                            </span>
+                            {cardTheme.isProdigy && (
+                              <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase text-fuchsia-100">
+                                ★ Prodigy
+                              </span>
+                            )}
+                            <span className="text-[9.5px] text-slate-300">Age {ath.age}</span>
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                            <span className="font-mono-num font-bold text-emerald-300">
-                              {ath.overall} OVR · {ath.potential} POT
+                            <span className={`font-mono-num font-black ${cardTheme.ovrTextClass}`}>
+                              {ath.overall} OVR
+                            </span>
+                            <span className="font-mono-num font-bold text-cyan-300">
+                              · {ath.potential} POT
                             </span>
                             <span className="text-amber-400">
                               {formatStars(computeStarRating(ath.overall))}
@@ -205,7 +231,7 @@ export const SeasonRolloverRevealModal: React.FC<SeasonRolloverRevealModalProps>
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="relative z-10 flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onPromote(prospect.id)}

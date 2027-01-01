@@ -27,6 +27,7 @@ import {
 } from '../engine/transfers';
 import type { SportId, SquadRolePromise, TransferTarget } from '../types/game';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
+import { resolveAthleteCardTheme } from '../components/shared/athleteCardThemes';
 import { SportPills } from '../components/shared/SportPills';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 
@@ -183,9 +184,25 @@ export const MarketView: React.FC = () => {
               const disabled = squadFull || !canAfford;
               const reasonMeta = LISTING_REASON_META[target.listingReason ?? (target.isFreeAgent ? 'free_agent' : 'transfer_listed')];
               const fairVal = target.fairValue ?? computeRealisticTransferFee(ath, 'transfer_listed');
+              const cardTheme = resolveAthleteCardTheme(ath);
 
               return (
-                <div key={target.id} className="surface-card flex flex-col justify-between gap-2 rounded-2xl p-3">
+                <div
+                  key={target.id}
+                  className={`surface-card relative flex flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3 ${
+                    cardTheme.tier === 'legend' || cardTheme.tier === 'world_class' || cardTheme.tier === 'elite' || cardTheme.isProdigy
+                      ? cardTheme.borderClass
+                      : ''
+                  }`}
+                >
+                  {cardTheme.tier !== 'bronze' && (
+                    <div
+                      className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-85"
+                      style={{
+                        background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+                      }}
+                    />
+                  )}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-1.5 text-[9.5px]">
                       <span className="inline-flex items-center gap-1 truncate font-bold text-slate-200">
@@ -210,14 +227,24 @@ export const MarketView: React.FC = () => {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1">
-                            <span className="font-mono-num text-xs font-extrabold text-white">{ath.overall}</span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`font-mono-num text-xs font-extrabold ${cardTheme.ovrTextClass}`}>
+                              {ath.overall}
+                            </span>
                             <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
                               {ath.position}
                             </span>
                             <h3 className="truncate text-xs font-bold text-white">{ath.name}</h3>
                             {ath.nationality && (
                               <span className="text-[10px]">{getCountryFlag(ath.nationality)}</span>
+                            )}
+                            <span className={`rounded border px-1 py-0.5 text-[8px] font-extrabold uppercase ${cardTheme.tierBadgeClass}`}>
+                              {cardTheme.label}
+                            </span>
+                            {cardTheme.isProdigy && (
+                              <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase text-fuchsia-100">
+                                ★ Prodigy
+                              </span>
                             )}
                           </div>
                           <p className="mt-0.5 truncate text-[10px] text-slate-400">
@@ -454,6 +481,7 @@ export const MarketView: React.FC = () => {
             const ath = auc.athlete;
             const cfg = getSportConfig(ath.sportId);
             const rarity = getAthleteRarity(ath.overall);
+            const cardTheme = resolveAthleteCardTheme(ath);
             const remMs = Math.max(0, auc.endsAt - now);
             const userLeads = auc.highestBidder === 'user';
             const nextBid = auc.currentBid + 25_000;
@@ -461,10 +489,22 @@ export const MarketView: React.FC = () => {
             return (
               <div
                 key={auc.id}
-                className={`surface-card flex flex-col justify-between rounded-2xl p-3 ${
-                  userLeads ? 'border-emerald-500/60' : ''
+                className={`surface-card relative flex flex-col justify-between overflow-hidden rounded-2xl p-3 ${
+                  userLeads
+                    ? 'border-emerald-500/60'
+                    : cardTheme.tier === 'legend' || cardTheme.tier === 'world_class' || cardTheme.tier === 'elite' || cardTheme.isProdigy
+                      ? cardTheme.borderClass
+                      : ''
                 }`}
               >
+                {cardTheme.tier !== 'bronze' && (
+                  <div
+                    className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-85"
+                    style={{
+                      background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+                    }}
+                  />
+                )}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <AthletePortrait
@@ -475,7 +515,9 @@ export const MarketView: React.FC = () => {
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1">
-                        <span className="font-mono-num text-xs font-extrabold text-white">{ath.overall}</span>
+                        <span className={`font-mono-num text-xs font-extrabold ${cardTheme.ovrTextClass}`}>
+                          {ath.overall}
+                        </span>
                         <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
                           {ath.position}
                         </span>
@@ -488,6 +530,11 @@ export const MarketView: React.FC = () => {
                         <span className={`rounded border px-1 py-0.5 text-[8px] font-bold uppercase ${rarity.badgeClass}`}>
                           {rarity.label}
                         </span>
+                        {cardTheme.isProdigy && (
+                          <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase text-fuchsia-100">
+                            ★ Prodigy
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-[10px] text-slate-400">
                         {cfg.shortName} · Age {ath.age} ·{' '}

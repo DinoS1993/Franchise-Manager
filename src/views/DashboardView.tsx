@@ -73,7 +73,9 @@ import { canPlayFreeDrawFrenzy } from '../engine/miniEvent';
 import { createInitialClubRecords } from '../engine/seasonLifecycle';
 import { buildTrophyCabinetSlots } from '../engine/trophies';
 import type { NavTab } from '../components/layout/BottomNav';
+import { AthleteCard } from '../components/shared/AthleteCard';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
+import { resolveAthleteCardTheme } from '../components/shared/athleteCardThemes';
 import { ClubShield } from '../components/shared/ClubShield';
 import { DrawFrenzyModal } from '../components/shared/DrawFrenzyModal';
 import { KitDesignerPanel } from '../components/shared/KitDesignerPanel';
@@ -521,22 +523,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            {/* RIGHT ZONE: Full-Height Big Star Captain Cover-Star Showcase Card */}
+            {/* RIGHT ZONE: Full-Height OVR-Tiered Collectible Star Captain Showcase Card */}
             {starCaptain && (() => {
               const cond = Math.round(starCaptain.condition ?? 92);
               const condColor =
                 cond >= 80 ? 'bg-emerald-400' : cond >= 60 ? 'bg-amber-400' : 'bg-rose-500';
+              const capTheme = resolveAthleteCardTheme(starCaptain);
               return (
                 <button
                   type="button"
                   onClick={() => onNavigate('roster')}
-                  className="group relative flex h-full min-h-0 flex-row items-center gap-2 overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-[#12264d]/95 via-[#0b1933]/95 to-[#071022]/98 p-2 text-left shadow-[0_8px_24px_rgba(2,6,23,0.5)] transition hover:border-amber-300/80 sm:gap-2.5 sm:p-2.5"
-                  style={{
-                    backgroundImage: `radial-gradient(circle at 22% 32%, ${franchise.club.primaryColor}45 0%, rgba(11,25,51,0.92) 60%, rgba(7,16,34,0.98) 100%)`,
-                  }}
+                  className={`group relative flex h-full min-h-0 flex-row items-center gap-2 overflow-hidden rounded-xl border p-2 text-left transition sm:gap-2.5 sm:p-2.5 ${capTheme.borderClass}`}
+                  style={{ background: capTheme.cardBg }}
                   title="Inspect Star Captain & Squad Tactics"
                 >
-                  <div className="shrink-0 transition-transform duration-200 group-hover:scale-[1.04]">
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{ background: capTheme.patternBg }}
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-40"
+                    style={{
+                      background: `radial-gradient(circle at 22% 32%, ${franchise.club.primaryColor}55 0%, transparent 62%)`,
+                    }}
+                  />
+                  {capTheme.foilGradient && (
+                    <div
+                      className={capTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                      style={{ background: capTheme.foilGradient }}
+                    />
+                  )}
+                  <div
+                    className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full"
+                    style={{
+                      background: `linear-gradient(90deg, transparent, ${capTheme.accentHex}, transparent)`,
+                    }}
+                  />
+                  {capTheme.showSparkles && (
+                    <span
+                      className="fm-card-sparkle pointer-events-none absolute right-2 top-2 h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor: capTheme.accentHex,
+                        boxShadow: `0 0 8px ${capTheme.accentHex}`,
+                      }}
+                    />
+                  )}
+
+                  <div className="relative z-10 shrink-0 transition-transform duration-200 group-hover:scale-[1.04]">
                     <div className="xl:hidden">
                       <AthletePortrait
                         athlete={starCaptain}
@@ -555,11 +588,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 self-stretch py-0.5">
+                  <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between gap-1 self-stretch py-0.5">
                     <div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono-num text-[10px] font-black leading-none text-amber-300 ring-1 ring-amber-400/40">
-                          ★ {starCaptain.overall} OVR
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono-num text-[10px] font-black leading-none ${capTheme.tierBadgeClass}`}
+                        >
+                          {capTheme.showCrown ? '👑 ' : '★ '}
+                          {starCaptain.overall} OVR
                         </span>
                         <span className="text-[9px] font-extrabold uppercase tracking-wider text-sky-300">
                           {starCaptain.position}
@@ -571,9 +607,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       >
                         {starCaptain.name}
                       </p>
-                      <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-300">
-                        Club Captain · Age {starCaptain.age}
-                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[8.5px] font-bold uppercase tracking-wider text-slate-300">
+                        <span>{capTheme.label} · Age {starCaptain.age}</span>
+                        {capTheme.isProdigy && (
+                          <span className="rounded border border-fuchsia-400/70 bg-fuchsia-500/20 px-1 py-0.5 text-[7.5px] font-black leading-none text-fuchsia-200">
+                            Prodigy
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Mini Stat Pills + Condition Bar */}
@@ -2115,42 +2156,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {hallOfFame.map((leg) => {
                           const cfg = getSportConfig(leg.sportId);
                           return (
-                            <div
+                            <AthleteCard
                               key={leg.id}
-                              className="flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-950/30 to-[#0d1930] p-2.5"
-                            >
-                              <AthletePortrait
-                                athlete={{
-                                  id: leg.athleteId,
-                                  name: leg.name,
-                                  sportId: leg.sportId,
-                                  position: leg.position,
-                                  age: leg.retiredAge,
-                                  attack: leg.peakOverall,
-                                  defense: leg.peakOverall,
-                                  physical: leg.peakOverall,
-                                  tacticalIQ: leg.peakOverall,
-                                  overall: leg.peakOverall,
-                                  potential: leg.peakOverall,
-                                  wage: 0,
-                                  morale: 100,
-                                  marketValue: 0,
-                                  lastTrainedAt: 0,
-                                  jerseyNumber: leg.jerseyNumber,
-                                }}
-                                clubPrimary={franchise.club.primaryColor}
-                                clubSecondary={franchise.club.secondaryColor}
-                                size="sm"
-                              />
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-bold text-amber-200">
-                                  #{leg.jerseyNumber} {leg.name}
-                                </p>
-                                <p className="text-[11px] text-slate-300">
-                                  {cfg.shortName} · {leg.position} · Peak {leg.peakOverall}
-                                </p>
-                              </div>
-                            </div>
+                              variant="compact"
+                              athlete={{
+                                id: leg.athleteId,
+                                name: leg.name,
+                                sportId: leg.sportId,
+                                position: leg.position,
+                                age: leg.retiredAge,
+                                attack: leg.peakOverall,
+                                defense: leg.peakOverall,
+                                physical: leg.peakOverall,
+                                tacticalIQ: leg.peakOverall,
+                                overall: leg.peakOverall,
+                                potential: leg.peakOverall,
+                                wage: 0,
+                                morale: 100,
+                                marketValue: 0,
+                                lastTrainedAt: 0,
+                                jerseyNumber: leg.jerseyNumber,
+                              }}
+                              clubPrimary={franchise.club.primaryColor}
+                              clubSecondary={franchise.club.secondaryColor}
+                              subtitle={`${cfg.shortName} · Peak ${leg.peakOverall} OVR · Retired`}
+                            />
                           );
                         })}
                       </div>

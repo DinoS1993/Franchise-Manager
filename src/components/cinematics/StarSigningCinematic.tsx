@@ -13,6 +13,7 @@ import { soundEngine } from '../../services/soundEngine';
 import type { ClubIdentity } from '../../types/game';
 import { formatCurrency, formatStars } from '../../utils/format';
 import { AthletePortrait } from '../shared/AthletePortrait';
+import { resolveAthleteCardTheme } from '../shared/athleteCardThemes';
 import { ClubShield } from '../shared/ClubShield';
 import { getStarAnnouncementTier, type StarSigningPayload } from './cinematicTypes';
 import { StarSigning3DStage } from './StarSigning3DStage';
@@ -333,87 +334,138 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
         </div>
       </div>
 
-      {/* Live Floating Broadcast Scouting & Stats Overlay (Viewport-safe on landscape phones!) */}
-      <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">
-        <aside
-          className={`pointer-events-auto max-h-full w-full max-w-[300px] overflow-y-auto rounded-2xl border ${tier.borderColor} bg-gradient-to-b from-[#081020]/94 to-[#050a16]/96 p-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.82)] sm:max-w-[308px] sm:p-3 [@media(max-height:540px)]:max-w-[286px] [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2`}
-        >
-          {/* Club + Signing Headline Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5 [@media(max-height:540px)]:pb-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <ClubShield
-                shortCode={club.shortCode}
-                primaryColor={club.primaryColor}
-                secondaryColor={club.secondaryColor}
-                crest={club.crest}
-                size="sm"
+      {/* Live Floating Broadcast Collectible Signing Card Overlay (Viewport-safe on landscape phones, zero backdrop-blur over WebGL!) */}
+      {(() => {
+        const cardTheme = resolveAthleteCardTheme(athlete);
+        return (
+          <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">
+            <aside
+              className={`pointer-events-auto relative max-h-full w-full max-w-[300px] overflow-y-auto overflow-x-hidden rounded-2xl border p-2.5 sm:max-w-[312px] sm:p-3 [@media(max-height:540px)]:max-w-[288px] [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2 ${cardTheme.borderClass}`}
+              style={{ background: cardTheme.cardBg }}
+            >
+              {/* Geometric tier foil texture & animated metallic sweep */}
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{ background: cardTheme.patternBg }}
               />
-              <div className="min-w-0">
-                <p className="truncate text-[9px] font-black uppercase tracking-[0.15em] text-amber-300">
-                  {payload.sourceLabel}
-                </p>
-                <p className="truncate text-[11px] font-bold text-white">{club.name}</p>
-              </div>
-            </div>
-            <span className="shrink-0 rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
-              #{athlete.jerseyNumber ?? 10}
-            </span>
-          </div>
-
-          {/* Athlete Portrait + Name + Nationality */}
-          <div className="mt-2 flex items-center gap-2 [@media(max-height:540px)]:mt-1.5">
-            <div className="shrink-0 overflow-hidden rounded-lg border border-white/20 bg-slate-900">
-              <AthletePortrait
-                athlete={athlete}
-                clubPrimary={club.primaryColor}
-                clubSecondary={club.secondaryColor}
-                size="sm"
+              {cardTheme.foilGradient && (
+                <div
+                  className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                  style={{ background: cardTheme.foilGradient }}
+                />
+              )}
+              <div
+                className="pointer-events-none absolute inset-x-6 top-0 h-[2px] rounded-b-full"
+                style={{
+                  background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+                }}
               />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[13px]">
-                {athlete.name}
-              </h2>
-              <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-300">
-                {getCountryFlag(origin.nationality)} {origin.countryName} · {athlete.position} · Age{' '}
-                {athlete.age}
-              </p>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">
-                  {sportConfig.shortName}
-                </span>
-                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-200">
-                  {rarity.label}
-                </span>
-                <span className="text-[10px] font-bold text-amber-300">
-                  {formatStars(computeStarRating(athlete.overall))}
-                </span>
-              </div>
-            </div>
-          </div>
+              {cardTheme.showSparkles && (
+                <span
+                  className="fm-card-sparkle pointer-events-none absolute right-3 top-3 h-1.5 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor: cardTheme.accentHex,
+                    boxShadow: `0 0 10px ${cardTheme.accentHex}`,
+                  }}
+                />
+              )}
 
-          {/* Live Roll-Up OVR & POT Gauges */}
-          <div className="mt-2 grid grid-cols-2 gap-1.5 [@media(max-height:540px)]:mt-1.5">
-            <div className="rounded-lg border border-amber-400/35 bg-gradient-to-br from-amber-500/20 to-slate-900/80 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
-              <div className="text-[9px] font-bold uppercase tracking-widest text-amber-200/90">
-                Overall
+              {/* Club + Signing Headline Header */}
+              <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/10 pb-1.5 [@media(max-height:540px)]:pb-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <ClubShield
+                    shortCode={club.shortCode}
+                    primaryColor={club.primaryColor}
+                    secondaryColor={club.secondaryColor}
+                    crest={club.crest}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <p
+                      className="truncate text-[9px] font-black uppercase tracking-[0.15em]"
+                      style={{ color: cardTheme.accentHex }}
+                    >
+                      {payload.sourceLabel}
+                    </p>
+                    <p className="truncate text-[11px] font-bold text-white">{club.name}</p>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-md border border-white/15 bg-slate-950/75 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                  #{athlete.jerseyNumber ?? 10}
+                </span>
               </div>
-              <div className="text-xl font-black leading-tight text-amber-300 sm:text-2xl [@media(max-height:540px)]:text-lg">
-                {shownOvr}
-              </div>
-            </div>
-            <div className="rounded-lg border border-cyan-400/35 bg-gradient-to-br from-cyan-500/20 to-slate-900/80 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
-              <div className="text-[9px] font-bold uppercase tracking-widest text-cyan-200/90">
-                Potential
-              </div>
-              <div className="text-xl font-black leading-tight text-cyan-300 sm:text-2xl [@media(max-height:540px)]:text-lg">
-                {shownPot}
-              </div>
-            </div>
-          </div>
 
-          {/* Live Highlighted Scouting Attribute Bars (2x2 compact grid on landscape phones!) */}
-          <div className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:gap-y-1">
+              {/* Athlete Portrait + Name + Nationality + Tier & Prodigy Badges */}
+              <div className="relative z-10 mt-2 flex items-center gap-2.5 [@media(max-height:540px)]:mt-1.5">
+                <AthletePortrait
+                  athlete={athlete}
+                  clubPrimary={club.primaryColor}
+                  clubSecondary={club.secondaryColor}
+                  size="md"
+                />
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[13px]">
+                    {athlete.name}
+                  </h2>
+                  <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-300">
+                    {getCountryFlag(origin.nationality)} {origin.countryName} · {athlete.position} · Age{' '}
+                    {athlete.age}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-cyan-200">
+                      {sportConfig.shortName}
+                    </span>
+                    <span
+                      className={`rounded border px-1.5 py-0.5 text-[8.5px] font-black uppercase ${cardTheme.tierBadgeClass}`}
+                    >
+                      {cardTheme.showCrown ? '👑 ' : ''}
+                      {rarity.label}
+                    </span>
+                    {cardTheme.isProdigy && (
+                      <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-fuchsia-100">
+                        ★ Prodigy
+                      </span>
+                    )}
+                    <span className="text-[10px] font-bold text-amber-300">
+                      {formatStars(computeStarRating(athlete.overall))}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Roll-Up OVR & POT Gauges */}
+              <div className="relative z-10 mt-2 grid grid-cols-2 gap-1.5 [@media(max-height:540px)]:mt-1.5">
+                <div
+                  className="rounded-lg border px-2 py-1 text-center [@media(max-height:540px)]:py-0.5"
+                  style={{
+                    borderColor: `${cardTheme.accentHex}66`,
+                    background: 'rgba(2, 6, 23, 0.72)',
+                  }}
+                >
+                  <div
+                    className="text-[9px] font-bold uppercase tracking-widest"
+                    style={{ color: cardTheme.accentHex }}
+                  >
+                    Overall
+                  </div>
+                  <div
+                    className={`text-xl font-black leading-tight sm:text-2xl [@media(max-height:540px)]:text-lg ${cardTheme.ovrTextClass}`}
+                  >
+                    {shownOvr}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-cyan-400/35 bg-slate-950/75 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-cyan-200/90">
+                    Potential
+                  </div>
+                  <div className="text-xl font-black leading-tight text-cyan-300 sm:text-2xl [@media(max-height:540px)]:text-lg">
+                    {shownPot}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Highlighted Scouting Attribute Bars (2x2 compact grid on landscape phones!) */}
+              <div className="relative z-10 mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:gap-y-1">
             {statRows.map((stat) => {
               const hasStarted = elapsedMs >= stat.delayMs;
               const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 720));
@@ -465,14 +517,16 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:py-1"
+              className="relative z-10 mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:py-1"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Welcome to the Squad</span>
             </button>
           )}
-        </aside>
-      </div>
+            </aside>
+          </div>
+        );
+      })()}
 
       {/* Bottom Broadcast Timeline & Playback Controls (Zero backdrop-blur over WebGL!) */}
       <div className="relative z-10 shrink-0 border-t border-white/10 bg-[#050914]/94 px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">

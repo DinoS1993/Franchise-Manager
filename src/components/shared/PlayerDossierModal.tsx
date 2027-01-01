@@ -44,6 +44,7 @@ import {
 import { computeRealisticTransferFee } from '../../engine/transfers';
 import type { Athlete, SquadRolePromise, TrainingFocus } from '../../types/game';
 import { formatCountdown, formatCurrency, formatStars } from '../../utils/format';
+import { AthleteCard } from './AthleteCard';
 import { AthletePortrait } from './AthletePortrait';
 
 interface PlayerDossierModalProps {
@@ -357,30 +358,39 @@ export const PlayerDossierModal: React.FC<PlayerDossierModalProps> = ({ athlete,
               </div>
             </div>
 
-            {/* 6-Axis Radar Chart + Form Legend */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2">
-              <div className="mb-1 flex items-center justify-between text-[9.5px]">
-                <span className="font-bold uppercase tracking-wider text-slate-300">
-                  {config.shortName} Skill Profile
-                </span>
-                <span className="flex items-center gap-2 text-[9px] text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-1.5 w-2.5 rounded-sm bg-sky-400" /> Base
-                  </span>
-                  {form.modifier !== 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className={`h-1.5 w-2.5 rounded-sm ${form.modifier > 0 ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                      Form {form.modifier > 0 ? `+${form.modifier}` : form.modifier}
-                    </span>
-                  )}
-                </span>
-              </div>
-              <SixStatRadarChart
-                sportId={athlete.sportId}
-                base={base}
-                effective={effective}
-                formModifier={form.modifier}
+            {/* Collectible OVR Hero Card + 6-Axis Radar Chart */}
+            <div className="flex items-stretch gap-2">
+              <AthleteCard
+                athlete={athlete}
+                displayOverall={effectiveOverall}
+                clubPrimary={franchise.club.primaryColor}
+                clubSecondary={franchise.club.secondaryColor}
+                variant="hero"
               />
+              <div className="flex min-w-0 flex-1 flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-2">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[9.5px]">
+                  <span className="font-bold uppercase tracking-wider text-slate-300">
+                    {config.shortName} Skill Profile
+                  </span>
+                  <span className="flex items-center gap-2 text-[9px] text-slate-400">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-1.5 w-2.5 rounded-sm bg-sky-400" /> Base
+                    </span>
+                    {form.modifier !== 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <span className={`h-1.5 w-2.5 rounded-sm ${form.modifier > 0 ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                        Form {form.modifier > 0 ? `+${form.modifier}` : form.modifier}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <SixStatRadarChart
+                  sportId={athlete.sportId}
+                  base={base}
+                  effective={effective}
+                  formModifier={form.modifier}
+                />
+              </div>
             </div>
 
             {/* 6 Detailed Sport-Contextual Stat Bars */}

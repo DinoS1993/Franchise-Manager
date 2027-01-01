@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { getSportConfig } from '../../data/sports';
 import { getCountryFlag, inferOriginForAthlete } from '../../engine/athlete';
-import { getAthleteRarity } from '../../engine/tactics';
 import type { Athlete, AthleteRegion } from '../../types/game';
+import { resolveAthleteCardTheme } from './athleteCardThemes';
 
 interface AthletePortraitProps {
   athlete: Athlete;
@@ -221,20 +221,17 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
   size = 'sm',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const rarity = getAthleteRarity(athlete.overall);
+  const cardTheme = useMemo(
+    () =>
+      resolveAthleteCardTheme({
+        overall: athlete.overall,
+        potential: athlete.potential,
+        age: athlete.age,
+      }),
+    [athlete.overall, athlete.potential, athlete.age]
+  );
 
   const meta = useMemo(() => resolveAthletePortraitMeta(athlete), [athlete]);
-
-  const borderStyle =
-    rarity.tier === 'legend'
-      ? 'ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.5)]'
-      : rarity.tier === 'world_class'
-        ? 'ring-2 ring-cyan-400/90 shadow-[0_0_12px_rgba(34,211,238,0.35)]'
-        : rarity.tier === 'elite'
-          ? 'ring-1 ring-emerald-400/80'
-          : rarity.tier === 'gold'
-            ? 'ring-1 ring-yellow-400/60'
-            : 'ring-1 ring-slate-700/90';
 
   const initials = athlete.name
     .split(' ')
@@ -245,8 +242,8 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-slate-950 ${SIZE_CLASSES[size]} ${borderStyle}`}
-      title={`${athlete.name} · ${meta.countryName} (${athlete.position} · ${athlete.overall} OVR)`}
+      className={`relative shrink-0 overflow-hidden bg-slate-950 ${SIZE_CLASSES[size]} ${cardTheme.portraitRingClass}`}
+      title={`${athlete.name} · ${meta.countryName} (${athlete.position} · ${athlete.overall} OVR · ${cardTheme.label}${cardTheme.isProdigy ? ' · Prodigy' : ''})`}
     >
       {!imgFailed ? (
         <img
@@ -296,6 +293,24 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
         }}
       />
 
+      {/* Subtle metallic foil sheen sweep for Gold / Elite / World Class / Legend / Prodigy */}
+      {cardTheme.foilGradient && size !== 'xs' && (
+        <div
+          className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+          style={{ background: cardTheme.foilGradient, opacity: 0.65 }}
+        />
+      )}
+
+      {/* Top rarity hairline trim */}
+      {cardTheme.tier !== 'bronze' && (
+        <div
+          className="pointer-events-none absolute inset-x-1.5 top-0 h-[2px] rounded-b-full opacity-90"
+          style={{
+            background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+          }}
+        />
+      )}
+
       {/* Club color bottom trim */}
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
@@ -306,7 +321,7 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
 
       {/* Country Flag Badge */}
       {size === 'lg' || size === 'xl' ? (
-        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 ring-1 ring-white/15 backdrop-blur-sm">
+        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 ring-1 ring-white/15">
           {meta.flag} {meta.nationality}
         </span>
       ) : size === 'md' ? (
@@ -322,14 +337,16 @@ export const AthletePortrait: React.FC<AthletePortraitProps> = ({
         </span>
       )}
 
-      {/* Subtle rarity sparkle corner for World Class / Legend */}
-      {(rarity.tier === 'legend' || rarity.tier === 'world_class') && size !== 'xs' && (
+      {/* Rarity / Prodigy corner sparkle pip */}
+      {(cardTheme.showSparkles || cardTheme.tier === 'elite') && size !== 'xs' && (
         <span
           className={`pointer-events-none absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${
-            rarity.tier === 'legend'
-              ? 'bg-amber-300 shadow-[0_0_6px_#fbbf24]'
-              : 'bg-cyan-300 shadow-[0_0_6px_#22d3ee]'
+            cardTheme.showSparkles ? 'fm-card-sparkle' : ''
           }`}
+          style={{
+            backgroundColor: cardTheme.isProdigy && cardTheme.tier !== 'legend' ? '#E879F9' : cardTheme.accentHex,
+            boxShadow: `0 0 7px ${cardTheme.isProdigy && cardTheme.tier !== 'legend' ? '#E879F9' : cardTheme.accentHex}`,
+          }}
         />
       )}
     </div>
