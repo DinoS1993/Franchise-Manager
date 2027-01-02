@@ -1376,7 +1376,15 @@ export async function loadCustomArena(
 
   if (!ceremonyMode && sportId === 'ice_hockey') {
     const halfL = spec.length * 0.5;
-    const lampGeo = new THREE.SphereGeometry(0.24, 12, 10);
+    const beaconX = halfL - spec.goalLineInset + 1.45;
+    // Realistic NHL/IIHF goal light (~16cm wide beacon dome on compact dark base housing)
+    const lampGeo = new THREE.CylinderGeometry(0.072, 0.084, 0.12, 12);
+    const baseGeo = new THREE.CylinderGeometry(0.092, 0.098, 0.045, 12);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: '#1E293B',
+      roughness: 0.45,
+      metalness: 0.5,
+    });
     hockeyLampLeft = new THREE.MeshStandardMaterial({
       color: '#450A0A',
       emissive: new THREE.Color('#FF1E1E'),
@@ -1385,11 +1393,17 @@ export async function loadCustomArena(
     });
     hockeyLampRight = hockeyLampLeft.clone();
 
-    const leftMesh = new THREE.Mesh(lampGeo, hockeyLampLeft);
-    leftMesh.position.set(-(halfL - spec.goalLineInset + 1.45), 1.75, 0);
-    const rightMesh = new THREE.Mesh(lampGeo, hockeyLampRight);
-    rightMesh.position.set(halfL - spec.goalLineInset + 1.45, 1.75, 0);
-    root.add(leftMesh, rightMesh);
+    const makeGoalBeacon = (x: number, mat: THREE.MeshStandardMaterial) => {
+      const beacon = new THREE.Group();
+      const base = new THREE.Mesh(baseGeo, baseMat);
+      base.position.y = -0.075;
+      const dome = new THREE.Mesh(lampGeo, mat);
+      beacon.add(base, dome);
+      beacon.position.set(x, 1.56, 0);
+      return beacon;
+    };
+
+    root.add(makeGoalBeacon(-beaconX, hockeyLampLeft), makeGoalBeacon(beaconX, hockeyLampRight));
   }
 
   let buzzerMat: THREE.MeshStandardMaterial | null = null;
