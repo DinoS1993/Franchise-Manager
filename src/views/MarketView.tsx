@@ -20,7 +20,7 @@ import { getSportConfig } from '../data/sports';
 import { useGame } from '../context/GameContext';
 import { computeStarRating, getCountryFlag } from '../engine/athlete';
 import { SCOUT_REGIONS } from '../engine/clubOps';
-import { getAthleteRarity, SPECIAL_ABILITY_META } from '../engine/tactics';
+import { SPECIAL_ABILITY_META } from '../engine/tactics';
 import {
   computeRealisticTransferFee,
   MANUAL_REFRESH_COST,
@@ -189,21 +189,26 @@ export const MarketView: React.FC = () => {
               return (
                 <div
                   key={target.id}
-                  className={`surface-card relative flex flex-col justify-between gap-2 overflow-hidden rounded-2xl p-3 ${
-                    cardTheme.tier === 'legend' || cardTheme.tier === 'world_class' || cardTheme.tier === 'elite' || cardTheme.isProdigy
-                      ? cardTheme.borderClass
-                      : ''
-                  }`}
+                  className={`relative flex flex-col justify-between gap-2 overflow-hidden rounded-2xl border p-3 ${cardTheme.borderClass}`}
+                  style={{ background: cardTheme.cardBg }}
                 >
-                  {cardTheme.tier !== 'bronze' && (
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{ background: cardTheme.patternBg }}
+                  />
+                  {cardTheme.foilGradient && (
                     <div
-                      className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-85"
-                      style={{
-                        background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
-                      }}
+                      className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                      style={{ background: cardTheme.foilGradient }}
                     />
                   )}
-                  <div>
+                  <div
+                    className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-90"
+                    style={{
+                      background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+                    }}
+                  />
+                  <div className="relative z-10">
                     <div className="mb-1.5 flex items-center justify-between gap-1.5 text-[9.5px]">
                       <span className="inline-flex items-center gap-1 truncate font-bold text-slate-200">
                         <span
@@ -257,7 +262,7 @@ export const MarketView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/75 px-2 py-1 text-[10px]">
+                  <div className="relative z-10 flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/75 px-2 py-1 text-[10px]">
                     <span className="text-slate-400">
                       Est. Fair Value:{' '}
                       <strong className="font-mono-num text-slate-200">{formatCurrency(fairVal, true)}</strong>
@@ -268,7 +273,7 @@ export const MarketView: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="relative z-10 grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       disabled={squadFull}
@@ -294,7 +299,7 @@ export const MarketView: React.FC = () => {
                   </div>
 
                   {!target.isFreeAgent && target.price > 0 && !target.negotiated && (
-                    <div className="flex items-center justify-between gap-1 border-t border-slate-800/80 pt-1 text-[9.5px]">
+                    <div className="relative z-10 flex items-center justify-between gap-1 border-t border-white/10 pt-1 text-[9.5px]">
                       <span className="text-slate-400">Quick Haggle:</span>
                       <div className="flex items-center gap-1">
                         <button
@@ -420,24 +425,36 @@ export const MarketView: React.FC = () => {
               {myRosterForListing.map((ath) => {
                 const fair = computeRealisticTransferFee(ath, 'transfer_listed');
                 const isListed = Boolean(ath.transferListed);
+                const listTheme = resolveAthleteCardTheme(ath);
+                const hasListHighlight = Boolean(ath.transferRequested || isListed);
                 return (
                   <div
                     key={ath.id}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs ${
+                    className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border px-2.5 py-2 text-xs ${
                       ath.transferRequested
                         ? 'border-rose-500/50 bg-rose-950/20'
                         : isListed
                           ? 'border-amber-400/50 bg-amber-950/20'
-                          : 'border-slate-800 bg-slate-950/65'
+                          : listTheme.borderClass
                     }`}
+                    style={hasListHighlight ? undefined : { background: listTheme.cardBg }}
                   >
-                    <div className="min-w-0">
+                    <div
+                      className="pointer-events-none absolute inset-y-1 left-0 w-[3px] rounded-r-full opacity-90"
+                      style={{ backgroundColor: listTheme.accentHex }}
+                    />
+                    <div className="min-w-0 pl-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono-num font-extrabold text-white">{ath.overall}</span>
+                        <span className={`font-mono-num font-black ${listTheme.ovrTextClass}`}>
+                          {ath.overall}
+                        </span>
                         <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] font-bold text-sky-300">
                           {ath.position}
                         </span>
                         <span className="truncate font-bold text-white">{ath.name}</span>
+                        <span className={`shrink-0 rounded border px-1 py-0.5 text-[7.5px] font-extrabold uppercase leading-none ${listTheme.tierBadgeClass}`}>
+                          {listTheme.label}
+                        </span>
                         {ath.transferRequested && (
                           <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/25 px-1 py-0.5 text-[8.5px] font-bold uppercase text-rose-200">
                             <AlertTriangle className="h-2.5 w-2.5" /> Req
@@ -480,7 +497,6 @@ export const MarketView: React.FC = () => {
           {auctions.map((auc) => {
             const ath = auc.athlete;
             const cfg = getSportConfig(ath.sportId);
-            const rarity = getAthleteRarity(ath.overall);
             const cardTheme = resolveAthleteCardTheme(ath);
             const remMs = Math.max(0, auc.endsAt - now);
             const userLeads = auc.highestBidder === 'user';
@@ -489,23 +505,28 @@ export const MarketView: React.FC = () => {
             return (
               <div
                 key={auc.id}
-                className={`surface-card relative flex flex-col justify-between overflow-hidden rounded-2xl p-3 ${
-                  userLeads
-                    ? 'border-emerald-500/60'
-                    : cardTheme.tier === 'legend' || cardTheme.tier === 'world_class' || cardTheme.tier === 'elite' || cardTheme.isProdigy
-                      ? cardTheme.borderClass
-                      : ''
+                className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border p-3 ${cardTheme.borderClass} ${
+                  userLeads ? 'ring-2 ring-emerald-400/80' : ''
                 }`}
+                style={{ background: cardTheme.cardBg }}
               >
-                {cardTheme.tier !== 'bronze' && (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{ background: cardTheme.patternBg }}
+                />
+                {cardTheme.foilGradient && (
                   <div
-                    className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-85"
-                    style={{
-                      background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
-                    }}
+                    className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                    style={{ background: cardTheme.foilGradient }}
                   />
                 )}
-                <div className="flex items-start justify-between gap-2">
+                <div
+                  className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-90"
+                  style={{
+                    background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+                  }}
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <AthletePortrait
                       athlete={ath}
@@ -527,8 +548,8 @@ export const MarketView: React.FC = () => {
                             {getCountryFlag(ath.nationality)}
                           </span>
                         )}
-                        <span className={`rounded border px-1 py-0.5 text-[8px] font-bold uppercase ${rarity.badgeClass}`}>
-                          {rarity.label}
+                        <span className={`rounded border px-1 py-0.5 text-[8px] font-extrabold uppercase ${cardTheme.tierBadgeClass}`}>
+                          {cardTheme.label}
                         </span>
                         {cardTheme.isProdigy && (
                           <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase text-fuchsia-100">
@@ -557,7 +578,7 @@ export const MarketView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="my-1.5 flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-[11px]">
+                <div className="relative z-10 my-1.5 flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1.5 text-[11px]">
                   <div>
                     <span className="text-[9px] uppercase text-slate-400">Bid: </span>
                     <strong className="font-mono-num text-white">{formatCurrency(auc.currentBid, true)}</strong>
@@ -567,7 +588,7 @@ export const MarketView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="relative z-10 grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     disabled={userLeads || franchise.treasury < nextBid}

@@ -53,6 +53,7 @@ import {
 } from '../engine/facilityVisuals';
 import type { CampusDirectiveId, FacilityId, SportId } from '../types/game';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
+import { resolveAthleteCardTheme } from '../components/shared/athleteCardThemes';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
 import { getFacilityBackdrop } from '../utils/venueArt';
 
@@ -655,12 +656,34 @@ export const CampusView: React.FC = () => {
                   const ath = prospect.athlete;
                   const cfg = getSportConfig(ath.sportId);
                   const affordable = franchise.treasury >= prospect.signingFee;
+                  const cardTheme = resolveAthleteCardTheme(ath);
                   return (
                     <div
                       key={prospect.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/65 p-2.5"
+                      className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border p-2.5 ${cardTheme.borderClass}`}
+                      style={{ background: cardTheme.cardBg }}
                     >
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div
+                        className="pointer-events-none absolute inset-0"
+                        style={{ background: cardTheme.patternBg }}
+                      />
+                      {cardTheme.foilGradient && (
+                        <div
+                          className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                          style={{ background: cardTheme.foilGradient }}
+                        />
+                      )}
+                      <div
+                        className="pointer-events-none absolute inset-x-3 top-0 h-[2px] rounded-b-full opacity-90"
+                        style={{
+                          background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+                        }}
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-r-full opacity-90"
+                        style={{ backgroundColor: cardTheme.accentHex }}
+                      />
+                      <div className="relative z-10 flex min-w-0 items-center gap-2 pl-1">
                         <AthletePortrait
                           athlete={ath}
                           clubPrimary={franchise.club.primaryColor}
@@ -668,15 +691,29 @@ export const CampusView: React.FC = () => {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`font-mono-num text-xs font-black ${cardTheme.ovrTextClass}`}>
+                              {ath.overall}
+                            </span>
                             <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: cfg.accentColor }} />
                             <span className="truncate text-xs font-bold text-white">{ath.name}</span>
-                            <span className="rounded bg-slate-800 px-1 py-0.5 font-mono-num text-[9px] font-bold text-slate-200">
+                            <span className="rounded bg-slate-800/90 px-1 py-0.5 font-mono-num text-[9px] font-bold text-slate-200">
                               {ath.position}
                             </span>
+                            <span className={`rounded border px-1 py-0.5 text-[8px] font-extrabold uppercase leading-none ${cardTheme.tierBadgeClass}`}>
+                              {cardTheme.label}
+                            </span>
+                            {cardTheme.isProdigy && (
+                              <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase leading-none text-fuchsia-100">
+                                ★ Prodigy
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[10px] text-slate-300">
-                            <span>{`${cfg.shortName} · ${ath.overall}/${ath.potential} POT`}</span>{' '}
+                          <p className="mt-0.5 text-[10px] text-slate-300">
+                            <span>
+                              {cfg.shortName} · Age {ath.age} ·{' '}
+                              <strong className="font-mono-num text-emerald-300">POT {ath.potential}</strong>
+                            </span>{' '}
                             <span className="text-amber-400">{formatStars(computeStarRating(ath.overall))}</span>
                           </p>
                         </div>
@@ -685,7 +722,7 @@ export const CampusView: React.FC = () => {
                         type="button"
                         disabled={!affordable}
                         onClick={() => promoteProspect(prospect.id)}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold ${
+                        className={`relative z-10 inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold ${
                           affordable ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400' : 'bg-slate-900 text-slate-500'
                         }`}
                       >

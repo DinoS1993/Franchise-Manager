@@ -45,7 +45,6 @@ import {
 } from '../engine/seasonLifecycle';
 import {
   deriveSmartTeamTactics,
-  getAthleteRarity,
   getDefaultDetailedTactics,
   getEffectiveCondition,
   getFormationPreset,
@@ -67,6 +66,7 @@ import type {
 } from '../types/game';
 import { SportPills } from '../components/shared/SportPills';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
+import { resolveAthleteCardTheme } from '../components/shared/athleteCardThemes';
 import { PlayerDossierModal } from '../components/shared/PlayerDossierModal';
 import { PlayerSelectDropdown } from '../components/shared/PlayerSelectDropdown';
 import { formatCountdown, formatCurrency, formatStars } from '../utils/format';
@@ -216,7 +216,9 @@ export const RosterView: React.FC = () => {
       : true;
     const cooldownMs = getTrainingCooldownRemainingMs(athlete, now);
     const cond = getEffectiveCondition(athlete);
-    const rarity = getAthleteRarity(athlete.overall);
+    const cardTheme = resolveAthleteCardTheme(athlete);
+    const hasSwapState =
+      isSwapSource || isRecommendedBest || isRecommendedNatural || isEligibleTarget;
     const form = computeAthleteForm(athlete);
     const injuredMatches = athlete.injuredMatches ?? 0;
     const suspendedMatches = athlete.suspendedMatches ?? 0;
@@ -224,7 +226,7 @@ export const RosterView: React.FC = () => {
     return (
       <div
         key={athlete.id}
-        className={`flex flex-col justify-between rounded-xl border p-2 transition-all ${
+        className={`relative flex flex-col justify-between overflow-hidden rounded-xl border p-2 transition-all ${
           isSwapSource
             ? 'border-amber-400 bg-amber-950/25'
             : isRecommendedBest
@@ -233,14 +235,40 @@ export const RosterView: React.FC = () => {
                 ? 'border-emerald-400/60 bg-emerald-950/20'
                 : isEligibleTarget
                   ? 'border-sky-400/60 bg-sky-950/20'
-                  : 'border-slate-800/90 bg-slate-950/60 hover:border-slate-700'
+                  : cardTheme.borderClass
         }`}
+        style={hasSwapState ? undefined : { background: cardTheme.cardBg }}
       >
+        {!hasSwapState && (
+          <>
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{ background: cardTheme.patternBg }}
+            />
+            {cardTheme.foilGradient && (
+              <div
+                className={cardTheme.fastFoil ? 'fm-card-sheen-fast' : 'fm-card-sheen'}
+                style={{ background: cardTheme.foilGradient }}
+              />
+            )}
+            <div
+              className="pointer-events-none absolute inset-x-4 top-0 h-[2px] rounded-b-full opacity-90"
+              style={{
+                background: `linear-gradient(90deg, transparent, ${cardTheme.accentHex}, transparent)`,
+              }}
+            />
+            <div
+              className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-r-full opacity-90"
+              style={{ backgroundColor: cardTheme.accentHex }}
+            />
+          </>
+        )}
+
         {/* Top Row: Full-Width Portrait + Compact 2-Line Identity & Badges (Zero Vertical Bloat) */}
         <button
           type="button"
           onClick={() => setDossierAthleteId(athlete.id)}
-          className="flex w-full min-w-0 items-center gap-2 text-left"
+          className="relative z-10 flex w-full min-w-0 items-center gap-2 pl-0.5 text-left"
         >
           <AthletePortrait
             athlete={athlete}
@@ -252,8 +280,8 @@ export const RosterView: React.FC = () => {
           <div className="min-w-0 flex-1 space-y-0.5">
             {/* Line 1: OVR + Pos + Name + Flag + Rarity */}
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 font-mono-num text-xs font-extrabold text-white">
-                {athlete.overall}
+              <span className="inline-flex shrink-0 items-baseline font-mono-num text-xs font-black">
+                <span className={cardTheme.ovrTextClass}>{athlete.overall}</span>
                 {form.modifier !== 0 && (
                   <span
                     className={`ml-0.5 text-[10px] ${
@@ -296,14 +324,19 @@ export const RosterView: React.FC = () => {
                 </span>
               )}
               <span
-                className={`shrink-0 rounded border px-1 py-0.5 text-[8.5px] font-bold uppercase leading-none ${rarity.badgeClass}`}
+                className={`shrink-0 rounded border px-1 py-0.5 text-[8.5px] font-extrabold uppercase leading-none ${cardTheme.tierBadgeClass}`}
               >
-                {rarity.label}
+                {cardTheme.label}
               </span>
+              {cardTheme.isProdigy && (
+                <span className="shrink-0 rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase leading-none text-fuchsia-100">
+                  ★ Prodigy
+                </span>
+              )}
             </div>
 
             {/* Line 2: POT + Condition + Compact Status / Trait Pills (Single Line, Zero Wrapping) */}
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-[10px] text-slate-400">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-[10px] text-slate-300">
               <span className="shrink-0">
                 POT <strong className="font-mono-num text-emerald-300">{athlete.potential}</strong>
               </span>
@@ -379,7 +412,7 @@ export const RosterView: React.FC = () => {
         </button>
 
         {/* Bottom Row: Role / Stars / Ability + Action Buttons */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-1.5">
+        <div className="relative z-10 mt-1.5 flex items-center justify-between gap-2 border-t border-white/10 pl-0.5 pt-1.5">
           <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-slate-400">
             <span className="truncate">{athlete.playerRole ?? 'Starter'}</span>
             <span className="shrink-0 text-amber-400">
@@ -679,6 +712,8 @@ export const RosterView: React.FC = () => {
                 const isNaturalFit = isAthleteNaturalForSlot(sportId, athlete.position, slot.label);
                 const isCaptain = leadership.captain?.id === athlete.id;
                 const isSpecialist = leadership.specialist?.id === athlete.id;
+                const nodeTheme = resolveAthleteCardTheme(athlete);
+                const hasNodeSwapState = isSwap || isBestSwap || isNaturalSwap || isSwapTarget;
                 // Keep outer slots comfortably inside pitch edges so back-four cards never clip or collide
                 const clampedX = Math.max(9, Math.min(91, slot.x));
                 const clampedY = Math.max(11, Math.min(89, slot.y));
@@ -710,11 +745,18 @@ export const RosterView: React.FC = () => {
                               ? 'border-emerald-400/80 bg-emerald-950/80 ring-1 ring-emerald-400/45'
                               : isSwapTarget
                                 ? 'border-slate-500/70 bg-[#0a162c]/85 opacity-80'
-                                : isCaptain
-                                  ? 'border-amber-400/80 bg-[#081226]/95'
-                                  : 'border-white/30 bg-[#081226]/92'
+                                : nodeTheme.borderClass
                       }`}
+                      style={hasNodeSwapState ? undefined : { background: nodeTheme.cardBg }}
                     >
+                      {!hasNodeSwapState && (
+                        <div
+                          className="pointer-events-none absolute inset-x-1.5 top-0 h-[2px] rounded-b-full opacity-95"
+                          style={{
+                            background: `linear-gradient(90deg, transparent, ${nodeTheme.accentHex}, transparent)`,
+                          }}
+                        />
+                      )}
                       {isBestSwap && (
                         <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-400 px-1.5 py-[1px] font-mono-num text-[7.5px] font-black uppercase tracking-tight text-slate-950 shadow">
                           {ovrDelta > 0 ? `BEST +${ovrDelta}` : 'BEST'}
@@ -731,7 +773,7 @@ export const RosterView: React.FC = () => {
                         </span>
                       )}
                       <div className="flex items-center gap-1">
-                        <span className="font-mono-num text-[10px] font-extrabold text-white">
+                        <span className={`font-mono-num text-[10px] font-black ${nodeTheme.ovrTextClass}`}>
                           {athlete.overall}
                         </span>
                         <span
@@ -786,6 +828,9 @@ export const RosterView: React.FC = () => {
                   const isNaturalBench = canSwapIn && naturalBenchSet.has(b.id);
                   const benchOvrDelta =
                     canSwapIn && selectedSwapAthlete ? b.overall - selectedSwapAthlete.overall : 0;
+                  const bTheme = resolveAthleteCardTheme(b);
+                  const isRestingBench =
+                    !isUnavailable && !isBenchSelected && !isBestBench && !isNaturalBench && !canSwapIn;
                   return (
                     <button
                       key={b.id}
@@ -805,6 +850,7 @@ export const RosterView: React.FC = () => {
                                   ? `Natural position fit (${b.position}) for selected pitch slot`
                                   : `Tap to select ${b.name} (${b.position}) — natural pitch slots will highlight in green`
                       }
+                      style={isRestingBench ? { background: bTheme.cardBg } : undefined}
                       className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition ${
                         isUnavailable
                           ? injM > 0
@@ -820,10 +866,12 @@ export const RosterView: React.FC = () => {
                                 ? 'border-emerald-400/75 bg-emerald-500/20 text-white shadow-sm'
                                 : canSwapIn
                                   ? 'border-slate-600/70 bg-[#101e3b] text-slate-300 opacity-80 hover:border-sky-300 hover:opacity-100'
-                                  : 'border-sky-400/30 bg-[#132548] text-slate-100 hover:border-sky-300 hover:bg-[#19305c]'
+                                  : `${bTheme.borderClass} text-slate-100 hover:brightness-110`
                       }`}
                     >
-                      <span className="font-mono-num font-black text-white">{b.overall}</span>
+                      <span className={`font-mono-num font-black ${isUnavailable ? 'text-slate-300' : bTheme.ovrTextClass}`}>
+                        {b.overall}
+                      </span>
                       <span
                         className={`rounded px-1 text-[9px] font-extrabold ${
                           injM > 0

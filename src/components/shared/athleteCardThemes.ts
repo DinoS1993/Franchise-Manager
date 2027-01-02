@@ -64,17 +64,17 @@ export function resolveAthleteCardTheme(athlete: {
         patternBg:
           'repeating-linear-gradient(135deg, rgba(253,224,71,0.08) 0px, rgba(253,224,71,0.08) 2px, transparent 2px, transparent 10px)',
         borderClass:
-          'border-amber-300/90 shadow-[0_0_24px_rgba(251,191,36,0.42),inset_0_1px_0_rgba(254,240,138,0.6)]',
+          'border-[1.5px] border-amber-200 shadow-[0_0_26px_rgba(251,191,36,0.5),inset_0_1px_0_rgba(254,240,138,0.75)]',
         accentHex: '#FDE047',
         secondaryHex: '#F59E0B',
         ovrTextClass:
           'bg-gradient-to-b from-amber-100 via-amber-300 to-orange-400 bg-clip-text text-transparent',
         tierBadgeClass:
-          'border-amber-300/80 bg-gradient-to-r from-amber-400/30 to-orange-500/25 text-amber-100',
+          'border-amber-300/90 bg-gradient-to-r from-amber-400/35 to-orange-500/30 text-amber-100',
         portraitRingClass:
-          'ring-2 ring-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.55)]',
+          'ring-2 ring-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.65)]',
         foilGradient:
-          'linear-gradient(90deg, transparent 0%, rgba(254,240,138,0.12) 25%, rgba(251,191,36,0.48) 50%, rgba(255,255,255,0.45) 56%, rgba(249,115,22,0.18) 76%, transparent 100%)',
+          'linear-gradient(90deg, transparent 0%, rgba(254,240,138,0.14) 25%, rgba(251,191,36,0.52) 50%, rgba(255,255,255,0.48) 56%, rgba(249,115,22,0.2) 76%, transparent 100%)',
         fastFoil: true,
         showSparkles: true,
         showCrown: true,
@@ -86,21 +86,21 @@ export function resolveAthleteCardTheme(athlete: {
         label: rarity.label,
         isProdigy,
         cardBg:
-          'linear-gradient(148deg, #0b3354 0%, #10193d 45%, #070d1e 80%, #16244d 100%)',
+          'linear-gradient(148deg, #0d3d64 0%, #131f4a 45%, #070e21 80%, #1a2c5e 100%)',
         patternBg:
-          'repeating-linear-gradient(125deg, rgba(56,189,248,0.09) 0px, rgba(56,189,248,0.09) 1.5px, transparent 1.5px, transparent 9px)',
+          'repeating-linear-gradient(125deg, rgba(56,189,248,0.1) 0px, rgba(56,189,248,0.1) 1.5px, transparent 1.5px, transparent 9px)',
         borderClass:
-          'border-cyan-300/85 shadow-[0_0_20px_rgba(34,211,238,0.36),inset_0_1px_0_rgba(165,243,252,0.55)]',
+          'border-[1.5px] border-cyan-300/95 shadow-[0_0_22px_rgba(34,211,238,0.45),inset_0_1px_0_rgba(165,243,252,0.65)]',
         accentHex: '#38BDF8',
         secondaryHex: '#A78BFA',
         ovrTextClass:
           'bg-gradient-to-b from-cyan-100 via-sky-300 to-indigo-300 bg-clip-text text-transparent',
         tierBadgeClass:
-          'border-cyan-300/70 bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 text-cyan-100',
+          'border-cyan-300/80 bg-gradient-to-r from-cyan-500/30 to-indigo-500/30 text-cyan-100',
         portraitRingClass:
-          'ring-2 ring-cyan-300/95 shadow-[0_0_14px_rgba(34,211,238,0.42)]',
+          'ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.5)]',
         foilGradient:
-          'linear-gradient(90deg, transparent 0%, rgba(56,189,248,0.15) 26%, rgba(165,243,252,0.44) 48%, rgba(167,139,250,0.36) 62%, transparent 100%)',
+          'linear-gradient(90deg, transparent 0%, rgba(56,189,248,0.16) 26%, rgba(165,243,252,0.46) 48%, rgba(167,139,250,0.38) 62%, transparent 100%)',
         fastFoil: true,
         showSparkles: true,
         showCrown: false,
@@ -112,20 +112,20 @@ export function resolveAthleteCardTheme(athlete: {
         label: rarity.label,
         isProdigy,
         cardBg:
-          'linear-gradient(148deg, #07382b 0%, #071e1e 48%, #07101c 86%, #0a2d24 100%)',
+          'linear-gradient(148deg, #084534 0%, #072422 48%, #07111e 86%, #0c362a 100%)',
         patternBg:
-          'repeating-linear-gradient(135deg, rgba(52,211,153,0.07) 0px, rgba(52,211,153,0.07) 2px, transparent 2px, transparent 11px)',
+          'repeating-linear-gradient(135deg, rgba(52,211,153,0.09) 0px, rgba(52,211,153,0.09) 2px, transparent 2px, transparent 11px)',
         borderClass:
-          'border-emerald-400/75 shadow-[0_0_16px_rgba(16,185,129,0.28),inset_0_1px_0_rgba(110,231,183,0.45)]',
+          'border-[1.5px] border-emerald-300/85 shadow-[0_0_18px_rgba(16,185,129,0.38),inset_0_1px_0_rgba(110,231,183,0.55)]',
         accentHex: '#34D399',
         secondaryHex: '#2DD4BF',
         ovrTextClass:
           'bg-gradient-to-b from-emerald-100 via-emerald-300 to-teal-400 bg-clip-text text-transparent',
-        tierBadgeClass: 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100',
+        tierBadgeClass: 'border-emerald-300/75 bg-emerald-500/25 text-emerald-100',
         portraitRingClass:
-          'ring-[1.5px] ring-emerald-400/90 shadow-[0_0_11px_rgba(16,185,129,0.3)]',
+          'ring-2 ring-emerald-400/95 shadow-[0_0_13px_rgba(16,185,129,0.42)]',
         foilGradient:
-          'linear-gradient(90deg, transparent 0%, rgba(52,211,153,0.14) 30%, rgba(167,243,208,0.36) 52%, rgba(45,212,191,0.14) 74%, transparent 100%)',
+          'linear-gradient(90deg, transparent 0%, rgba(52,211,153,0.16) 30%, rgba(167,243,208,0.4) 52%, rgba(45,212,191,0.16) 74%, transparent 100%)',
         fastFoil: false,
         showSparkles: false,
         showCrown: false,
@@ -137,21 +137,21 @@ export function resolveAthleteCardTheme(athlete: {
         label: rarity.label,
         isProdigy,
         cardBg:
-          'linear-gradient(148deg, #3a2a0b 0%, #1c160a 46%, #0a101d 88%, #281e0a 100%)',
+          'linear-gradient(148deg, #47330d 0%, #221a0b 46%, #0b1120 88%, #31240b 100%)',
         patternBg:
-          'linear-gradient(135deg, rgba(250,204,21,0.06) 0%, transparent 55%, rgba(245,158,11,0.07) 100%)',
+          'linear-gradient(135deg, rgba(250,204,21,0.09) 0%, transparent 55%, rgba(245,158,11,0.09) 100%)',
         borderClass:
-          'border-amber-400/65 shadow-[0_0_13px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(253,230,138,0.4)]',
+          'border-[1.5px] border-amber-300/85 shadow-[0_0_16px_rgba(245,158,11,0.32),inset_0_1px_0_rgba(253,230,138,0.55)]',
         accentHex: '#FBBF24',
         secondaryHex: '#D97706',
         ovrTextClass:
           'bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500 bg-clip-text text-transparent',
-        tierBadgeClass: 'border-amber-400/55 bg-amber-500/20 text-amber-200',
+        tierBadgeClass: 'border-amber-300/75 bg-amber-500/25 text-amber-100',
         portraitRingClass:
-          'ring-[1.5px] ring-amber-400/80 shadow-[0_0_9px_rgba(245,158,11,0.25)]',
+          'ring-2 ring-amber-400/90 shadow-[0_0_12px_rgba(245,158,11,0.36)]',
         foilGradient: isProdigy
-          ? 'linear-gradient(90deg, transparent 0%, rgba(192,132,252,0.16) 28%, rgba(253,224,71,0.34) 52%, rgba(168,85,247,0.22) 72%, transparent 100%)'
-          : 'linear-gradient(90deg, transparent 0%, rgba(253,224,71,0.12) 32%, rgba(254,240,138,0.3) 50%, rgba(245,158,11,0.1) 70%, transparent 100%)',
+          ? 'linear-gradient(90deg, transparent 0%, rgba(192,132,252,0.18) 28%, rgba(253,224,71,0.38) 52%, rgba(168,85,247,0.24) 72%, transparent 100%)'
+          : 'linear-gradient(90deg, transparent 0%, rgba(253,224,71,0.14) 32%, rgba(254,240,138,0.34) 50%, rgba(245,158,11,0.12) 70%, transparent 100%)',
         fastFoil: isProdigy,
         showSparkles: isProdigy,
         showCrown: false,
@@ -163,22 +163,22 @@ export function resolveAthleteCardTheme(athlete: {
         label: rarity.label,
         isProdigy,
         cardBg: isProdigy
-          ? 'linear-gradient(148deg, #27224a 0%, #161d30 50%, #090f1d 100%)'
-          : 'linear-gradient(148deg, #283548 0%, #131c2c 50%, #090f1b 100%)',
+          ? 'linear-gradient(148deg, #32245c 0%, #192038 50%, #090f1d 100%)'
+          : 'linear-gradient(148deg, #33435a 0%, #182235 50%, #0a101d 100%)',
         patternBg:
-          'linear-gradient(135deg, rgba(226,232,240,0.06) 0%, transparent 52%, rgba(148,163,184,0.05) 100%)',
+          'linear-gradient(135deg, rgba(226,232,240,0.09) 0%, transparent 52%, rgba(148,163,184,0.07) 100%)',
         borderClass: isProdigy
-          ? 'border-fuchsia-400/65 shadow-[0_0_14px_rgba(192,132,252,0.26),inset_0_1px_0_rgba(232,121,249,0.4)]'
-          : 'border-slate-300/45 shadow-[inset_0_1px_0_rgba(226,232,240,0.32)]',
-        accentHex: isProdigy ? '#E879F9' : '#CBD5E1',
+          ? 'border-[1.5px] border-fuchsia-400/85 shadow-[0_0_16px_rgba(192,132,252,0.36),inset_0_1px_0_rgba(232,121,249,0.5)]'
+          : 'border-[1.5px] border-slate-200/70 shadow-[0_0_10px_rgba(203,213,225,0.16),inset_0_1px_0_rgba(241,245,249,0.45)]',
+        accentHex: isProdigy ? '#E879F9' : '#E2E8F0',
         secondaryHex: isProdigy ? '#818CF8' : '#94A3B8',
         ovrTextClass: 'text-slate-100',
-        tierBadgeClass: 'border-slate-400/45 bg-slate-400/15 text-slate-200',
+        tierBadgeClass: 'border-slate-300/60 bg-slate-400/20 text-slate-100',
         portraitRingClass: isProdigy
-          ? 'ring-[1.5px] ring-fuchsia-400/80 shadow-[0_0_10px_rgba(192,132,252,0.32)]'
-          : 'ring-1 ring-slate-300/65',
+          ? 'ring-2 ring-fuchsia-400/90 shadow-[0_0_12px_rgba(192,132,252,0.4)]'
+          : 'ring-[1.5px] ring-slate-200/85 shadow-[0_0_8px_rgba(203,213,225,0.22)]',
         foilGradient: isProdigy
-          ? 'linear-gradient(90deg, transparent 0%, rgba(192,132,252,0.16) 30%, rgba(240,171,252,0.36) 52%, rgba(56,189,248,0.16) 74%, transparent 100%)'
+          ? 'linear-gradient(90deg, transparent 0%, rgba(192,132,252,0.18) 30%, rgba(240,171,252,0.4) 52%, rgba(56,189,248,0.18) 74%, transparent 100%)'
           : null,
         fastFoil: isProdigy,
         showSparkles: isProdigy,
@@ -192,22 +192,22 @@ export function resolveAthleteCardTheme(athlete: {
         label: rarity.label,
         isProdigy,
         cardBg: isProdigy
-          ? 'linear-gradient(148deg, #321d3d 0%, #1c1422 50%, #0a0f1c 100%)'
-          : 'linear-gradient(148deg, #362216 0%, #1a120d 50%, #0a0e18 100%)',
+          ? 'linear-gradient(148deg, #3b2049 0%, #1f1628 50%, #0a0f1c 100%)'
+          : 'linear-gradient(148deg, #472a18 0%, #22150e 50%, #0b0f1a 100%)',
         patternBg:
-          'linear-gradient(135deg, rgba(217,119,6,0.06) 0%, transparent 55%, rgba(180,83,9,0.05) 100%)',
+          'linear-gradient(135deg, rgba(251,146,60,0.09) 0%, transparent 55%, rgba(180,83,9,0.08) 100%)',
         borderClass: isProdigy
-          ? 'border-fuchsia-400/60 shadow-[0_0_12px_rgba(192,132,252,0.24)]'
-          : 'border-orange-400/40 shadow-[inset_0_1px_0_rgba(251,146,60,0.28)]',
-        accentHex: isProdigy ? '#E879F9' : '#D97706',
-        secondaryHex: isProdigy ? '#818CF8' : '#9A3412',
+          ? 'border-[1.5px] border-fuchsia-400/80 shadow-[0_0_15px_rgba(192,132,252,0.34)]'
+          : 'border-[1.5px] border-orange-400/65 shadow-[0_0_10px_rgba(234,88,12,0.2),inset_0_1px_0_rgba(253,186,116,0.42)]',
+        accentHex: isProdigy ? '#E879F9' : '#FB923C',
+        secondaryHex: isProdigy ? '#818CF8' : '#C2410C',
         ovrTextClass: 'text-orange-200',
-        tierBadgeClass: 'border-orange-500/45 bg-orange-700/25 text-orange-200',
+        tierBadgeClass: 'border-orange-400/65 bg-orange-600/30 text-orange-100',
         portraitRingClass: isProdigy
-          ? 'ring-[1.5px] ring-fuchsia-400/80 shadow-[0_0_9px_rgba(192,132,252,0.28)]'
-          : 'ring-1 ring-orange-500/55',
+          ? 'ring-2 ring-fuchsia-400/90 shadow-[0_0_11px_rgba(192,132,252,0.36)]'
+          : 'ring-[1.5px] ring-orange-400/80 shadow-[0_0_8px_rgba(234,88,12,0.25)]',
         foilGradient: isProdigy
-          ? 'linear-gradient(90deg, transparent 0%, rgba(192,132,252,0.16) 30%, rgba(240,171,252,0.34) 52%, rgba(56,189,248,0.14) 74%, transparent 100%)'
+          ? 'linear-gradient(90deg, transparent 0%, rgba(192,132,252,0.18) 30%, rgba(240,171,252,0.38) 52%, rgba(56,189,248,0.16) 74%, transparent 100%)'
           : null,
         fastFoil: isProdigy,
         showSparkles: isProdigy,
