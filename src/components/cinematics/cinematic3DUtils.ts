@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AthleteRegion, ClubIdentity, ClubKitStyle, SportId } from '../../types/game';
+import type { AthleteRegion, ClubCrestConfig, ClubIdentity, ClubKitStyle, SportId } from '../../types/game';
 import type { TrophyCategory } from '../../engine/trophies';
 
 export interface ArticulatedAthleteRig {
@@ -162,58 +162,313 @@ export function createKitJerseyTexture(
   return tex;
 }
 
+function getCrestShapeSvgPath(shape: ClubCrestConfig['shape']): string {
+  switch (shape) {
+    case 'hexagon':
+      return 'M50 5 L91 27 L91 78 L50 107 L9 78 L9 27 Z';
+    case 'circle':
+      return 'M50 7 A45 45 0 1 1 49.99 7 Z';
+    case 'royal':
+      return 'M14 14 Q32 22 50 7 Q68 22 86 14 L89 56 C89 82 69 98 50 107 C31 98 11 82 11 56 Z';
+    case 'diamond':
+      return 'M50 4 L92 48 L50 108 L8 48 Z';
+    case 'vanguard':
+      return 'M12 10 L50 20 L88 10 L92 52 C90 79 70 97 50 107 C30 97 10 79 8 52 Z';
+    case 'classic':
+    default:
+      return 'M50 5 L90 18 V54 C90 80 71 97 50 107 C29 97 10 80 10 54 V18 Z';
+  }
+}
+
+function getCrestFrameStroke(frame: ClubCrestConfig['frame']): string {
+  switch (frame) {
+    case 'platinum':
+      return '#E2E8F0';
+    case 'carbon':
+      return '#38BDF8';
+    case 'gold':
+    default:
+      return '#FDE047';
+  }
+}
+
+function drawClubCrestOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  centerY: number,
+  heightPx: number,
+  primary: string,
+  secondary: string,
+  crest?: ClubCrestConfig,
+  wallAspectComp = 0.903
+): void {
+  const cfg: ClubCrestConfig = crest ?? {
+    shape: 'classic',
+    pattern: 'stripes',
+    icon: 'crown',
+    frame: 'gold',
+    accentColor: '#FDE047',
+  };
+  const scaleY = heightPx / 112;
+  const scaleX = scaleY * wallAspectComp;
+  const accent = cfg.accentColor || '#FDE047';
+  const frameStroke = getCrestFrameStroke(cfg.frame);
+
+  ctx.save();
+  ctx.translate(centerX - 50 * scaleX, centerY - 56 * scaleY);
+  ctx.scale(scaleX, scaleY);
+
+  const shapePath =
+    typeof Path2D !== 'undefined' ? new Path2D(getCrestShapeSvgPath(cfg.shape)) : null;
+
+  // Clip & fill shield pattern
+  ctx.save();
+  if (shapePath) {
+    ctx.clip(shapePath);
+  } else {
+    ctx.beginPath();
+    ctx.rect(10, 6, 80, 100);
+    ctx.clip();
+  }
+
+  ctx.fillStyle = primary;
+  ctx.fillRect(0, 0, 100, 112);
+
+  ctx.fillStyle = secondary;
+  switch (cfg.pattern) {
+    case 'stripes':
+      ctx.globalAlpha *= 0.92;
+      ctx.fillRect(16, 0, 14, 112);
+      ctx.fillRect(43, 0, 14, 112);
+      ctx.fillRect(70, 0, 14, 112);
+      break;
+    case 'sash':
+      ctx.beginPath();
+      ctx.moveTo(-10, 95);
+      ctx.lineTo(85, -10);
+      ctx.lineTo(112, 12);
+      ctx.lineTo(18, 118);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'half':
+      ctx.fillRect(50, 0, 50, 112);
+      break;
+    case 'chevron':
+      ctx.beginPath();
+      ctx.moveTo(0, 34);
+      ctx.lineTo(50, 62);
+      ctx.lineTo(100, 34);
+      ctx.lineTo(100, 56);
+      ctx.lineTo(50, 84);
+      ctx.lineTo(0, 56);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'quartered':
+      ctx.fillRect(50, 0, 50, 56);
+      ctx.fillRect(0, 56, 50, 56);
+      break;
+    case 'solid':
+    default:
+      ctx.globalAlpha *= 0.24;
+      ctx.beginPath();
+      ctx.arc(50, 40, 46, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+  }
+
+  // Gloss top sheen
+  const sheen = ctx.createLinearGradient(0, 0, 0, 60);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.28)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 100, 60);
+  ctx.restore();
+
+  // Emblem icon (matching ClubShield.tsx)
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.strokeStyle = '#020617';
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (typeof Path2D !== 'undefined') {
+    if (cfg.icon === 'crown') {
+      const p = new Path2D('M27 56 L31 36 L42 45 L50 30 L58 45 L69 36 L73 56 Z M28 59 H72 V65 H28 Z');
+      ctx.fill(p);
+      ctx.stroke(p);
+    } else if (cfg.icon === 'wings') {
+      const p = new Path2D(
+        'M50 54 L20 36 L27 48 L18 50 L31 59 L25 64 L46 63 Z M50 54 L80 36 L73 48 L82 50 L69 59 L75 64 L54 63 Z M50 30 L55 45 L50 61 L45 45 Z'
+      );
+      ctx.fill(p);
+      ctx.stroke(p);
+    } else if (cfg.icon === 'bolt') {
+      const p = new Path2D('M56 26 L31 57 L48 57 L42 81 L69 49 L52 49 Z');
+      ctx.fill(p);
+      ctx.stroke(p);
+    } else if (cfg.icon === 'flame') {
+      const p = new Path2D(
+        'M50 26 C59 38 67 46 64 60 C62 68 56 73 50 74 C42 73 35 66 36 56 C37 48 43 43 45 38 C47 42 49 43 50 26 Z'
+      );
+      ctx.fill(p);
+      ctx.stroke(p);
+    } else if (cfg.icon === 'trophy') {
+      const p = new Path2D(
+        'M34 30 H66 V44 C66 54 59 60 50 61 C41 60 34 54 34 44 Z M46 61 H54 V69 H62 V74 H38 V69 H46 Z'
+      );
+      ctx.fill(p);
+      ctx.stroke(p);
+    } else if (cfg.icon === 'swords') {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(30, 32);
+      ctx.lineTo(70, 72);
+      ctx.moveTo(70, 32);
+      ctx.lineTo(30, 72);
+      ctx.stroke();
+      ctx.fillStyle = '#020617';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(50, 52, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (cfg.icon === 'laurel') {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.5;
+      ctx.stroke(new Path2D('M35 69 C23 60 23 41 36 31 M65 69 C77 60 77 41 64 31'));
+      const star = new Path2D('M50 32 L54 42 L64 42 L56 48 L59 58 L50 52 L41 58 L44 48 L36 42 L46 42 Z');
+      ctx.fill(star);
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 2;
+      ctx.stroke(star);
+    } else {
+      const star = new Path2D('M50 28 L57 44 L74 45 L61 56 L65 73 L50 64 L35 73 L39 56 L26 45 L43 44 Z');
+      ctx.fill(star);
+      ctx.stroke(star);
+    }
+  }
+  ctx.restore();
+
+  // Metallic outer shield border
+  if (shapePath) {
+    ctx.strokeStyle = frameStroke;
+    ctx.lineWidth = 5.5;
+    ctx.stroke(shapePath);
+  }
+  ctx.restore();
+}
+
 export function createSponsorWallTexture(
   clubName: string,
   shortCode: string,
   primary: string,
   secondary: string,
-  bannerText: string
+  bannerText: string,
+  crest?: ClubCrestConfig
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
+  // Rich broadcast dark-navy backdrop with subtle studio center glow
   const grad = ctx.createLinearGradient(0, 0, 1024, 512);
-  grad.addColorStop(0, '#070E1D');
-  grad.addColorStop(0.5, '#0F1B33');
-  grad.addColorStop(1, '#070E1D');
+  grad.addColorStop(0, '#060C1A');
+  grad.addColorStop(0.5, '#101D36');
+  grad.addColorStop(1, '#060C1A');
   ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  const spot = ctx.createRadialGradient(512, 230, 30, 512, 240, 480);
+  spot.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+  spot.addColorStop(0.55, 'rgba(15, 23, 42, 0.04)');
+  spot.addColorStop(1, 'rgba(2, 6, 23, 0.35)');
+  ctx.fillStyle = spot;
   ctx.fillRect(0, 0, 1024, 512);
 
   // Subtle diagonal club accent stripes
   ctx.fillStyle = primary;
-  ctx.globalAlpha = 0.14;
+  ctx.globalAlpha = 0.13;
   for (let i = -2; i < 8; i++) {
     ctx.beginPath();
     ctx.moveTo(i * 190, 0);
-    ctx.lineTo(i * 190 + 70, 0);
-    ctx.lineTo(i * 190 - 90, 512);
+    ctx.lineTo(i * 190 + 68, 0);
+    ctx.lineTo(i * 190 - 92, 512);
     ctx.lineTo(i * 190 - 160, 512);
     ctx.closePath();
     ctx.fill();
   }
   ctx.globalAlpha = 1;
 
-  // Step-and-repeat sponsor logo grid
-  const logos = [
-    (shortCode || 'FC').toUpperCase(),
-    clubName.toUpperCase().slice(0, 14),
-    bannerText.toUpperCase().slice(0, 16),
-    'FRANCHISE PRO',
-  ];
+  // Full club name + custom partner label (never fall back to the 3-letter shortCode!)
+  const fullClubUpper = (clubName || 'AC VALEN').trim().toUpperCase().slice(0, 22);
+  const cleanBanner = (bannerText || '').trim().toUpperCase();
+  const shortUpper = (shortCode || '').trim().toUpperCase();
+  const hasDistinctSponsor =
+    cleanBanner.length > 0 &&
+    cleanBanner !== shortUpper &&
+    cleanBanner !== fullClubUpper &&
+    cleanBanner !== 'FRANCHISE';
+  const partnerLabels = hasDistinctSponsor
+    ? [cleanBanner.slice(0, 18), 'FRANCHISE PRO']
+    : ['OFFICIAL PRESENTATION', 'FRANCHISE PRO'];
 
-  ctx.textAlign = 'center';
+  // Fit club name cleanly inside each lockup tile
+  let clubFontSize = 21;
+  ctx.font = `900 ${clubFontSize}px system-ui, -apple-system, sans-serif`;
+  while (clubFontSize > 13 && ctx.measureText(fullClubUpper).width > 158) {
+    clubFontSize -= 1;
+    ctx.font = `900 ${clubFontSize}px system-ui, -apple-system, sans-serif`;
+  }
+  const clubTextWidth = ctx.measureText(fullClubUpper).width;
+
+  // Staggered 5x4 broadcast step-and-repeat grid: [Club Logo + Full Club Name] alternating with Partner lockups
   ctx.textBaseline = 'middle';
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 5; col++) {
-      const x = 105 + col * 204 + (row % 2 === 0 ? 0 : 40);
-      const y = 70 + row * 94;
-      const label = logos[(row + col) % logos.length];
-      const highlight = (row + col) % 2 === 0;
-      ctx.fillStyle = highlight ? 'rgba(255,255,255,0.34)' : 'rgba(251,191,36,0.28)';
-      ctx.font = highlight ? '900 22px system-ui, sans-serif' : '800 18px system-ui, sans-serif';
-      ctx.fillText(label, x, y);
+  const cols = 4;
+  const rows = 5;
+  const colStep = 248;
+  const rowStep = 92;
+
+  for (let row = 0; row < rows; row++) {
+    const rowOffset = row % 2 === 0 ? 0 : 72;
+    for (let col = 0; col < cols; col++) {
+      const cx = 112 + col * colStep + rowOffset;
+      if (cx > 985) continue;
+      const cy = 68 + row * rowStep;
+      const isClubTile = (row + col) % 2 === 0;
+
+      if (isClubTile) {
+        const crestH = 38;
+        const crestW = crestH * (100 / 112) * 0.903;
+        const gap = 10;
+        const totalW = crestW + gap + clubTextWidth;
+        const startX = cx - totalW / 2;
+
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        drawClubCrestOnCanvas(ctx, startX + crestW / 2, cy, crestH, primary, secondary, crest);
+        ctx.restore();
+
+        ctx.textAlign = 'left';
+        ctx.font = `900 ${clubFontSize}px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
+        ctx.fillText(fullClubUpper, startX + crestW + gap, cy + 1);
+      } else {
+        const partnerLabel = partnerLabels[(row + Math.floor(col / 2)) % partnerLabels.length];
+        ctx.textAlign = 'center';
+        ctx.font = '800 15px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.34)';
+        ctx.fillText(partnerLabel, cx, cy);
+
+        // Subtle club-color hairline under partner wordmark
+        ctx.fillStyle = primary;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(cx - 28, cy + 14, 56, 2);
+        ctx.globalAlpha = 1;
+      }
     }
   }
 

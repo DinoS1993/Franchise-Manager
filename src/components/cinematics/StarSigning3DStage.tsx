@@ -506,7 +506,8 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
       activeClub.shortCode,
       kit.primary,
       kit.secondary,
-      sponsorText
+      sponsorText,
+      activeClub.crest
     );
     const headerLedTex = createHeaderLedTexture(activeClub, payload.athlete.name);
 
@@ -902,6 +903,11 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
     club.kits?.home?.accent,
     club.kits?.home?.pattern,
     club.kits?.sponsorText,
+    club.crest?.shape,
+    club.crest?.pattern,
+    club.crest?.icon,
+    club.crest?.frame,
+    club.crest?.accentColor,
     runKey,
   ]);
 
