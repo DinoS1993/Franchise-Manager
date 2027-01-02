@@ -16,6 +16,7 @@ import {
   Share2,
   Shield,
   SkipForward,
+  Sparkles,
   Star,
   Swords,
   Ticket,
@@ -55,6 +56,19 @@ import { registerBackHandler, subscribeAppVisibility } from '../../services/nati
 import { shareBragCard } from '../../services/shareService';
 import type { LiveShoutType, MatchEvent, MatchResult, TacticStyle } from '../../types/game';
 import { formatCurrency } from '../../utils/format';
+import {
+  MATCH_LENGTH_PRESETS,
+  applyMatchLengthToEvents,
+  buildTouchlineDecisionPrompt,
+  computeMatchMomentum,
+  getMatchLengthPreference,
+  getMatchLengthPreset,
+  getShoutAvailability,
+  getTacticalPromptAutoPause,
+  type MatchLengthMode,
+  type TouchlineDecisionOption,
+  type TouchlineDecisionPrompt,
+} from '../../engine/matchLength';
 import { preloadCustomArena } from '../../three/customArenaLoader';
 import { RollingNumber } from '../shared/RollingNumber';
 import { Match3DScene, type CameraMode } from './Match3DScene';
@@ -77,13 +91,28 @@ const SPEED_INTERVAL_MS: Record<Speed, number> = {
   4: 650,
 };
 
-const SPEED_CYCLE: ReadonlyArray<{ label: string; speed: Speed; highlightsOnly: boolean }> = [
-  { label: '0.5x', speed: 0.5, highlightsOnly: false },
-  { label: '1x', speed: 1, highlightsOnly: false },
-  { label: '2x', speed: 2, highlightsOnly: false },
-  { label: '4x', speed: 4, highlightsOnly: false },
-  { label: 'Key', speed: 2, highlightsOnly: true },
+const SPEED_CYCLE: ReadonlyArray<{ label: string; speed: Speed }> = [
+  { label: '0.5x', speed: 0.5 },
+  { label: '1x', speed: 1 },
+  { label: '2x', speed: 2 },
+  { label: '4x', speed: 4 },
 ];
+
+const DECISION_WINDOW_MS = 5000;
+
+function applyLengthToMatchResult(raw: MatchResult, mode: MatchLengthMode): MatchResult {
+  return {
+    ...raw,
+    events: applyMatchLengthToEvents({
+      events: raw.events,
+      sportId: raw.sportId,
+      homeTeamName: raw.homeTeamName,
+      awayTeamName: raw.awayTeamName,
+      mode,
+      seedKey: raw.id,
+    }),
+  };
+}
 
 const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraMode; label: string; shortLabel: string }> = [
   { id: 'broadcast', label: 'Broadcast 3D', shortLabel: 'Broadcast' },
@@ -114,12 +143,14 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
 
   const isReplay = session.mode === 'replay';
 
-  const [match, setMatch] = useState<MatchResult>(session.match);
+  const [matchLength, setMatchLength] = useState<MatchLengthMode>(() => getMatchLengthPreference());
+  const [match, setMatch] = useState<MatchResult>(() =>
+    isReplay ? session.match : applyLengthToMatchResult(session.match, getMatchLengthPreference())
+  );
   const [visibleCount, setVisibleCount] = useState(1);
   // Wait for pre-match team talk before kicking off live matches!
   const [playing, setPlaying] = useState(isReplay);
   const [speed, setSpeed] = useState<Speed>(1);
-  const [highlightsOnly, setHighlightsOnly] = useState<boolean>(false);
   const [visualEngine, setVisualEngineState] = useState<MatchVisualEngine>(() => {
     if (session.force3D) return '3d';
     try {
@@ -162,7 +193,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   const [attackDelta, setAttackDelta] = useState(0);
   const [defenseDelta, setDefenseDelta] = useState(0);
   const [shoutUsedPeriod, setShoutUsedPeriod] = useState<number>(0);
+  const [lastShoutEventCount, setLastShoutEventCount] = useState<number>(0);
   const [activeShout, setActiveShout] = useState<LiveShoutType | null>(null);
+  const [activeDecisionPrompt, setActiveDecisionPrompt] = useState<TouchlineDecisionPrompt | null>(
+    null
+  );
+  const [decisionTimeLeftMs, setDecisionTimeLeftMs] = useState<number>(DECISION_WINDOW_MS);
+  const [decisionHeld, setDecisionHeld] = useState<boolean>(false);
   const [subsUsed, setSubsUsed] = useState(0);
   const [timeoutsUsed, setTimeoutsUsed] = useState(0);
   const [subsOpen, setSubsOpen] = useState(false);
@@ -177,6 +214,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   const finalizedRef = useRef(session.committed);
   const wasPlayingBeforeSubsRef = useRef(false);
   const wasPlayingBeforeBgRef = useRef(false);
+  const wasPlayingBeforeDecisionRef = useRef(false);
+  const triggeredDecisionSlotsRef = useRef<Set<number>>(new Set());
   const handledPeriodBreakIdRef = useRef<string>('');
   const lastPlayedEventIdRef = useRef<string>('');
   const playedVictoryRef = useRef<boolean>(false);
@@ -185,6 +224,14 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   const bannerClearTimerRef = useRef<number | null>(null);
   const penaltyClearTimerRef = useRef<number | null>(null);
   const lastBannerEventIdRef = useRef<string>('');
+
+  const matchLengthPreset = useMemo(() => getMatchLengthPreset(matchLength), [matchLength]);
+  const handleSelectPreMatchLength = (nextMode: MatchLengthMode) => {
+    setMatchLength(nextMode);
+    if (!isReplay && visibleCount <= 1) {
+      setMatch(applyLengthToMatchResult(session.match, nextMode));
+    }
+  };
 
   useEffect(() => {
     speedRef.current = speed;
@@ -254,6 +301,18 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   const latestEvent = visibleEvents[visibleEvents.length - 1] ?? match.events[0];
   const currentPeriod = latestEvent?.period ?? 1;
   const progressPct = Math.min(100, Math.round((visibleCount / Math.max(1, match.events.length)) * 100));
+  const matchMomentum = useMemo(() => computeMatchMomentum(visibleEvents), [visibleEvents]);
+  const shoutStatus = useMemo(
+    () =>
+      getShoutAvailability({
+        mode: matchLength,
+        currentPeriod,
+        lastShoutPeriod: shoutUsedPeriod,
+        visibleEventCount: visibleCount,
+        lastShoutEventCount,
+      }),
+    [matchLength, currentPeriod, shoutUsedPeriod, visibleCount, lastShoutEventCount]
+  );
 
   const canSkipToEnd =
     isReplay || Boolean(franchise?.devFastMode) || visibleCount >= Math.ceil(match.events.length * 0.5);
@@ -270,7 +329,13 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   useEffect(() => {
     if (initSessionIdRef.current === session.match.id) return;
     initSessionIdRef.current = session.match.id;
-    setMatch(session.match);
+    const prefLen = getMatchLengthPreference();
+    setMatchLength(prefLen);
+    setMatch(
+      session.mode === 'replay'
+        ? session.match
+        : applyLengthToMatchResult(session.match, prefLen)
+    );
     setVisibleCount(1);
     setPlaying(session.mode === 'replay');
     setTeamTalkDone(session.mode === 'replay');
@@ -282,9 +347,17 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     setLowFpsToastVisible(false);
     setLowFpsDismissed(false);
     setPeriodBreakPrompt(null);
+    setActiveDecisionPrompt(null);
+    setDecisionHeld(false);
+    setDecisionTimeLeftMs(DECISION_WINDOW_MS);
+    setLastShoutEventCount(0);
+    setShoutUsedPeriod(0);
     setKnockedStarterId(null);
+    wasPlayingBeforeDecisionRef.current = false;
+    triggeredDecisionSlotsRef.current.clear();
     handledPeriodBreakIdRef.current = '';
     lastPlayedEventIdRef.current = '';
+    lastBannerEventIdRef.current = '';
     playedVictoryRef.current = false;
     finalizedRef.current = session.committed;
   }, [session.match, session.mode, session.committed, session.force3D]);
@@ -352,21 +425,127 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
 
   useEffect(() => {
     if (!playing || isFinished) return;
-    const currentEv = match.events[Math.max(0, visibleCount - 1)];
-    const isRoutineEvent =
-      highlightsOnly &&
-      currentEv &&
-      currentEv.type !== 'score' &&
-      currentEv.type !== 'defense' &&
-      currentEv.type !== 'drama' &&
-      currentEv.type !== 'period_end' &&
-      currentEv.type !== 'full_time';
-    const intervalMs = isRoutineEvent ? 220 : SPEED_INTERVAL_MS[speed];
+    const intervalMs = Math.max(
+      450,
+      Math.round(SPEED_INTERVAL_MS[speed] * matchLengthPreset.tickMultiplier)
+    );
     const id = window.setTimeout(() => {
       setVisibleCount((prev) => (prev >= match.events.length ? prev : prev + 1));
     }, intervalMs);
     return () => window.clearTimeout(id);
-  }, [playing, speed, highlightsOnly, isFinished, visibleCount, match.events]);
+  }, [playing, speed, matchLengthPreset.tickMultiplier, isFinished, visibleCount, match.events]);
+
+  // Trigger AI Manager Tactical Shifts & Crunch-Time Dilemmas on Medium-Long (1) & Long (2) matches
+  useEffect(() => {
+    if (
+      isReplay ||
+      isFinished ||
+      !playing ||
+      !teamTalkDone ||
+      periodBreakPrompt ||
+      activeDecisionPrompt ||
+      subsOpen ||
+      pauseMenuOpen ||
+      matchLengthPreset.tacticalPromptCount <= 0
+    ) {
+      return;
+    }
+    if (
+      !latestEvent ||
+      latestEvent.type === 'kickoff' ||
+      latestEvent.type === 'period_end' ||
+      latestEvent.type === 'full_time' ||
+      latestEvent.type === 'tactic'
+    ) {
+      return;
+    }
+
+    const frac = visibleCount / Math.max(1, match.events.length);
+    const slotToFire: 0 | 1 | null =
+      matchLengthPreset.tacticalPromptCount === 1
+        ? !triggeredDecisionSlotsRef.current.has(0) && frac >= 0.52 && frac <= 0.78
+          ? 0
+          : null
+        : !triggeredDecisionSlotsRef.current.has(0) && frac >= 0.34 && frac <= 0.52
+          ? 0
+          : !triggeredDecisionSlotsRef.current.has(1) && frac >= 0.68 && frac <= 0.86
+            ? 1
+            : null;
+
+    if (slotToFire === null) return;
+    triggeredDecisionSlotsRef.current.add(slotToFire);
+
+    const curHome = latestEvent.homeScore ?? 0;
+    const curAway = latestEvent.awayScore ?? 0;
+    const userScore = match.userIsHome ? curHome : curAway;
+    const oppScore = match.userIsHome ? curAway : curHome;
+    const oppName = match.userIsHome ? match.awayTeamName : match.homeTeamName;
+    const userClubName = match.userIsHome ? match.homeTeamName : match.awayTeamName;
+    const momentumAgainstUser = match.userIsHome
+      ? matchMomentum.leader === 'away'
+      : matchMomentum.leader === 'home';
+
+    const prompt = buildTouchlineDecisionPrompt({
+      sportId: config.id,
+      promptIndex: slotToFire,
+      clock: latestEvent.clock,
+      scoreDiff: userScore - oppScore,
+      opponentName: oppName,
+      userClubName,
+      momentumAgainstUser,
+    });
+
+    soundEngine.play('ui_click');
+    hapticsService.light();
+    setActiveDecisionPrompt(prompt);
+    setDecisionTimeLeftMs(DECISION_WINDOW_MS);
+    setDecisionHeld(false);
+    if (getTacticalPromptAutoPause()) {
+      wasPlayingBeforeDecisionRef.current = true;
+      setPlaying(false);
+    } else {
+      wasPlayingBeforeDecisionRef.current = false;
+    }
+  }, [
+    isReplay,
+    isFinished,
+    playing,
+    teamTalkDone,
+    periodBreakPrompt,
+    activeDecisionPrompt,
+    subsOpen,
+    pauseMenuOpen,
+    matchLengthPreset.tacticalPromptCount,
+    latestEvent,
+    visibleCount,
+    match.events.length,
+    match.userIsHome,
+    match.homeTeamName,
+    match.awayTeamName,
+    matchMomentum.leader,
+    config.id,
+  ]);
+
+  // 5-second auto-resume countdown for Touchline Decision / AI Shift card
+  useEffect(() => {
+    if (!activeDecisionPrompt || decisionHeld || isFinished) return;
+    const timer = window.setInterval(() => {
+      setDecisionTimeLeftMs((prev) => {
+        if (prev <= 100) {
+          window.clearInterval(timer);
+          setActiveDecisionPrompt(null);
+          setDecisionHeld(false);
+          if (wasPlayingBeforeDecisionRef.current) {
+            wasPlayingBeforeDecisionRef.current = false;
+            setPlaying(true);
+          }
+          return 0;
+        }
+        return prev - 100;
+      });
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [activeDecisionPrompt, decisionHeld, isFinished]);
 
   // Auto-pause at Half-Time / Period Breaks so the manager can adjust tactics & bring on subs
   useEffect(() => {
@@ -400,8 +579,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       window.clearTimeout(penaltyClearTimerRef.current);
       penaltyClearTimerRef.current = null;
     }
+    wasPlayingBeforeDecisionRef.current = false;
     setBannerAlert(null);
     setActivePenaltyEvent(null);
+    setActiveDecisionPrompt(null);
+    setDecisionHeld(false);
   }, [isFinished, periodBreakPrompt]);
 
   useEffect(() => {
@@ -494,14 +676,15 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
     const curHome = latestEvent?.homeScore ?? 0;
     const curAway = latestEvent?.awayScore ?? 0;
 
-    const recalc = recalculateLiveMatch({
+    const rawRecalc = recalculateLiveMatch({
       tactic: nextTactic,
       formation: nextFormation,
       starterIds: nextStarters,
       attackDelta: nextAtt,
       defenseDelta: nextDef,
     });
-    if (!recalc) return;
+    if (!rawRecalc) return;
+    const recalc = applyLengthToMatchResult(rawRecalc, matchLength);
 
     const tacticEvent: MatchEvent = {
       id: `tac_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -514,8 +697,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       text: calloutText,
     };
 
-    const remainingFraction = Math.max(1, recalc.events.length - visibleCount);
-    const tailTemplate = recalc.events.slice(-remainingFraction);
+    const remainingCount = Math.max(1, recalc.events.length - visibleCount);
+    const tailTemplate = recalc.events.slice(-remainingCount);
 
     let runH = curHome;
     let runA = curAway;
@@ -585,10 +768,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   };
 
   const handleShout = (shout: LiveShoutType) => {
-    if (shoutUsedPeriod >= currentPeriod || isFinished || isReplay) return;
+    if (!shoutStatus.available || isFinished || isReplay) return;
     hapticsService.medium();
     emitFloatingFeedback('SHOUT ACTIVE', 'shout');
     setShoutUsedPeriod(currentPeriod);
+    setLastShoutEventCount(visibleCount);
     setActiveShout(shout);
     window.setTimeout(() => {
       setActiveShout((prev) => (prev === shout ? null : prev));
@@ -610,8 +794,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
           : shout === 'demand_more'
             ? 2
             : 0;
-    const nextAtt = attackDelta + attGain;
-    const nextDef = defenseDelta + defGain;
+    // Cap cumulative live coaching delta so extra shout windows on Long mode let managers pivot without infinite stacking
+    const nextAtt = Math.min(14, attackDelta + attGain);
+    const nextDef = Math.min(14, defenseDelta + defGain);
     setAttackDelta(nextAtt);
     setDefenseDelta(nextDef);
     const bannerLabel =
@@ -635,6 +820,43 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             ? 'TOUCHLINE SHOUT: "DEMAND MORE!" Squad triggers fierce high press (+4 ATT / +2 DEF)!'
             : 'TOUCHLINE SHOUT: "CALM DOWN!" Squad slows tempo and controls possession (+2 ATT / +4 DEF)!';
     applyLiveCoachingImpact(liveTactic, liveStarterIds, nextAtt, nextDef, msg);
+  };
+
+  const handleDecisionChoice = (opt: TouchlineDecisionOption) => {
+    setActiveDecisionPrompt(null);
+    setDecisionHeld(false);
+    const nextTactic = opt.tactic ?? liveTactic;
+    if (opt.tactic && opt.tactic !== liveTactic) {
+      setLiveTactic(opt.tactic);
+      if (!session.previewDivision) {
+        updateDetailedTactics(session.sportId, { mentality: opt.tactic });
+      }
+    }
+    const nextAtt = Math.min(14, attackDelta + opt.attackDelta);
+    const nextDef = Math.min(14, defenseDelta + opt.defenseDelta);
+    setAttackDelta(nextAtt);
+    setDefenseDelta(nextDef);
+    hapticsService.medium();
+    emitFloatingFeedback(`${opt.label.toUpperCase()} · ${opt.effectTag}`, 'shout');
+    const confirmLabel = `TOUCHLINE CALL: ${opt.label.toUpperCase()} (${opt.effectTag})`;
+    setBannerAlert(confirmLabel);
+    window.setTimeout(() => {
+      setBannerAlert((prev) => (prev === confirmLabel ? null : prev));
+    }, 2100);
+    applyLiveCoachingImpact(nextTactic, liveStarterIds, nextAtt, nextDef, opt.commentary);
+    if (wasPlayingBeforeDecisionRef.current) {
+      wasPlayingBeforeDecisionRef.current = false;
+      setPlaying(true);
+    }
+  };
+
+  const handleDismissDecision = () => {
+    setActiveDecisionPrompt(null);
+    setDecisionHeld(false);
+    if (wasPlayingBeforeDecisionRef.current) {
+      wasPlayingBeforeDecisionRef.current = false;
+      setPlaying(true);
+    }
   };
 
   const handleTimeout = () => {
@@ -808,17 +1030,14 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       ? userActiveKit.primary
       : (match.awayColor ?? '#EF4444');
 
-  const activeSpeedIndex = highlightsOnly
-    ? SPEED_CYCLE.length - 1
-    : Math.max(
-        0,
-        SPEED_CYCLE.findIndex((entry) => !entry.highlightsOnly && entry.speed === speed)
-      );
+  const activeSpeedIndex = Math.max(
+    0,
+    SPEED_CYCLE.findIndex((entry) => entry.speed === speed)
+  );
   const currentSpeedLabel = SPEED_CYCLE[activeSpeedIndex]?.label ?? '1x';
   const cycleSpeed = () => {
     const next = SPEED_CYCLE[(activeSpeedIndex + 1) % SPEED_CYCLE.length];
     setSpeed(next.speed);
-    setHighlightsOnly(next.highlightsOnly);
   };
   const currentCameraShortLabel =
     CAMERA_OPTIONS.find((c) => c.id === cameraMode)?.shortLabel ?? 'Broadcast';
@@ -983,6 +1202,39 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
               )}
             </div>
 
+            {/* Live Match Momentum / Pressure Bar (compact broadcast strip tucked cleanly beneath scorebug) */}
+            {teamTalkDone && !isFinished && visibleEvents.length >= 2 && (
+              <div className="flex w-[210px] items-center gap-1.5 rounded-lg border border-slate-700/70 bg-[#0a1222]/90 px-2 py-0.5 shadow-md sm:w-[244px]">
+                <span className="shrink-0 font-mono-num text-[9px] font-extrabold text-slate-200">
+                  {matchMomentum.homePct}%
+                </span>
+                <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full transition-all duration-500"
+                    style={{
+                      width: `${matchMomentum.homePct}%`,
+                      backgroundColor: effectiveHomeColor,
+                    }}
+                  />
+                  <div
+                    className="h-full transition-all duration-500"
+                    style={{
+                      width: `${matchMomentum.awayPct}%`,
+                      backgroundColor: effectiveAwayColor,
+                    }}
+                  />
+                </div>
+                <span className="shrink-0 font-mono-num text-[9px] font-extrabold text-slate-200">
+                  {matchMomentum.awayPct}%
+                </span>
+                {matchMomentum.hotStreak && (
+                  <span className="shrink-0 rounded bg-amber-400/20 px-1 py-0.5 text-[8px] font-black uppercase tracking-wider text-amber-300">
+                    SURGE
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* TV Broadcast Score / Save / Tactical Chyron (tucked beneath scorebug — never blocks the pitch!) */}
             {bannerAlert && !isFinished && (() => {
               const isScoreEv = latestEvent?.type === 'score';
@@ -1038,6 +1290,84 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                   activePenaltyEvent.team === 'home' ? effectiveHomeColor : effectiveAwayColor
                 }
               />
+            )}
+
+            {/* Off-Center 5-Second Touchline Decision / AI Manager Shift Card (auto-resumes cleanly at 0s) */}
+            {activeDecisionPrompt && !isFinished && (
+              <div className="animate-penalty-banner pointer-events-auto w-[min(86vw,345px)] overflow-hidden rounded-xl border border-amber-400/75 bg-[#0a1222]/96 p-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.85)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider text-amber-300">
+                    <Sparkles className="h-2.5 w-2.5" />
+                    {activeDecisionPrompt.badge}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDecisionHeld((h) => !h)}
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase transition ${
+                        decisionHeld
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                      }`}
+                      title="Hold timer for extra thinking time"
+                    >
+                      {decisionHeld ? 'Held' : 'Hold'}
+                    </button>
+                    <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono-num text-[9.5px] font-black text-amber-200">
+                      {decisionHeld ? '∞' : `${Math.max(1, Math.ceil(decisionTimeLeftMs / 1000))}s`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDismissDecision}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                      aria-label="Hold shape and resume"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Smooth 5s auto-resume countdown bar */}
+                <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-[width] duration-100 ease-linear ${
+                      decisionHeld ? 'bg-sky-400' : 'bg-gradient-to-r from-amber-400 to-emerald-400'
+                    }`}
+                    style={{
+                      width: `${decisionHeld ? 100 : Math.max(0, (decisionTimeLeftMs / DECISION_WINDOW_MS) * 100)}%`,
+                    }}
+                  />
+                </div>
+
+                <p className="mt-1.5 font-display text-xs font-black uppercase leading-tight text-white sm:text-sm">
+                  {activeDecisionPrompt.title}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-snug text-slate-300">
+                  {activeDecisionPrompt.description}
+                </p>
+
+                <div className="mt-2 grid grid-cols-3 gap-1">
+                  {activeDecisionPrompt.options.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleDecisionChoice(opt)}
+                      className={`rounded-lg border px-1.5 py-1.5 text-left transition ${
+                        opt.recommended
+                          ? 'border-emerald-400/75 bg-emerald-500/18 hover:bg-emerald-500/30'
+                          : 'border-slate-700 bg-slate-900/95 hover:border-sky-400/60'
+                      }`}
+                    >
+                      <p className="truncate text-[10px] font-extrabold leading-tight text-white">
+                        {opt.label}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono-num text-[8.5px] font-bold text-amber-200">
+                        {opt.effectTag}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
@@ -1133,12 +1463,8 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             <button
               type="button"
               onClick={cycleSpeed}
-              title="Tap to cycle playback pace: 0.5x · 1x · 2x · 4x · Key Highlights Only"
-              className={`inline-flex min-h-[32px] shrink-0 items-center gap-0.5 rounded-xl border px-2 py-1 font-mono-num text-[10px] font-extrabold shadow-lg transition ${
-                highlightsOnly
-                  ? 'border-amber-400/75 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700/80 bg-[#0a1222]/92 text-slate-100 hover:border-sky-400/60'
-              }`}
+              title="Tap to cycle playback speed: 0.5x · 1x · 2x · 4x"
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-0.5 rounded-xl border border-slate-700/80 bg-[#0a1222]/92 px-2 py-1 font-mono-num text-[10px] font-extrabold text-slate-100 shadow-lg transition hover:border-sky-400/60"
             >
               <span>{currentSpeedLabel}</span>
               <ChevronDown className="h-3 w-3 opacity-75" />
@@ -1712,7 +2038,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                         : { ready: 'Ready for Kickoff', cta: 'Kick Off' };
             return (
               <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-400/60 bg-[#0a1222] p-2.5 shadow-[0_16px_44px_rgba(2,6,23,0.92)]">
-                <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate font-display text-xs font-extrabold uppercase tracking-wider text-amber-300">
                       Locker Room Team Talk · {startCopy.ready}
@@ -1732,6 +2058,33 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                     <Play className="h-3.5 w-3.5 fill-current" />
                     <span>{startCopy.cta}</span>
                   </button>
+                </div>
+
+                {/* Per-Match Length Override (pre-selected from Settings default; instant 1-tap switch before kickoff) */}
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-800 bg-slate-950/90 px-2 py-1">
+                  <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-300">
+                    Match Length ·{' '}
+                    <span className="font-mono-num text-amber-300">
+                      {matchLengthPreset.approxDuration}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {MATCH_LENGTH_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectPreMatchLength(preset.id)}
+                        title={`${preset.label} (${preset.approxDuration}) — ${preset.description}`}
+                        className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold transition ${
+                          matchLength === preset.id
+                            ? 'border-amber-300 bg-amber-400 text-slate-950'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {TEAM_TALK_OPTIONS.map((opt: TeamTalkOption) => (
@@ -2051,12 +2404,12 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
               <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-700/80 bg-[#0a1222]/92 p-1 shadow-xl">
                 <button
                   type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod}
+                  disabled={!shoutStatus.available}
                   onClick={() => {
                     handleShout('push_forward');
                     if (window.innerWidth < 1024) setShoutsOpen(false);
                   }}
-                  title="+5 ATT surge this period"
+                  title="+5 ATT surge"
                   className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 disabled:opacity-35"
                 >
                   <Flame className="h-3 w-3" />
@@ -2064,7 +2417,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod}
+                  disabled={!shoutStatus.available}
                   onClick={() => {
                     handleShout('demand_more');
                     if (window.innerWidth < 1024) setShoutsOpen(false);
@@ -2077,12 +2430,12 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod}
+                  disabled={!shoutStatus.available}
                   onClick={() => {
                     handleShout('tighten_up');
                     if (window.innerWidth < 1024) setShoutsOpen(false);
                   }}
-                  title="+5 DEF lockdown this period"
+                  title="+5 DEF lockdown"
                   className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 disabled:opacity-35"
                 >
                   <Shield className="h-3 w-3" />
@@ -2090,7 +2443,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={shoutUsedPeriod >= currentPeriod}
+                  disabled={!shoutStatus.available}
                   onClick={() => {
                     handleShout('calm_control');
                     if (window.innerWidth < 1024) setShoutsOpen(false);
@@ -2101,6 +2454,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                   <Scale className="h-3 w-3" />
                   <span>Calm</span>
                 </button>
+                {!shoutStatus.available && shoutStatus.eventsRemaining > 0 && (
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-slate-400">
+                    {shoutStatus.eventsRemaining} plays
+                  </span>
+                )}
                 {subRules.timeoutsPerMatch > 0 && (
                   <button
                     type="button"
@@ -2174,14 +2532,24 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                   className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold transition ${
                     shoutsOpen
                       ? 'bg-amber-400 text-slate-950'
-                      : shoutUsedPeriod < currentPeriod
+                      : shoutStatus.available
                         ? 'text-amber-300 hover:bg-slate-800'
                         : 'text-slate-500'
                   }`}
-                  title="Toggle Touchline Shouts"
+                  title={
+                    shoutStatus.available
+                      ? 'Toggle Touchline Shouts'
+                      : shoutStatus.eventsRemaining > 0
+                        ? `Shouts recharging (${shoutStatus.eventsRemaining} plays)`
+                        : 'Shouts recharge next period'
+                  }
                 >
                   <Megaphone className="h-3 w-3" />
-                  <span>Shouts</span>
+                  <span>
+                    {shoutStatus.available || shoutStatus.eventsRemaining === 0
+                      ? 'Shouts'
+                      : `Shouts (${shoutStatus.eventsRemaining})`}
+                  </span>
                 </button>
               </div>
             )}

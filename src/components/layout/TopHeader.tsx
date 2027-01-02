@@ -26,6 +26,15 @@ import { getSportConfig, SPORT_ORDER } from '../../data/sports';
 import { useGame } from '../../context/GameContext';
 import { getDynastyRank } from '../../engine/clubOps';
 import { FACILITY_ORDER, FACILITY_SPECS } from '../../engine/facilities';
+import {
+  getMatchLengthPreference,
+  getMatchLengthPreset,
+  getTacticalPromptAutoPause,
+  MATCH_LENGTH_PRESETS,
+  setMatchLengthPreference,
+  setTacticalPromptAutoPause,
+  type MatchLengthMode,
+} from '../../engine/matchLength';
 import { getNextEnergyMs } from '../../engine/retention';
 import { useI18n } from '../../i18n';
 import {
@@ -112,6 +121,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
   const [cameraShakeEnabled, setLocalCameraShake] = useState<boolean>(() => getCameraShakeEnabled());
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() =>
     notificationService.isEnabled()
+  );
+  const [matchLength, setLocalMatchLength] = useState<MatchLengthMode>(() =>
+    getMatchLengthPreference()
+  );
+  const [tacticalAutoPause, setLocalTacticalAutoPause] = useState<boolean>(() =>
+    getTacticalPromptAutoPause()
   );
   const [playGames, setPlayGames] = useState<PlayGamesState>(() => playGamesService.getState());
   const [versionTapCount, setVersionTapCount] = useState<number>(0);
@@ -585,7 +600,44 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                   </button>
                 </div>
 
-                {/* Native Tactile Haptics, 3D Camera Shake & Smart Local Reminders (2-col grid with clear ON/OFF badges) */}
+                {/* Default Match Length & Highlights (5-tier selector) */}
+                <div className="space-y-1.5 rounded-xl border border-amber-400/25 bg-slate-950/75 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-100">
+                      <Gauge className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Match Length</span>
+                    </p>
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[9.5px] font-extrabold text-amber-300">
+                      {getMatchLengthPreset(matchLength).approxDuration}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {MATCH_LENGTH_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-sfx="none"
+                        onClick={() => {
+                          setLocalMatchLength(setMatchLengthPreference(preset.id));
+                          hapticsService.light();
+                          soundEngine.play('ui_click');
+                        }}
+                        className={`rounded-lg border px-1 py-1 text-center text-[9.5px] font-extrabold transition ${
+                          matchLength === preset.id
+                            ? 'border-amber-300 bg-amber-400 text-slate-950 shadow'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    {getMatchLengthPreset(matchLength).description}
+                  </p>
+                </div>
+
+                {/* Native Tactile Haptics, 3D Camera Shake, 5s Tactical Pause & Smart Reminders (clean 2x2 grid) */}
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2">
                   <button
                     type="button"
@@ -638,20 +690,44 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onOpenStore }) => {
                     type="button"
                     data-sfx="none"
                     onClick={() => {
+                      const next = setTacticalPromptAutoPause(!tacticalAutoPause);
+                      setLocalTacticalAutoPause(next);
+                      hapticsService.light();
+                      soundEngine.play('ui_click');
+                    }}
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
+                      tacticalAutoPause
+                        ? 'border-violet-400/50 bg-violet-500/15 text-violet-100'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    <span className="truncate">5s Tac Pause</span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                        tacticalAutoPause ? 'bg-violet-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {tacticalAutoPause ? t('header.on') : t('header.off')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-sfx="none"
+                    onClick={() => {
                       const next = notificationService.toggle();
                       setNotificationsEnabled(next);
                       hapticsService.light();
                       soundEngine.play('ui_click');
                     }}
-                    className={`col-span-2 flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
                       notificationsEnabled
                         ? 'border-amber-400/50 bg-amber-500/15 text-amber-100'
                         : 'border-slate-700 bg-slate-900 text-slate-400'
                     }`}
                   >
-                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span className="inline-flex min-w-0 items-center gap-1">
                       <Bell className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{tt('Smart Reminders')}</span>
+                      <span className="truncate">{tt('Reminders')}</span>
                     </span>
                     <span
                       className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
