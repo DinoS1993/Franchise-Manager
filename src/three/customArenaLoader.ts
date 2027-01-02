@@ -1376,10 +1376,35 @@ export async function loadCustomArena(
 
   if (!ceremonyMode && sportId === 'ice_hockey') {
     const halfL = spec.length * 0.5;
-    const beaconX = halfL - spec.goalLineInset + 1.45;
-    // Realistic NHL/IIHF goal light (~16cm wide beacon dome on compact dark base housing)
-    const lampGeo = new THREE.CylinderGeometry(0.072, 0.084, 0.12, 12);
+    // Measure the actual rink end dasher boards (`M_Boards`) so each goal beacon mounts solidly
+    // onto the top rail of the end boards behind the glass (NEVER floating mid-air behind the net!).
+    const boardsBox = new THREE.Box3();
+    const tmpBoardBox = new THREE.Box3();
+    model.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      const matNames = mats.map((mt) => mt?.name ?? '').join(' ');
+      if (/M_Boards/i.test(matNames) || /dasher|rink_?board/i.test(m.name)) {
+        tmpBoardBox.setFromObject(m);
+        if (!tmpBoardBox.isEmpty()) boardsBox.union(tmpBoardBox);
+      }
+    });
+
+    const boardTopY =
+      !boardsBox.isEmpty() && boardsBox.max.y >= 0.85 && boardsBox.max.y <= 1.65
+        ? boardsBox.max.y
+        : 1.08;
+    const beaconX =
+      !boardsBox.isEmpty() && boardsBox.max.x >= halfL - 0.5 && boardsBox.max.x <= halfL + 1.2
+        ? boardsBox.max.x - 0.06
+        : halfL + 0.08;
+
+    // Realistic NHL/IIHF goal light (~16cm red beacon dome + housing + steel mounting post anchored into board top)
+    const postH = 0.28;
+    const postGeo = new THREE.CylinderGeometry(0.022, 0.028, postH, 8);
     const baseGeo = new THREE.CylinderGeometry(0.092, 0.098, 0.045, 12);
+    const lampGeo = new THREE.CylinderGeometry(0.072, 0.084, 0.12, 12);
     const baseMat = new THREE.MeshStandardMaterial({
       color: '#1E293B',
       roughness: 0.45,
@@ -1395,11 +1420,15 @@ export async function loadCustomArena(
 
     const makeGoalBeacon = (x: number, mat: THREE.MeshStandardMaterial) => {
       const beacon = new THREE.Group();
+      // Post extends 0.10m below `boardTopY` into the end dasher cap so there is zero gap from any camera angle
+      const post = new THREE.Mesh(postGeo, baseMat);
+      post.position.y = postH * 0.5 - 0.1;
       const base = new THREE.Mesh(baseGeo, baseMat);
-      base.position.y = -0.075;
+      base.position.y = postH - 0.08;
       const dome = new THREE.Mesh(lampGeo, mat);
-      beacon.add(base, dome);
-      beacon.position.set(x, 1.56, 0);
+      dome.position.y = postH;
+      beacon.add(post, base, dome);
+      beacon.position.set(x, boardTopY, 0);
       return beacon;
     };
 
