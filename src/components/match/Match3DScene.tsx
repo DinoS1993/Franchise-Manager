@@ -1986,6 +1986,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       standGap: 3.5,
       fanHeight: 1.52,
       layoutPromise: crowdLayoutPromise,
+      renderer,
     });
     scene.add(realCrowd3D.group);
 

@@ -165,6 +165,7 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
       club: activeClub,
       headline: payload.trophyName,
       compactForCeremony: true,
+      renderer,
       onBakedLoaded: () => {
         usedBakedVenue = true;
       },

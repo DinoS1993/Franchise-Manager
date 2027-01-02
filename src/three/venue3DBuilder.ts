@@ -577,9 +577,10 @@ export function createFull3DVenueEnvironment(params: {
   club: ClubIdentity;
   headline: string;
   compactForCeremony?: boolean;
+  renderer?: THREE.WebGLRenderer;
   onBakedLoaded?: () => void;
 }): Full3DVenueHandle {
-  const { sportId, club, headline, compactForCeremony = true, onBakedLoaded } = params;
+  const { sportId, club, headline, compactForCeremony = true, renderer, onBakedLoaded } = params;
   const root = new THREE.Group();
   const resolvedSport: SportId = sportId === 'pvp' ? 'football' : sportId;
   const isPool = sportId === 'water_polo';
@@ -891,6 +892,7 @@ export function createFull3DVenueEnvironment(params: {
     fanHeight: 1.48,
     isHomeCeremony: true,
     layoutPromise: crowdLayoutPromise,
+    renderer,
   });
   root.add(crowd3D.group);
 

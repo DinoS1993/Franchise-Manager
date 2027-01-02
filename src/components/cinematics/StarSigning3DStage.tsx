@@ -602,6 +602,7 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
         club: activeClub,
         headline: payload.athlete.name,
         compactForCeremony: true,
+        renderer,
       });
       arenaRoot.add(venueHandle.root);
 

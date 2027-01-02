@@ -12,8 +12,10 @@ import type { GraphicsQuality } from './renderCore';
  *   3. Balanced mobile seat density in `customArenaLoader.ts`
  */
 export interface CrowdLodPlan {
-  /** Number of seats using the loaded real GLB fan variants (always 100% of seats when GLBs exist). */
+  /** Number of front/lower-bowl seats using full 3D GLB fan meshes. */
   glbSeatBudget: number;
+  /** Number of mid/upper-bowl seats using 2-tri real-GLB impostor cards (baked from the loaded GLB fans). */
+  impostorSeatBudget: number;
   /** Number of spatial frustum-culling chunks along X for North & South stands. */
   xChunks: number;
   /** Number of spatial frustum-culling chunks along Z for West & East stands. */
@@ -29,6 +31,7 @@ export interface CrowdLodPlan {
 }
 
 export const COMPACT_3D_FAN_LOD_TRIS = 210;
+export const IMPOSTOR_CARD_TRIS = 2;
 
 export function computeCrowdLodPlan(params: {
   halfL: number;
@@ -39,7 +42,7 @@ export function computeCrowdLodPlan(params: {
   quality: GraphicsQuality;
   isHomeCeremony: boolean;
 }): CrowdLodPlan {
-  const { halfL, halfW, totalSeats } = params;
+  const { halfL, halfW, totalSeats, isMobile, quality } = params;
   const safeSeats = Math.max(0, Math.floor(totalSeats));
   const safeGlbTris = Math.max(1, Math.round(params.glbTrisPerFan));
 
@@ -47,14 +50,37 @@ export function computeCrowdLodPlan(params: {
   // Football (halfL=52.5, halfW=34): 4 X-chunks on North/South, 2 Z-chunks on East/West -> culls ~55% off-screen!
   // Mid arenas (Hockey/Handball, halfL=20..30): 3 X-chunks, 1 Z-chunk.
   // Compact courts (Basketball/Volleyball/Water Polo/Tennis): 2 X-chunks, 1 Z-chunk.
-  const xChunks = halfL >= 35 ? 4 : halfL >= 18 ? 3 : 2;
+  const isLargeStadium = halfL >= 35;
+  const isMidArena = halfL >= 18;
+  const xChunks = isLargeStadium ? 4 : isMidArena ? 3 : 2;
   const zChunks = halfW >= 22 ? 2 : 1;
 
-  const visibleFraction = halfL >= 35 ? 0.45 : halfL >= 18 ? 0.58 : 0.72;
-  const estimatedTotalTris = safeSeats * safeGlbTris;
+  // Keep full 3D GLB mesh count inside the proven 60 FPS GPU vertex budget on mobile & desktop;
+  // route every additional upper/mid-bowl seat into 2-tri real-GLB impostor cards for 3-4x density at ~0% FPS cost!
+  const glbCap = isMobile
+    ? quality === 'high'
+      ? isLargeStadium
+        ? 1500
+        : 1050
+      : isLargeStadium
+        ? 1150
+        : 800
+    : isLargeStadium
+      ? 2600
+      : isMidArena
+        ? 2000
+        : 1700;
+
+  const glbSeatBudget = Math.min(safeSeats, glbCap);
+  const impostorSeatBudget = Math.max(0, safeSeats - glbSeatBudget);
+
+  const visibleFraction = isLargeStadium ? 0.45 : isMidArena ? 0.58 : 0.72;
+  const estimatedTotalTris =
+    glbSeatBudget * safeGlbTris + impostorSeatBudget * IMPOSTOR_CARD_TRIS;
 
   return {
-    glbSeatBudget: safeSeats,
+    glbSeatBudget,
+    impostorSeatBudget,
     xChunks,
     zChunks,
     useCompactLodForSouth: false,

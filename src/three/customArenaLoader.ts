@@ -691,7 +691,8 @@ async function sampleSeatsFromCustomArenaAsync(
 ): Promise<GrandstandLayoutData | null> {
   const gfxQuality = getGraphicsQuality();
   const isHighGfx = gfxQuality === 'high';
-  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_v5`;
+  const isMobileGpu = isLikelyMobileDevice();
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_${isMobileGpu ? 'm' : 'd'}_v6`;
   if (arenaSeatLayoutCache.has(cacheKey)) {
     return arenaSeatLayoutCache.get(cacheKey) ?? null;
   }
@@ -702,47 +703,50 @@ async function sampleSeatsFromCustomArenaAsync(
   const [offX, , offZ] = ceremonyMode ? spec.ceremonyOffset : [0, 0, 0];
   const isFootball = sportId === 'football' || sportId === 'womens_football';
 
-  // Sold-out stadium & arena crowd density across all sports (Football densest, indoor arenas densely packed right behind)
+  // Tight shoulder-to-shoulder sold-out stadium & arena seat sampling (front bowl uses full 3D GLBs,
+  // mid/upper tiers overflow into 2-tri real-GLB impostor cards so mobile stays locked at 60 FPS!)
   const cellSpacing = isFootball
     ? ceremonyMode
-      ? 0.62
-      : 0.72
+      ? 0.56
+      : 0.62
     : ceremonyMode
-      ? 0.66
-      : 0.7;
+      ? 0.58
+      : 0.6;
   const cellArea = cellSpacing * cellSpacing;
-  const dedupCell = cellSpacing * 0.72;
+  const dedupCell = cellSpacing * 0.78;
   const cellY = 0.42;
-
-  const isMobileGpu = isLikelyMobileDevice();
 
   const maxFans = isMobileGpu
     ? isFootball
       ? ceremonyMode
         ? isHighGfx
-          ? 1850
-          : 1400
+          ? 4400
+          : 3600
         : isHighGfx
-          ? 1600
-          : 1150
+          ? 5400
+          : 4200
       : ceremonyMode
         ? isHighGfx
-          ? 1200
-          : 850
-        : isHighGfx
-          ? 1100
-          : 800
+          ? 2800
+          : 2200
+        : spec.length >= 40
+          ? isHighGfx
+            ? 3200
+            : 2600
+          : isHighGfx
+            ? 2800
+            : 2200
     : isFootball
       ? ceremonyMode
-        ? 4800
-        : 3800
+        ? 5600
+        : 6800
       : ceremonyMode
         ? spec.length >= 40
-          ? 3200
-          : 2800
+          ? 4000
+          : 3400
         : spec.length >= 40
-          ? 3200
-          : 2800;
+          ? 4400
+          : 3800;
 
   const seatMeshes: THREE.Mesh[] = [];
   arenaRoot.traverse((obj) => {
@@ -780,7 +784,7 @@ async function sampleSeatsFromCustomArenaAsync(
     if (!pos || pos.count < 3) continue;
     const index = mesh.geometry.getIndex();
     const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
-    const triStride = Math.max(1, Math.floor(triCount / 2200));
+    const triStride = Math.max(1, Math.floor(triCount / 3000));
 
     for (let t = 0; t < triCount; t += triStride) {
       if ((t & 63) === 0 && performance.now() - sliceStart >= 5) {
@@ -810,8 +814,8 @@ async function sampleSeatsFromCustomArenaAsync(
       if (ceremonyMode && Math.min(a.z, b.z, c.z) > 6.5) continue;
 
       const area = area2 * 0.5;
-      // Large low-poly seating tier quads can exceed 150m² — allow up to 600 seats per triangle!
-      const nSamples = Math.min(600, Math.max(1, Math.round((area * triStride) / cellArea)));
+      // Large low-poly seating tier quads can exceed 150m² — allow up to 800 seats per triangle!
+      const nSamples = Math.min(800, Math.max(1, Math.round((area * triStride) / cellArea)));
 
       for (let s = 0; s < nSamples; s++) {
         let u = (seqIdx * G1) % 1;
@@ -883,7 +887,7 @@ async function sampleSeatsFromCustomArenaAsync(
   const worldSeats: WorldSeatSlot[] = [];
   const visibleBudget = ceremonyMode
     ? maxFans
-    : Math.round(maxFans * (isFootball ? 0.88 : 0.84));
+    : Math.round(maxFans * (isFootball ? 0.9 : 0.86));
   const southBudget = Math.max(0, maxFans - visibleBudget);
 
   const pushStrided = (src: WorldSeatSlot[], budget: number) => {

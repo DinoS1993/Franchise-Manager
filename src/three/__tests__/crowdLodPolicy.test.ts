@@ -77,4 +77,34 @@ describe('crowdLodPolicy (100% uniform real GLB fans + spatial frustum culling)'
     expect(computeFrontRowCutoffY(elevations, 0)).toBe(-Infinity);
     expect(computeFrontRowCutoffY(elevations, 99)).toBe(Infinity);
   });
+
+  it('scales mobile Football density 3.6x via 2-tri impostors with <1% extra triangle overhead', () => {
+    const baseline = computeCrowdLodPlan({
+      halfL: 52.5,
+      halfW: 34,
+      totalSeats: 1150,
+      glbTrisPerFan: 2400,
+      isMobile: true,
+      quality: 'performance',
+      isHomeCeremony: false,
+    });
+    const dense = computeCrowdLodPlan({
+      halfL: 52.5,
+      halfW: 34,
+      totalSeats: 4200,
+      glbTrisPerFan: 2400,
+      isMobile: true,
+      quality: 'performance',
+      isHomeCeremony: false,
+    });
+
+    expect(baseline.glbSeatBudget).toBe(1150);
+    expect(baseline.impostorSeatBudget).toBe(0);
+
+    expect(dense.glbSeatBudget).toBe(1150);
+    expect(dense.impostorSeatBudget).toBe(3050);
+    expect(dense.useCompactLodForSouth).toBe(false);
+    // 3050 extra fans * 2 tris = 6,100 tris total (<0.3% overhead vs 2.76M GLB pool!)
+    expect(dense.estimatedVisibleTris).toBeLessThan(baseline.estimatedVisibleTris * 1.01);
+  });
 });
