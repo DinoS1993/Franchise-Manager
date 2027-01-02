@@ -141,7 +141,9 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       // ignore storage quota
     }
   };
-  const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(() =>
+    config.id === 'tennis' ? 'endzone' : 'broadcast'
+  );
   const [camMenuOpen, setCamMenuOpen] = useState(false);
   const [formationMenuOpen, setFormationMenuOpen] = useState(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);

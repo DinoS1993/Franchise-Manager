@@ -1172,7 +1172,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     const height = Math.max(200, container.clientHeight);
     // 37° broadcast telephoto lens eliminates wide-angle mobile fisheye and brings players/pitch closer
     const camera = new THREE.PerspectiveCamera(37, width / height, 0.5, 460);
-    camera.position.set(0, arenaSpec.camera.broadcastY, arenaSpec.camera.broadcastZ);
+    if (stateRef.current.cameraMode === 'endzone') {
+      camera.position.set(
+        -(dims.length * 0.5 + arenaSpec.camera.endzoneOffsetX),
+        arenaSpec.camera.endzoneY,
+        0
+      );
+      camera.lookAt(sportId === 'tennis' ? -1.4 : 0, sportId === 'tennis' ? 0.6 : 1.05, 0);
+    } else {
+      camera.position.set(0, arenaSpec.camera.broadcastY, arenaSpec.camera.broadcastZ);
+    }
 
     const isMobileGpu = isLikelyMobileDevice();
     let renderer: THREE.WebGLRenderer;
@@ -5616,12 +5625,22 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         );
         desiredLook.set(camFocusX * 0.18, 0.8, camFocusZ * 0.12);
       } else if (cur.cameraMode === 'endzone') {
-        camTarget.set(
-          -(halfLen + camCfg.endzoneOffsetX / zoomDiv),
-          camCfg.endzoneY / zoomDiv,
-          camFocusZ * 0.42
-        );
-        desiredLook.set(camFocusX * 0.34, 1.05, camFocusZ * 0.35);
+        if (isTennis) {
+          // Authentic real-world TV Tennis angle: steady high behind-baseline view showing both baselines & players
+          camTarget.set(
+            -(halfLen + camCfg.endzoneOffsetX / zoomDiv),
+            camCfg.endzoneY / zoomDiv,
+            camFocusZ * 0.16
+          );
+          desiredLook.set(-1.4 + camFocusX * 0.12, 0.6, camFocusZ * 0.16);
+        } else {
+          camTarget.set(
+            -(halfLen + camCfg.endzoneOffsetX / zoomDiv),
+            camCfg.endzoneY / zoomDiv,
+            camFocusZ * 0.42
+          );
+          desiredLook.set(camFocusX * 0.34, 1.05, camFocusZ * 0.35);
+        }
       } else if (cur.cameraMode === 'close') {
         const closeFollowX = Math.min(0.92, camCfg.broadcastFollowX + 0.16);
         camTarget.set(

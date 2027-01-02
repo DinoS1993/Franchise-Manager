@@ -238,8 +238,8 @@ export const CUSTOM_ARENA_SPECS: Record<SportId, CustomArenaSpec> = {
       broadcastFollowZ: 0.28,
       tacticalY: 18.2,
       tacticalZ: 11.0,
-      endzoneOffsetX: 7.8,
-      endzoneY: 7.2,
+      endzoneOffsetX: 12.5,
+      endzoneY: 12.0,
     },
   },
 };
