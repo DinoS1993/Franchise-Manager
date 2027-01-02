@@ -4,6 +4,7 @@ import type { SportId, StadiumThemeId } from '../types/game';
 import type { GrandstandLayoutData, WorldSeatSlot } from './crowd3D';
 import {
   createConfiguredGltfLoader,
+  ensurePlanarScreenUVs,
   getGraphicsQuality,
   isLikelyMobileDevice,
   resolveAssetUrl,
@@ -1206,6 +1207,7 @@ export async function loadCustomArena(
       } else if (matName === 'M_Roof_Panels') {
         mat.color.copy(roofTint);
       } else if (matName === 'M_Scoreboard_Screen') {
+        ensurePlanarScreenUVs(mesh, true);
         mat.map = scoreboardCtrl.texture;
         mat.emissiveMap = scoreboardCtrl.texture;
         mat.color.set('#FFFFFF');

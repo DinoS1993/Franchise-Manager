@@ -211,8 +211,8 @@ export function createSponsorWallTexture(
       const y = 70 + row * 94;
       const label = logos[(row + col) % logos.length];
       const highlight = (row + col) % 2 === 0;
-      ctx.fillStyle = highlight ? 'rgba(255,255,255,0.22)' : 'rgba(251,191,36,0.20)';
-      ctx.font = highlight ? '900 20px system-ui, sans-serif' : '700 17px system-ui, sans-serif';
+      ctx.fillStyle = highlight ? 'rgba(255,255,255,0.34)' : 'rgba(251,191,36,0.28)';
+      ctx.font = highlight ? '900 22px system-ui, sans-serif' : '800 18px system-ui, sans-serif';
       ctx.fillText(label, x, y);
     }
   }

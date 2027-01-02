@@ -8,6 +8,7 @@ import {
   createStudioEnvironment,
   createVolumetricLightCone,
   disposeSceneResources,
+  ensurePlanarScreenUVs,
   getGraphicsQuality,
   makeContactShadow,
   subscribeGraphicsQuality,
@@ -150,7 +151,14 @@ function buildLuxuryFallbackPressStudio(
   // Sponsor backdrop wall + Header LED banner
   const sponsorWall = new THREE.Mesh(
     new THREE.PlaneGeometry(7.0, 3.16),
-    new THREE.MeshStandardMaterial({ map: sponsorTex, roughness: 0.52, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({
+      map: sponsorTex,
+      emissive: new THREE.Color('#FFFFFF'),
+      emissiveMap: sponsorTex,
+      emissiveIntensity: 0.28,
+      roughness: 0.52,
+      metalness: 0.08,
+    })
   );
   sponsorWall.name = 'SponsorWall';
   sponsorWall.position.set(0, 1.72, -1.84);
@@ -529,26 +537,36 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
 
       studioHolder.clear();
       const setClone = baked.scene.clone(true);
+      studioHolder.add(setClone);
+      setClone.updateMatrixWorld(true);
       setClone.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.receiveShadow = true;
-        const nameLower = mesh.name.toLowerCase();
-        if (nameLower.includes('sponsorwall')) {
+        const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const idStr = `${mesh.name} ${mesh.parent?.name ?? ''} ${srcMat?.name ?? ''}`.toLowerCase();
+        if (idStr.includes('sponsorwall') || idStr.includes('dynamicplaceholder')) {
+          ensurePlanarScreenUVs(mesh, true);
           mesh.material = new THREE.MeshStandardMaterial({
             map: sponsorTex,
-            roughness: 0.56,
+            emissive: new THREE.Color('#FFFFFF'),
+            emissiveMap: sponsorTex,
+            emissiveIntensity: 0.28,
+            roughness: 0.54,
             metalness: 0.06,
+            side: THREE.DoubleSide,
           });
-        } else if (nameLower.includes('headerled')) {
+        } else if (idStr.includes('headerled')) {
+          ensurePlanarScreenUVs(mesh, true);
           mesh.material = new THREE.MeshStandardMaterial({
             map: headerLedTex,
             emissive: new THREE.Color('#FFFFFF'),
             emissiveMap: headerLedTex,
             emissiveIntensity: 0.9,
             roughness: 0.25,
+            side: THREE.DoubleSide,
           });
-        } else if (nameLower.includes('deskaccentstrip')) {
+        } else if (idStr.includes('deskaccent')) {
           mesh.material = new THREE.MeshStandardMaterial({
             color: activeClub.primaryColor,
             emissive: new THREE.Color(activeClub.primaryColor),
@@ -557,7 +575,6 @@ export const StarSigning3DStage: React.FC<StarSigning3DStageProps> = React.memo(
           });
         }
       });
-      studioHolder.add(setClone);
       void compileSceneSafe(renderer, scene, camera);
     });
 

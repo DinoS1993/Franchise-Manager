@@ -8,6 +8,7 @@ import {
   createStudioEnvironment,
   createVolumetricLightCone,
   disposeSceneResources,
+  ensurePlanarScreenUVs,
   getGraphicsQuality,
   makeContactShadow,
   subscribeGraphicsQuality,
@@ -270,14 +271,18 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
     void loadCachedGLB(BAKED_SET_PATHS.trophyPodium).then((baked) => {
       if (disposed || !baked) return;
       usedBakedPodium = true;
+      stageLedTex.flipY = false;
+      stageLedTex.needsUpdate = true;
       podiumHolder.clear();
       const setClone = baked.scene.clone(true);
+      podiumHolder.add(setClone);
+      setClone.updateMatrixWorld(true);
       setClone.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.receiveShadow = true;
         mesh.castShadow = false;
-        const n = mesh.name.toLowerCase();
+        const n = `${mesh.name} ${mesh.parent?.name ?? ''}`.toLowerCase();
         if (n.includes('ringclub')) {
           mesh.material = new THREE.MeshStandardMaterial({
             color: activeClub.primaryColor,
@@ -294,6 +299,8 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
             metalness: 0.88,
           });
         } else if (n.includes('stageled')) {
+          ensurePlanarScreenUVs(mesh, true);
+          stageLedMat.side = THREE.DoubleSide;
           mesh.material = stageLedMat;
         } else if (!n.includes('_night')) {
           const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
@@ -305,7 +312,6 @@ export const TrophyCeremony3DStage: React.FC<TrophyCeremony3DStageProps> = React
           }
         }
       });
-      podiumHolder.add(setClone);
       void compileSceneSafe(renderer, scene, camera);
     });
 

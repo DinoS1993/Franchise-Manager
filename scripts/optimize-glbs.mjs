@@ -139,7 +139,8 @@ async function main() {
       // (causing black Z-fighting stripes) and distorts Int16 crowd/seat geometry!
       const transforms = [
         functions.dedup(),
-        functions.prune(),
+        // Preserve TEXCOORD_0 on runtime-swapped screens (SponsorWall, HeaderLED, StageLED, Scoreboards)
+        functions.prune({ keepAttributes: true }),
       ];
 
       if (!isPrecisionSensitive) {

@@ -635,3 +635,82 @@ export function disposeSceneResources(params: {
     params.renderer.domElement.parentNode.removeChild(params.renderer.domElement);
   }
 }
+
+/**
+ * Ensures a flat vertical screen/banner mesh (e.g. Press Studio `SponsorWall`/`HeaderLED`,
+ * Trophy Ceremony `StageLED`, or Arena `M_Scoreboard_Screen`) has valid planar UVs even if
+ * a GLB optimizer (`gltf-transform prune()`) stripped `TEXCOORD_0` from a solid placeholder
+ * material. Clones shared geometry before mutating so cached GLB assets remain untouched.
+ */
+export function ensurePlanarScreenUVs(mesh: THREE.Mesh, gltfTopLeftV = true): boolean {
+  const geo = mesh.geometry;
+  const posAttr = geo?.getAttribute('position');
+  if (!posAttr || posAttr.count === 0) return false;
+
+  const existingUv = geo.getAttribute('uv');
+  if (existingUv && existingUv.count === posAttr.count) {
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < existingUv.count; i++) {
+      const u = existingUv.getX(i);
+      const v = existingUv.getY(i);
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    if (maxU - minU > 0.01 && maxV - minV > 0.01) {
+      return false;
+    }
+  }
+
+  mesh.updateWorldMatrix(true, false);
+  const vTmp = new THREE.Vector3();
+  const worldPositions = new Float32Array(posAttr.count * 3);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < posAttr.count; i++) {
+    vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+    worldPositions[i * 3] = vTmp.x;
+    worldPositions[i * 3 + 1] = vTmp.y;
+    worldPositions[i * 3 + 2] = vTmp.z;
+    if (vTmp.x < minX) minX = vTmp.x;
+    if (vTmp.x > maxX) maxX = vTmp.x;
+    if (vTmp.y < minY) minY = vTmp.y;
+    if (vTmp.y > maxY) maxY = vTmp.y;
+    if (vTmp.z < minZ) minZ = vTmp.z;
+    if (vTmp.z > maxZ) maxZ = vTmp.z;
+  }
+
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const spanZ = maxZ - minZ;
+  const useX = spanX >= spanZ;
+  const minH = useX ? minX : minZ;
+  const spanH = Math.max(1e-4, useX ? spanX : spanZ);
+  const safeSpanY = Math.max(1e-4, spanY);
+
+  const uvArray = new Float32Array(posAttr.count * 2);
+  for (let i = 0; i < posAttr.count; i++) {
+    const h = useX ? worldPositions[i * 3] : worldPositions[i * 3 + 2];
+    const y = worldPositions[i * 3 + 1];
+    const u = (h - minH) / spanH;
+    const ny = (y - minY) / safeSpanY;
+    const v = gltfTopLeftV ? 1 - ny : ny;
+    uvArray[i * 2] = u;
+    uvArray[i * 2 + 1] = v;
+  }
+
+  const clonedGeo = geo.clone();
+  clonedGeo.setAttribute('uv', new THREE.BufferAttribute(uvArray, 2));
+  mesh.geometry = clonedGeo;
+  return true;
+}
+
