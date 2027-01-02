@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { updateDivisionDetailedTactics } from '../clubOps';
 import { createNewFranchise, unlockSportDivision } from '../franchise';
 import { simulateMatch } from '../matchSimulator';
 import { createRng } from '../rng';
+import { buildCounterTacticsForOpponent, deriveOpponentTacticsForTeam } from '../tactics';
 
 function makeTestFranchise() {
   const base = createNewFranchise(
@@ -219,5 +221,91 @@ describe('matchSimulator', () => {
       }
       expect(res.homeScore + res.awayScore).toBe(goalEvents.length);
     }
+  });
+
+  it('keeps Season 1 football league outcomes realistic while letting active coaching earn statement wins', () => {
+    const now = 1_700_000_000_000;
+    let passiveWins = 0;
+    let passiveGd = 0;
+    let passiveBlowouts4 = 0;
+    let coachedWins = 0;
+    let coachedGd = 0;
+    let coachedBlowouts4 = 0;
+    let totalMatches = 0;
+
+    for (let s = 0; s < 5; s++) {
+      const state = createNewFranchise(
+        { name: 'AC Valen', city: 'Valen', primaryColor: '#0284C7', secondaryColor: '#DC2626' },
+        now,
+        createRng(3000 + s)
+      );
+      const fb = state.sports.football!;
+      const userTeam = fb.teams.find((t) => t.isUser)!;
+      const userFixtures = fb.fixtures.filter(
+        (f) => f.homeTeamId === userTeam.id || f.awayTeamId === userTeam.id
+      );
+
+      for (let i = 0; i < userFixtures.length; i++) {
+        const fix = userFixtures[i];
+        const home = fb.teams.find((t) => t.id === fix.homeTeamId)!;
+        const away = fb.teams.find((t) => t.id === fix.awayTeamId)!;
+        const rival = home.isUser ? away : home;
+
+        const passive = simulateMatch({
+          state,
+          sportId: 'football',
+          season: 1,
+          round: fix.round,
+          homeTeam: home,
+          awayTeam: away,
+          now,
+          seed: 60_000 + s * 100 + i,
+        });
+        const pUser = passive.userIsHome ? passive.homeScore : passive.awayScore;
+        const pOpp = passive.userIsHome ? passive.awayScore : passive.homeScore;
+        if (pUser > pOpp) passiveWins += 1;
+        passiveGd += pUser - pOpp;
+        if (pUser - pOpp >= 4) passiveBlowouts4 += 1;
+
+        const oppTac = deriveOpponentTacticsForTeam('football', rival);
+        const counter = buildCounterTacticsForOpponent('football', oppTac, fb.roster, fb.starterIds);
+        const coachedState = updateDivisionDetailedTactics(state, 'football', counter, now);
+        const coached = simulateMatch({
+          state: coachedState,
+          sportId: 'football',
+          season: 1,
+          round: fix.round,
+          homeTeam: home,
+          awayTeam: away,
+          now,
+          seed: 70_000 + s * 100 + i,
+          liveBoost: { attackDelta: 9, defenseDelta: 6 },
+        });
+        const cUser = coached.userIsHome ? coached.homeScore : coached.awayScore;
+        const cOpp = coached.userIsHome ? coached.awayScore : coached.homeScore;
+        if (cUser > cOpp) coachedWins += 1;
+        coachedGd += cUser - cOpp;
+        if (cUser - cOpp >= 4) coachedBlowouts4 += 1;
+
+        totalMatches += 1;
+      }
+    }
+
+    const passiveWinRate = passiveWins / totalMatches;
+    const passiveAvgGd = passiveGd / totalMatches;
+    const passiveBlowoutRate = passiveBlowouts4 / totalMatches;
+    const coachedWinRate = coachedWins / totalMatches;
+    const coachedAvgGd = coachedGd / totalMatches;
+
+    // Equal-OVR passive Season 1 should stay competitive rather than dominating every fixture
+    expect(passiveWinRate).toBeGreaterThan(0.3);
+    expect(passiveWinRate).toBeLessThan(0.7);
+    expect(passiveAvgGd).toBeLessThan(1.5);
+    expect(passiveBlowoutRate).toBeLessThan(0.12);
+
+    // Active tactical counter + live match coaching clearly boosts win rate & can still earn 4+ goal wins
+    expect(coachedWinRate).toBeGreaterThan(passiveWinRate + 0.08);
+    expect(coachedAvgGd).toBeGreaterThan(passiveAvgGd + 0.35);
+    expect(coachedBlowouts4).toBeGreaterThanOrEqual(1);
   });
 });

@@ -53,27 +53,27 @@ const TACTIC_MODIFIERS: Record<
   TacticStyle,
   { attack: number; defense: number; pace: number }
 > = {
-  attacking: { attack: 1.1, defense: 0.92, pace: 1.12 },
+  attacking: { attack: 1.08, defense: 0.93, pace: 1.1 },
   balanced: { attack: 1.0, defense: 1.0, pace: 1.0 },
-  defensive: { attack: 0.92, defense: 1.1, pace: 0.89 },
+  defensive: { attack: 0.93, defense: 1.08, pace: 0.9 },
 };
 
 const PASSING_MODS: Record<PassingStyle, { att: number; def: number; ctrl: number; pace: number }> = {
-  short: { att: 0, def: 0.6, ctrl: 2.2, pace: -0.04 },
-  mixed: { att: 0.5, def: 0.5, ctrl: 0.5, pace: 0 },
-  direct: { att: 2.2, def: -0.4, ctrl: -0.3, pace: 0.06 },
+  short: { att: -0.4, def: 0.3, ctrl: 1.4, pace: -0.04 },
+  mixed: { att: 0, def: 0, ctrl: 0, pace: 0 },
+  direct: { att: 1.4, def: -0.6, ctrl: -0.5, pace: 0.06 },
 };
 
 const PRESSING_MODS: Record<PressingStyle, { att: number; def: number; ctrl: number; pace: number }> = {
-  high: { att: 1.6, def: 1.0, ctrl: 0.5, pace: 0.07 },
-  medium: { att: 0.5, def: 0.5, ctrl: 0.5, pace: 0 },
-  low: { att: -0.7, def: 2.3, ctrl: 0.2, pace: -0.06 },
+  high: { att: 1.1, def: 0.5, ctrl: -0.2, pace: 0.06 },
+  medium: { att: 0, def: 0, ctrl: 0, pace: 0 },
+  low: { att: -0.8, def: 1.6, ctrl: -0.2, pace: -0.06 },
 };
 
 const FOCUS_MODS: Record<FocusZone, { att: number; def: number; ctrl: number; pace: number }> = {
-  wings: { att: 1.3, def: -0.1, ctrl: 0.3, pace: 0.03 },
-  center: { att: 0.4, def: 0.4, ctrl: 1.5, pace: 0 },
-  balanced: { att: 0.5, def: 0.8, ctrl: 0.5, pace: 0 },
+  wings: { att: 0.9, def: -0.4, ctrl: -0.2, pace: 0.03 },
+  center: { att: -0.2, def: -0.2, ctrl: 1.1, pace: 0 },
+  balanced: { att: 0, def: 0, ctrl: 0, pace: 0 },
 };
 
 export function getTacticCounterBonus(mine: TacticStyle, opp: TacticStyle): number {
@@ -81,6 +81,87 @@ export function getTacticCounterBonus(mine: TacticStyle, opp: TacticStyle): numb
   if (mine === 'balanced' && opp === 'defensive') return 1.04;
   if (mine === 'defensive' && opp === 'attacking') return 1.04;
   return 1.0;
+}
+
+/**
+ * Smooth, strictly monotonic diminishing-returns curve for stacked club multipliers.
+ * Keeps every individual buff/upgrade meaningfully positive while preventing runaway +35 OVR stacking.
+ */
+function compressClubMultiplier(rawMul: number): number {
+  if (rawMul >= 1.0) {
+    const excess = rawMul - 1.0;
+    return 1.0 + 0.19 * Math.tanh(excess / 0.175);
+  }
+  const deficit = 1.0 - rawMul;
+  return 1.0 - 0.15 * Math.tanh(deficit / 0.16);
+}
+
+/**
+ * Smoothly scales live match coaching boosts (Team Talks, Shouts, Super-Subs) so active
+ * in-match management genuinely swings contests and can earn statement wins without guaranteed 5-0s.
+ */
+function scaleLiveBoost(delta: number): number {
+  if (delta === 0) return 0;
+  if (delta < 0) return -4.5 * Math.tanh(Math.abs(delta) / 9);
+  return 7.6 * Math.tanh(delta / 10.5);
+}
+
+/**
+ * Computes zero-sum tactical shape deltas (formation + passing + pressing + focus + transition)
+ * applied symmetrically to both user and AI teams so tactics shape playstyle rather than inflating OVR.
+ */
+function computeTacticalShapeDeltas(
+  sportId: SportId,
+  dt: DivisionTactics
+): { att: number; def: number; ctrl: number; paceDelta: number } {
+  const formation = getFormationPreset(sportId, dt.formation);
+  const fMean = (formation.attackMod + formation.defenseMod + formation.controlMod) / 3;
+  const fAtt = (formation.attackMod - fMean) * 0.45;
+  const fDef = (formation.defenseMod - fMean) * 0.45;
+  const fCtrl = (formation.controlMod - fMean) * 0.45;
+
+  const passMod = PASSING_MODS[dt.passing ?? 'mixed'];
+  const pressMod = PRESSING_MODS[dt.pressing ?? 'medium'];
+  const focusMod = FOCUS_MODS[dt.focusZone ?? 'balanced'];
+  const transAtt = dt.transition === 'counter' ? 0.8 : dt.transition === 'possession' ? -0.2 : 0;
+  const transDef = dt.transition === 'counter' ? 0.4 : dt.transition === 'possession' ? -0.1 : 0;
+  const transCtrl = dt.transition === 'possession' ? 1.0 : dt.transition === 'counter' ? -0.6 : 0;
+  const tempoPace = dt.tempo === 'fast' ? 0.05 : dt.tempo === 'slow' ? -0.05 : 0;
+
+  return {
+    att: fAtt + passMod.att + pressMod.att + focusMod.att + transAtt,
+    def: fDef + passMod.def + pressMod.def + focusMod.def + transDef,
+    ctrl: fCtrl + passMod.ctrl + pressMod.ctrl + focusMod.ctrl + transCtrl,
+    paceDelta: passMod.pace + pressMod.pace + focusMod.pace + tempoPace,
+  };
+}
+
+/**
+ * Evaluates whether an AI/Ghost rival's detailed tactical setup exploits the user's pressing/passing/focus.
+ */
+function computeAiTacticalCounterMultiplier(
+  aiTactics: DivisionTactics,
+  userTactics: DivisionTactics
+): number {
+  let edgePct = 0;
+  const aiTrans = aiTactics.transition ?? 'balanced';
+  const userTrans = userTactics.transition ?? 'balanced';
+
+  if (userTactics.pressing === 'high' && (aiTactics.passing === 'direct' || aiTrans === 'counter')) {
+    edgePct += 1.8;
+  } else if (aiTactics.pressing === 'high' && userTactics.passing === 'short' && userTrans !== 'counter') {
+    edgePct += 1.5;
+  } else if (userTactics.pressing === 'low' && aiTactics.passing === 'short' && aiTactics.focusZone === 'wings') {
+    edgePct += 1.6;
+  }
+
+  if (aiTactics.focusZone === 'center' && userTactics.focusZone === 'wings') {
+    edgePct += 0.8;
+  } else if (aiTactics.focusZone === 'wings' && userTactics.focusZone === 'center') {
+    edgePct += 0.8;
+  }
+
+  return 1 + Math.min(3.5, edgePct) / 100;
 }
 
 function computeAbilityBonuses(starters: Athlete[]): {
@@ -136,84 +217,86 @@ function computeUserStrength(
   roster: Athlete[],
   starterIds: string[],
   tactic: TacticStyle,
-  oppTactic: TacticStyle,
   isHome: boolean,
   detailedTactics?: DivisionTactics
-): TeamStrength {
+): TeamStrength & { avgMorale: number } {
   const starters = roster.filter((a) => starterIds.includes(a.id));
   const pool = starters.length > 0 ? starters : roster;
 
-  // Use Form-adjusted 6-stat effective profiles so hot/cold streaks & Technique/Mentality matter!
+  // Use moderated Form-adjusted 6-stat profiles so hot/cold streaks matter without runaway snowballing
   const effectivePool = pool.map((a) => getEffectiveAthleteStats(a));
-  const avgEff = (fn: (e: ReturnType<typeof getEffectiveAthleteStats>) => number) =>
+  const blendStat = (
+    e: ReturnType<typeof getEffectiveAthleteStats>,
+    key: keyof ReturnType<typeof getEffectiveAthleteStats>['base']
+  ) => e.base[key] + (e.effective[key] - e.base[key]) * 0.4;
+  const avgBlended = (fn: (e: ReturnType<typeof getEffectiveAthleteStats>) => number) =>
     effectivePool.length > 0
       ? effectivePool.reduce((s, e) => s + fn(e), 0) / effectivePool.length
       : 58;
   const avgMorale =
-    pool.length > 0 ? pool.reduce((s, a) => s + a.morale, 0) / pool.length : 75;
+    pool.length > 0 ? pool.reduce((s, a) => s + a.morale, 0) / pool.length : 78;
 
-  const moraleFactor = 0.92 + (avgMorale / 100) * 0.14;
-  const homeFactor = isHome ? 1.04 : 1.0;
+  const homeFactor = isHome ? 1.032 : 1.0;
   const mod = TACTIC_MODIFIERS[tactic];
-  const counter = getTacticCounterBonus(tactic, oppTactic);
-
   const dt = detailedTactics ?? getDefaultDetailedTactics(sportId);
-  const formation = getFormationPreset(sportId, dt.formation);
-  const passMod = PASSING_MODS[dt.passing ?? 'mixed'];
-  const pressMod = PRESSING_MODS[dt.pressing ?? 'medium'];
-  const focusMod = FOCUS_MODS[dt.focusZone ?? 'balanced'];
-  const transAtt = dt.transition === 'counter' ? 1.3 : dt.transition === 'possession' ? 0.3 : 0.5;
-  const transDef = dt.transition === 'counter' ? 0.8 : dt.transition === 'possession' ? 0.4 : 0.5;
-  const transCtrl = dt.transition === 'possession' ? 1.5 : 0.4;
-  const tempoPace = dt.tempo === 'fast' ? 0.06 : dt.tempo === 'slow' ? -0.05 : 0;
-  const traitBonus = computeAbilityBonuses(pool);
+  const shape = computeTacticalShapeDeltas(sportId, dt);
+  const abilityBonus = computeAbilityBonuses(pool);
 
-  const tacticalAttDelta =
-    formation.attackMod * 0.45 + passMod.att + pressMod.att + focusMod.att + transAtt + traitBonus.att;
-  const tacticalDefDelta =
-    formation.defenseMod * 0.45 + passMod.def + pressMod.def + focusMod.def + transDef + traitBonus.def;
-  const tacticalCtrlDelta =
-    formation.controlMod * 0.45 + passMod.ctrl + pressMod.ctrl + focusMod.ctrl + transCtrl + traitBonus.ctrl;
+  const tacticalAttDelta = shape.att + abilityBonus.att * 0.45;
+  const tacticalDefDelta = shape.def + abilityBonus.def * 0.45;
+  const tacticalCtrlDelta = shape.ctrl + abilityBonus.ctrl * 0.45;
 
-  const baseAtt = avgEff((e) => e.effective.attack * 0.78 + e.effective.technique * 0.22);
-  const baseDef = avgEff((e) => e.effective.defense * 0.82 + e.effective.mentality * 0.18);
-  const baseCtrl = avgEff(
+  const baseAtt = avgBlended((e) => blendStat(e, 'attack') * 0.78 + blendStat(e, 'technique') * 0.22);
+  const baseDef = avgBlended((e) => blendStat(e, 'defense') * 0.82 + blendStat(e, 'mentality') * 0.18);
+  const baseCtrl = avgBlended(
     (e) =>
-      e.effective.tacticalIQ * 0.42 +
-      e.effective.physical * 0.28 +
-      e.effective.technique * 0.18 +
-      e.effective.mentality * 0.12
+      blendStat(e, 'tacticalIQ') * 0.42 +
+      blendStat(e, 'physical') * 0.28 +
+      blendStat(e, 'technique') * 0.18 +
+      blendStat(e, 'mentality') * 0.12
   );
 
-  const attack = (baseAtt + tacticalAttDelta) * mod.attack * moraleFactor * homeFactor * counter;
-  const defense = (baseDef + tacticalDefDelta) * mod.defense * moraleFactor * homeFactor * counter;
-  const control = (baseCtrl + tacticalCtrlDelta) * moraleFactor * homeFactor;
+  const attack = (baseAtt + tacticalAttDelta) * mod.attack * homeFactor;
+  const defense = (baseDef + tacticalDefDelta) * mod.defense * homeFactor;
+  const control = (baseCtrl + tacticalCtrlDelta) * homeFactor;
   const overall = (attack + defense + control) / 3;
-  const paceModifier = clamp(
-    mod.pace + passMod.pace + pressMod.pace + focusMod.pace + tempoPace,
-    0.78,
-    1.32
-  );
+  const paceModifier = clamp(mod.pace + shape.paceDelta, 0.8, 1.28);
 
-  return { attack, defense, control, overall, paceModifier };
+  return { attack, defense, control, overall, paceModifier, avgMorale };
 }
 
-function computeAiStrength(team: LeagueTeam, oppTactic: TacticStyle, isHome: boolean): TeamStrength {
+function computeAiStrength(
+  sportId: SportId,
+  team: LeagueTeam,
+  aiDetailed: DivisionTactics,
+  userDetailed: DivisionTactics,
+  isHome: boolean,
+  divisionTier: number
+): TeamStrength {
   const mod = TACTIC_MODIFIERS[team.tactic];
-  const homeFactor = isHome ? 1.04 : 1.0;
-  const counter = getTacticCounterBonus(team.tactic, oppTactic);
-  const base = team.rating;
+  const homeFactor = isHome ? 1.032 : 1.0;
+  const mentalityCounter = getTacticCounterBonus(team.tactic, userDetailed.mentality);
+  const shapeCounter = computeAiTacticalCounterMultiplier(aiDetailed, userDetailed);
+  const shape = computeTacticalShapeDeltas(sportId, aiDetailed);
 
-  const attack = base * mod.attack * homeFactor * counter;
-  const defense = base * mod.defense * homeFactor * counter;
-  const control = base * homeFactor;
+  // Realistic league-standard AI squad traits + club readiness baseline (scaled gently with rating & tier)
+  const aiTraitBaseline = clamp(0.8 + (team.rating - 54) * 0.035, 0.6, 1.9);
+  const aiReadiness = 1.0 + Math.max(0, divisionTier - 1) * 0.007;
+  const attMul = compressClubMultiplier(aiReadiness * mentalityCounter * shapeCounter);
+  const defMul = compressClubMultiplier(aiReadiness * mentalityCounter * shapeCounter);
+  const ctrlMul = compressClubMultiplier(aiReadiness * shapeCounter);
+
+  const base = team.rating + aiTraitBaseline;
+  const attack = (base + shape.att) * mod.attack * homeFactor * attMul;
+  const defense = (base + shape.def) * mod.defense * homeFactor * defMul;
+  const control = (base + shape.ctrl) * homeFactor * ctrlMul;
 
   return {
     attack,
     defense,
     control,
     overall: (attack + defense + control) / 3,
-    paceModifier: mod.pace,
+    paceModifier: clamp(mod.pace + shape.paceDelta, 0.8, 1.28),
   };
 }
 
@@ -340,22 +423,23 @@ export function computeMatchTeamStrengths(params: {
     starters.length > 0
       ? starters.reduce((s, a) => s + getEffectiveAthleteStats(a).form.modifier, 0) / starters.length
       : 0;
-  const condFactor = 0.88 + (avgCond / 100) * 0.14;
-  const cohesionFactor = 0.96 + ((division.cohesion ?? 68) / 100) * 0.08;
-  const analyticsEdge = (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.015;
-  const setPieceEdge = (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.015;
-  const captainDefEdge = captainActive ? 0.02 : 0;
-  const captainCtrlEdge = captainActive ? 0.015 : 0;
-  const specialistAttEdge = specialistActive ? 0.025 : 0;
-  const hofAuraFactor = 1 + Math.min(0.1, (state.hallOfFame?.length ?? 0) * 0.01);
-  const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.03 : 1.0;
+  // Center readiness factors around normal league baseline (~85% condition, 72% cohesion, 65% unit sync)
+  const condFactor = 1 + (avgCond - 85) * (avgCond >= 85 ? 0.0009 : 0.0008);
+  const cohesionFactor = 1 + ((division.cohesion ?? 68) - 72) * 0.0007;
+  const analyticsEdge = (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.008;
+  const setPieceEdge = (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.008;
+  const captainDefEdge = captainActive ? 0.012 : -0.008;
+  const captainCtrlEdge = captainActive ? 0.008 : -0.006;
+  const specialistAttEdge = specialistActive ? 0.014 : -0.008;
+  const hofAuraFactor = 1 + Math.min(0.04, (state.hallOfFame?.length ?? 0) * 0.005);
+  const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.015 : 1.0;
 
   // Phase 2: Sport-specific Unit Sync, Original Athlete Traits, Cross-Sport Grudge & President's Doctrine
   const unitSyncState = computeDivisionUnitSync({
     ...division,
     starterIds: activeStarterIds,
   });
-  const unitSyncFactor = 1 + unitSyncState.matchBonus;
+  const unitSyncFactor = 1 + clamp((unitSyncState.averageScore - 65) * 0.00045, -0.015, 0.018);
   const grudgeInfo = detectCrossSportGrudge(state, oppTeam.name, sportId);
   const resolvedPulse = resolveSupporterPulse(state, evalNow);
   const traitImpact = computeSquadTraitMatchImpact(starters, {
@@ -369,60 +453,37 @@ export function computeMatchTeamStrengths(params: {
   const isBigMatch = isDerby || Boolean(params.isCupMode) || grudgeInfo.active;
   const doctrineBigMatchFactor = isBigMatch ? 1 + doctrineFx.bigMatchEdge : 1.0;
 
-  // Divide out basic mentality counter already applied in computeUserStrength so we don't double-count
-  const rawBaseCounter = getTacticCounterBonus(activeTactic, oppTeam.tactic);
-  const netMatchupMul = matchup.tacticalMultiplier / rawBaseCounter;
+  // Scale full tactical matchup multiplier (mentality + shape counters + fit + analyst + manual edge)
+  const scaledMatchupMul = 1 + (matchup.tacticalMultiplier - 1) * 0.65;
+  const divisionTier = division.divisionTier ?? 1;
 
-  const applyBoost = (str: TeamStrength, isUser: boolean): TeamStrength => {
+  const applyBoost = (
+    str: TeamStrength & { avgMorale?: number },
+    isUser: boolean
+  ): TeamStrength => {
     if (!isUser) return str;
+    const moraleFactor = 1 + ((str.avgMorale ?? 78) - 78) * 0.0009;
     const prepAtt =
       1 +
-      ((prep?.attackBonus ?? 0) + tacticianLvl * 1.5 + headCoachLvl * 0.75) / 100 +
+      ((prep?.attackBonus ?? 0) * 0.4 + tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100 +
       setPieceEdge +
       specialistAttEdge +
-      dilemmaAttEdge +
-      campAttEdge;
+      dilemmaAttEdge * 0.75 +
+      campAttEdge * 0.8;
     const prepDef =
       1 +
-      ((prep?.defenseBonus ?? 0) + tacticianLvl * 1.5 + headCoachLvl * 0.75) / 100 +
+      ((prep?.defenseBonus ?? 0) * 0.4 + tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100 +
       analyticsEdge +
       captainDefEdge +
-      dilemmaDefEdge +
-      campDefEdge;
+      dilemmaDefEdge * 0.75 +
+      campDefEdge * 0.8;
     const prepCtrl =
       1 +
-      ((prep?.controlBonus ?? 0) + tacticianLvl * 1.5 + headCoachLvl * 0.75) / 100 +
+      ((prep?.controlBonus ?? 0) * 0.4 + tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100 +
       captainCtrlEdge +
-      campCtrlEdge;
-    const attack =
-      (str.attack + traitImpact.att) *
-        prepAtt *
-        condFactor *
-        cohesionFactor *
-        unitSyncFactor *
-        directivePrepFactor *
-        homePulseFactor *
-        doctrineBigMatchFactor *
-        lowTicketHomeBoost *
-        hofAuraFactor *
-        netMatchupMul +
-      (liveBoost?.attackDelta ?? 0);
-    const defense =
-      (str.defense + traitImpact.def) *
-        prepDef *
-        condFactor *
-        cohesionFactor *
-        unitSyncFactor *
-        directivePrepFactor *
-        homePulseFactor *
-        doctrineBigMatchFactor *
-        lowTicketHomeBoost *
-        hofAuraFactor *
-        netMatchupMul +
-      (liveBoost?.defenseDelta ?? 0);
-    const control =
-      (str.control + traitImpact.ctrl) *
-      prepCtrl *
+      campCtrlEdge * 0.8;
+    const sharedMul =
+      moraleFactor *
       condFactor *
       cohesionFactor *
       unitSyncFactor *
@@ -430,8 +491,25 @@ export function computeMatchTeamStrengths(params: {
       homePulseFactor *
       doctrineBigMatchFactor *
       hofAuraFactor *
-      netMatchupMul;
-    return { ...str, attack, defense, control, overall: (attack + defense + control) / 3 };
+      scaledMatchupMul;
+    const attMul = compressClubMultiplier(prepAtt * sharedMul * lowTicketHomeBoost);
+    const defMul = compressClubMultiplier(prepDef * sharedMul * lowTicketHomeBoost);
+    const ctrlMul = compressClubMultiplier(prepCtrl * sharedMul);
+
+    const attack =
+      (str.attack + traitImpact.att * 0.4) * attMul +
+      scaleLiveBoost(liveBoost?.attackDelta ?? 0);
+    const defense =
+      (str.defense + traitImpact.def * 0.4) * defMul +
+      scaleLiveBoost(liveBoost?.defenseDelta ?? 0);
+    const control = (str.control + traitImpact.ctrl * 0.4) * ctrlMul;
+    return {
+      attack,
+      defense,
+      control,
+      overall: (attack + defense + control) / 3,
+      paceModifier: str.paceModifier,
+    };
   };
 
   const homeStrength = applyBoost(
@@ -441,11 +519,10 @@ export function computeMatchTeamStrengths(params: {
           division.roster,
           activeStarterIds,
           activeTactic,
-          awayTeam.tactic,
           true,
           activeDetailed
         )
-      : computeAiStrength(homeTeam, activeTactic, true),
+      : computeAiStrength(sportId, homeTeam, oppDetailed, activeDetailed, true, divisionTier),
     homeTeam.isUser
   );
 
@@ -456,11 +533,10 @@ export function computeMatchTeamStrengths(params: {
           division.roster,
           activeStarterIds,
           activeTactic,
-          homeTeam.tactic,
           false,
           activeDetailed
         )
-      : computeAiStrength(awayTeam, activeTactic, false),
+      : computeAiStrength(sportId, awayTeam, oppDetailed, activeDetailed, false, divisionTier),
     awayTeam.isUser
   );
 
@@ -572,7 +648,7 @@ export function predictMatchProbability(params: {
 
   if (allowDraws) {
     const peakDraw = config.id === 'handball' ? 0.14 : 0.27;
-    const rawDraw = clamp(peakDraw * Math.exp(-Math.pow(delta / 11, 2)), 0.06, peakDraw);
+    const rawDraw = clamp(peakDraw * Math.exp(-Math.pow(delta / 13, 2)), 0.06, peakDraw);
     const nonDraw = 1 - rawDraw;
     winPct = Math.round(clamp(rawWinShare * nonDraw, 0.05, 0.9) * 100);
     drawPct = Math.round(rawDraw * 100);
@@ -783,7 +859,7 @@ function computeMatchPlayerRatings(
   userSide: 'home' | 'away',
   rng: Rng
 ): MatchPlayerRating[] {
-  const baseTeamRating = userWon ? 7.1 : userDrew ? 6.6 : 6.2;
+  const baseTeamRating = userWon ? 6.85 : userDrew ? 6.5 : 6.15;
   const rows: MatchPlayerRating[] = starters.map((a) => {
     const scoreInfo = scorerCounts.get(a.name);
     const goalsOrPoints = scoreInfo && scoreInfo.team === userSide ? scoreInfo.points : 0;
@@ -1098,6 +1174,19 @@ function simulateTimedPeriodsMatch(
   const scoreOptions = config.scoringModel.scoreOptions ?? [{ label: 'Goal', points: 1, weight: 1 }];
   const avgPace = (homeStrength.paceModifier + awayStrength.paceModifier) / 2;
 
+  // Per-sport possession & conversion sensitivity so alternating-possession sports stay realistic
+  // while football/hockey still allow earned 4-0 / 5-0 wins when outclassing or actively out-coaching rivals
+  const simCurve =
+    config.id === 'basketball'
+      ? { possSlope: 0.0025, possMin: 0.45, possMax: 0.55, scoreSlope: 0.0036, scoreMin: 0.58, scoreMax: 0.9 }
+      : config.id === 'handball'
+        ? { possSlope: 0.0025, possMin: 0.45, possMax: 0.55, scoreSlope: 0.0038, scoreMin: 0.55, scoreMax: 0.9 }
+        : config.id === 'water_polo'
+          ? { possSlope: 0.003, possMin: 0.44, possMax: 0.56, scoreSlope: 0.005, scoreMin: 0.28, scoreMax: 0.76 }
+          : config.id === 'ice_hockey'
+            ? { possSlope: 0.006, possMin: 0.38, possMax: 0.62, scoreSlope: 0.0052, scoreMin: 0.1, scoreMax: 0.56 }
+            : { possSlope: 0.0068, possMin: 0.36, possMax: 0.64, scoreSlope: 0.0086, scoreMin: 0.1, scoreMax: 0.68 };
+
   for (let p = 1; p <= config.periods; p++) {
     let pHome = 0;
     let pAway = 0;
@@ -1207,9 +1296,9 @@ function simulateTimedPeriodsMatch(
       }
 
       const homePossessionProb = clamp(
-        0.5 + (homeStrength.control - awayStrength.control) * 0.008,
-        0.34,
-        0.66
+        0.5 + (homeStrength.control - awayStrength.control) * simCurve.possSlope,
+        simCurve.possMin,
+        simCurve.possMax
       );
       const isHomeAttack = rng.chance(homePossessionProb);
       const att = isHomeAttack ? homeStrength.attack : awayStrength.attack;
@@ -1246,7 +1335,11 @@ function simulateTimedPeriodsMatch(
         });
       }
 
-      const scoreProb = clamp(baseChance + (att - def) * 0.009, 0.08, 0.85);
+      const scoreProb = clamp(
+        baseChance + (att - def) * simCurve.scoreSlope,
+        simCurve.scoreMin,
+        simCurve.scoreMax
+      );
       if (isHomeAttack) {
         homeChances += 1;
         homeXg += scoreProb;
@@ -1474,7 +1567,11 @@ function simulateTimedPeriodsMatch(
   });
 
   const totalChances = Math.max(1, homeChances + awayChances);
-  const ctrlShare = clamp(0.5 + (homeStrength.control - awayStrength.control) * 0.008, 0.34, 0.66);
+  const ctrlShare = clamp(
+    0.5 + (homeStrength.control - awayStrength.control) * simCurve.possSlope,
+    simCurve.possMin,
+    simCurve.possMax
+  );
   const homePossession = clamp(Math.round((ctrlShare * 0.65 + (homeChances / totalChances) * 0.35) * 100), 32, 68);
 
   return {
@@ -1536,9 +1633,9 @@ function simulateSetsMatch(
   });
 
   const rallyHomeProb = clamp(
-    0.5 + (homeStrength.overall - awayStrength.overall) * 0.0085,
-    0.34,
-    0.66
+    0.5 + (homeStrength.overall - awayStrength.overall) * 0.0032,
+    0.41,
+    0.59
   );
 
   while (homeSets < setsToWin && awaySets < setsToWin && setNumber < setsToWin * 2 - 1) {
@@ -1740,10 +1837,16 @@ function simulateClubTieMatch(
     }),
   });
 
+  const avgStarterOvr =
+    starters.length > 0
+      ? starters.reduce((sum, a) => sum + a.overall, 0) / starters.length
+      : 60;
+
   for (let r = 0; r < rubbersCount; r++) {
     const label = rubberLabels[r] ?? `Rubber ${r + 1}`;
     const userAthlete = starters[r % Math.max(1, starters.length)];
-    const userBoost = userAthlete ? (userAthlete.overall - 60) * 0.006 : 0;
+    // Zero-sum per-rubber star variance: top singles ace has an edge while deeper rubbers stay competitive
+    const userBoost = userAthlete ? (userAthlete.overall - avgStarterOvr) * 0.005 : 0;
 
     const baseProb = clamp(
       0.5 +
