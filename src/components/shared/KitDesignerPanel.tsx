@@ -160,7 +160,7 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
           </span>
         </div>
 
-        <div className="fm-scroll-pane min-h-0 space-y-2.5 pr-1 text-xs">
+        <div className="fm-scroll-pane min-h-0 space-y-2.5 px-1.5 py-1 text-xs">
           {/* Pattern Picker */}
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1 font-bold text-slate-200">
@@ -189,7 +189,7 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
           <div className="grid grid-cols-2 gap-2.5">
             <div className="space-y-1">
               <span className="block font-bold text-slate-200">Primary Base</span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5 p-0.5">
                 {KIT_COLOR_SWATCHES.map((hex) => (
                   <button
                     key={`p_${hex}`}
@@ -207,7 +207,7 @@ export const KitDesignerPanel: React.FC<KitDesignerPanelProps> = ({ club, onSave
 
             <div className="space-y-1">
               <span className="block font-bold text-slate-200">Pattern Trim</span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5 p-0.5">
                 {KIT_COLOR_SWATCHES.map((hex) => (
                   <button
                     key={`s_${hex}`}
