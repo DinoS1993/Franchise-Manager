@@ -338,9 +338,9 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
       {(() => {
         const cardTheme = resolveAthleteCardTheme(athlete);
         return (
-          <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-1 sm:px-5 sm:py-1.5 [@media(max-height:540px)]:py-0.5">
+          <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-2 sm:px-5 sm:py-3 [@media(max-height:540px)]:py-1.5">
             <aside
-              className={`pointer-events-auto relative max-h-full w-full max-w-[300px] overflow-hidden rounded-2xl border p-2.5 sm:max-w-[314px] sm:p-3 [@media(max-height:540px)]:max-w-[296px] [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2 ${cardTheme.borderClass}`}
+              className={`pointer-events-auto relative flex max-h-full w-full max-w-[324px] flex-col justify-between gap-2.5 overflow-hidden rounded-2xl border p-3.5 sm:max-w-[344px] sm:gap-3 sm:p-4 [@media(min-height:600px)]:min-h-[410px] [@media(max-height:540px)]:h-full [@media(max-height:540px)]:max-h-[348px] [@media(max-height:540px)]:max-w-[320px] [@media(max-height:540px)]:gap-1.5 [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2.5 ${cardTheme.borderClass}`}
               style={{ background: cardTheme.cardBg }}
             >
               {/* Geometric tier foil texture & animated metallic sweep */}
@@ -371,8 +371,8 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               )}
 
               {/* Club + Signing Headline Header */}
-              <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/10 pb-1.5 [@media(max-height:540px)]:pb-1">
-                <div className="flex min-w-0 items-center gap-2">
+              <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/10 pb-2 [@media(max-height:540px)]:pb-1.5">
+                <div className="flex min-w-0 items-center gap-2.5">
                   <ClubShield
                     shortCode={club.shortCode}
                     primaryColor={club.primaryColor}
@@ -382,51 +382,51 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                   />
                   <div className="min-w-0">
                     <p
-                      className="truncate text-[9px] font-black uppercase tracking-[0.15em]"
+                      className="truncate text-[9.5px] font-black uppercase tracking-[0.15em]"
                       style={{ color: cardTheme.accentHex }}
                     >
                       {payload.sourceLabel}
                     </p>
-                    <p className="truncate text-[11px] font-bold text-white">{club.name}</p>
+                    <p className="truncate text-xs font-bold text-white">{club.name}</p>
                   </div>
                 </div>
-                <span className="shrink-0 rounded-md border border-white/15 bg-slate-950/75 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                <span className="shrink-0 rounded-md border border-white/15 bg-slate-950/75 px-2 py-0.5 font-mono text-xs font-black text-white">
                   #{athlete.jerseyNumber ?? 10}
                 </span>
               </div>
 
               {/* Athlete Portrait + Name + Nationality + Tier & Prodigy Badges */}
-              <div className="relative z-10 mt-2 flex items-center gap-2 [@media(max-height:540px)]:mt-1">
+              <div className="relative z-10 flex items-center gap-2.5">
                 <AthletePortrait
                   athlete={athlete}
                   clubPrimary={club.primaryColor}
                   clubSecondary={club.secondaryColor}
                   size="md"
                 />
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[12.5px]">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[13.5px]">
                     {athlete.name}
                   </h2>
-                  <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-300 [@media(max-height:540px)]:text-[9.5px]">
+                  <p className="truncate text-[10.5px] font-semibold text-slate-300 [@media(max-height:540px)]:text-[10px]">
                     {getCountryFlag(origin.nationality)} {origin.countryName} · {athlete.position} · Age{' '}
                     {athlete.age}
                   </p>
-                  <div className="mt-1 flex flex-nowrap items-center gap-1 overflow-hidden">
-                    <span className="shrink-0 rounded bg-white/10 px-1 py-0.5 text-[8px] font-bold uppercase leading-none text-cyan-200">
+                  <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden pt-0.5">
+                    <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[8.5px] font-bold uppercase leading-none text-cyan-200">
                       {sportConfig.shortName}
                     </span>
                     <span
-                      className={`shrink-0 rounded border px-1 py-0.5 text-[8px] font-black uppercase leading-none ${cardTheme.tierBadgeClass}`}
+                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[8.5px] font-black uppercase leading-none ${cardTheme.tierBadgeClass}`}
                     >
                       {cardTheme.showCrown ? '👑 ' : ''}
                       {rarity.label}
                     </span>
                     {cardTheme.isProdigy && (
-                      <span className="shrink-0 rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase leading-none text-fuchsia-100">
+                      <span className="shrink-0 rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1.5 py-0.5 text-[8.5px] font-black uppercase leading-none text-fuchsia-100">
                         ★ Prodigy
                       </span>
                     )}
-                    <span className="truncate text-[9.5px] font-bold leading-none text-amber-300">
+                    <span className="truncate text-[10px] font-bold leading-none text-amber-300">
                       {formatStars(computeStarRating(athlete.overall))}
                     </span>
                   </div>
@@ -434,95 +434,95 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               </div>
 
               {/* Live Roll-Up OVR & POT Gauges */}
-              <div className="relative z-10 mt-2 grid grid-cols-2 gap-1.5 [@media(max-height:540px)]:mt-1">
+              <div className="relative z-10 grid grid-cols-2 gap-2">
                 <div
-                  className="rounded-lg border px-2 py-1 text-center [@media(max-height:540px)]:py-0.5"
+                  className="rounded-xl border px-2.5 py-1.5 text-center [@media(max-height:540px)]:rounded-lg [@media(max-height:540px)]:py-1"
                   style={{
                     borderColor: `${cardTheme.accentHex}66`,
                     background: 'rgba(2, 6, 23, 0.72)',
                   }}
                 >
                   <div
-                    className="text-[8.5px] font-bold uppercase tracking-widest"
+                    className="text-[9px] font-bold uppercase tracking-widest"
                     style={{ color: cardTheme.accentHex }}
                   >
                     Overall
                   </div>
                   <div
-                    className={`text-xl font-black leading-tight sm:text-2xl [@media(max-height:540px)]:text-base ${cardTheme.ovrTextClass}`}
+                    className={`text-2xl font-black leading-tight sm:text-[26px] [@media(max-height:540px)]:text-xl ${cardTheme.ovrTextClass}`}
                   >
                     {shownOvr}
                   </div>
                 </div>
-                <div className="rounded-lg border border-cyan-400/35 bg-slate-950/75 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
-                  <div className="text-[8.5px] font-bold uppercase tracking-widest text-cyan-200/90">
+                <div className="rounded-xl border border-cyan-400/35 bg-slate-950/75 px-2.5 py-1.5 text-center [@media(max-height:540px)]:rounded-lg [@media(max-height:540px)]:py-1">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-cyan-200/90">
                     Potential
                   </div>
-                  <div className="text-xl font-black leading-tight text-cyan-300 sm:text-2xl [@media(max-height:540px)]:text-base">
+                  <div className="text-2xl font-black leading-tight text-cyan-300 sm:text-[26px] [@media(max-height:540px)]:text-xl">
                     {shownPot}
                   </div>
                 </div>
               </div>
 
-              {/* Live Highlighted Scouting Attribute Bars (2x2 compact grid on landscape phones!) */}
-              <div className="relative z-10 mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1 [@media(max-height:540px)]:gap-y-1">
-            {statRows.map((stat) => {
-              const hasStarted = elapsedMs >= stat.delayMs;
-              const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 720));
-              const animatedVal = Math.round(stat.value * barProgress);
-              const isPeak = stat.value === peakStatValue && barProgress > 0.8;
-              return (
-                <div key={stat.key}>
-                  <div className="flex items-center justify-between text-[10px] [@media(max-height:540px)]:text-[9.5px]">
-                    <span className={`font-bold ${isPeak ? 'text-amber-300' : 'text-slate-300'}`}>
-                      {stat.label}
-                      {isPeak ? ' ★' : ''}
-                    </span>
-                    <span className="font-mono font-black text-white">
-                      {hasStarted ? animatedVal : '--'}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/10 [@media(max-height:540px)]:h-1">
-                    <div
-                      className={`h-full rounded-full bg-gradient-to-r ${stat.barColor} transition-[width] duration-100`}
-                      style={{ width: `${hasStarted ? Math.min(100, animatedVal) : 0}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+              {/* Live Highlighted Scouting Attribute Bars (2x2 on landscape phones, 1-col on tall screens) */}
+              <div className="relative z-10 grid grid-cols-2 gap-x-3 gap-y-2 [@media(min-height:600px)]:grid-cols-1 [@media(max-height:540px)]:gap-y-1.5">
+                {statRows.map((stat) => {
+                  const hasStarted = elapsedMs >= stat.delayMs;
+                  const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 720));
+                  const animatedVal = Math.round(stat.value * barProgress);
+                  const isPeak = stat.value === peakStatValue && barProgress > 0.8;
+                  return (
+                    <div key={stat.key}>
+                      <div className="flex items-center justify-between text-[10.5px] [@media(max-height:540px)]:text-[10px]">
+                        <span className={`font-bold ${isPeak ? 'text-amber-300' : 'text-slate-200'}`}>
+                          {stat.label}
+                          {isPeak ? ' ★' : ''}
+                        </span>
+                        <span className="font-mono font-black text-white">
+                          {hasStarted ? animatedVal : '--'}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className={`h-full rounded-full bg-gradient-to-r ${stat.barColor} transition-[width] duration-100`}
+                          style={{ width: `${hasStarted ? Math.min(100, animatedVal) : 0}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
 
-          {/* Special Ability, Personality & Contract Fee Badges */}
-          <div className="relative z-10 mt-2 flex flex-nowrap items-center gap-1 overflow-hidden border-t border-white/10 pt-1.5 text-[9px] [@media(max-height:540px)]:mt-1 [@media(max-height:540px)]:pt-1">
-            {specialMeta && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/45 bg-amber-500/20 px-1.5 py-0.5 font-extrabold leading-none text-amber-200">
-                <Award className="h-2.5 w-2.5 shrink-0" />
-                <span className="truncate">{specialMeta.label}</span>
-              </span>
-            )}
-            {athlete.personality && (
-              <span className="inline-flex min-w-0 items-center gap-0.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-1.5 py-0.5 font-bold leading-none text-cyan-200">
-                <Star className="h-2.5 w-2.5 shrink-0" />
-                <span className="truncate">{athlete.personality}</span>
-              </span>
-            )}
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 font-bold leading-none text-emerald-200">
-              <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
-              {payload.feeLabel || formatCurrency(athlete.marketValue, true)}
-            </span>
-          </div>
+              {/* Special Ability, Personality & Contract Fee Badges */}
+              <div className="relative z-10 flex flex-nowrap items-center gap-1.5 overflow-hidden border-t border-white/10 pt-2 text-[9.5px] [@media(max-height:540px)]:pt-1.5">
+                {specialMeta && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/45 bg-amber-500/20 px-2 py-0.5 font-extrabold leading-none text-amber-200">
+                    <Award className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">{specialMeta.label}</span>
+                  </span>
+                )}
+                {athlete.personality && (
+                  <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2 py-0.5 font-bold leading-none text-cyan-200">
+                    <Star className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">{athlete.personality}</span>
+                  </span>
+                )}
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-bold leading-none text-emerald-200">
+                  <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
+                  {payload.feeLabel || formatCurrency(athlete.marketValue, true)}
+                </span>
+              </div>
 
-          {act === 3 && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="relative z-10 mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:mt-1 [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[10px]"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Welcome to the Squad</span>
-            </button>
-          )}
+              {act === 3 && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="relative z-10 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:py-1.5 [@media(max-height:540px)]:text-[10.5px]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Welcome to the Squad</span>
+                </button>
+              )}
             </aside>
           </div>
         );
