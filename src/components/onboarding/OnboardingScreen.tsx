@@ -402,7 +402,7 @@ export const OnboardingScreen: React.FC = () => {
                         />
                       </label>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5 px-1.5 py-1">
                       {COLOR_SWATCHES.map((hex) => (
                         <button
                           key={`p-${hex}`}
@@ -436,7 +436,7 @@ export const OnboardingScreen: React.FC = () => {
                         />
                       </label>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5 px-1.5 py-1">
                       {COLOR_SWATCHES.map((hex) => (
                         <button
                           key={`s-${hex}`}
@@ -580,7 +580,7 @@ export const OnboardingScreen: React.FC = () => {
                       >
                         {t('onboarding.emblemAccent')}
                       </span>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1.5 px-1.5 py-1">
                         {ACCENT_SWATCHES.map((hex) => (
                           <button
                             key={`a-${hex}`}
