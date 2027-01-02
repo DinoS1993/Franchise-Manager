@@ -1957,13 +1957,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         key={pillar.id}
                         className="flex flex-col gap-1.5 rounded-xl border border-slate-800 bg-[#0d1930]/95 p-2.5"
                       >
-                        <div>
+                        <div className="shrink-0">
                           <p className={`inline-block rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${pillar.accentClass}`}>
                             {pillar.title}
                           </p>
-                          <p className="mt-1 text-[9.5px] text-slate-400">{pillar.subtitle}</p>
+                          <p className="mt-1 min-h-[26px] text-[9.5px] leading-snug text-slate-400">
+                            {pillar.subtitle}
+                          </p>
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="grid flex-1 grid-rows-3 gap-1.5">
                           {pillar.perks.map((perkId) => {
                             const perk = DOCTRINE_PERKS[perkId];
                             const unlocked = doctrineProgress.unlockedPerks.includes(perkId);
@@ -1971,23 +1973,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             return (
                               <div
                                 key={perkId}
-                                className={`rounded-lg border p-2 ${
+                                className={`flex flex-col justify-between rounded-lg border p-2 ${
                                   unlocked
                                     ? 'border-emerald-400/50 bg-emerald-500/12'
                                     : 'border-slate-800 bg-slate-950/75'
                                 }`}
                               >
-                                <div className="space-y-0.5">
-                                  <p className="text-[11px] font-extrabold leading-tight text-white">
-                                    {perk.title}
+                                <div>
+                                  <div className="space-y-0.5">
+                                    <p className="text-[11px] font-extrabold leading-tight text-white">
+                                      {perk.title}
+                                    </p>
+                                    <span className="inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[9px] font-bold leading-none text-emerald-300 ring-1 ring-emerald-400/25">
+                                      {perk.shortEffect}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-[9.5px] leading-snug text-slate-300">
+                                    {perk.description}
                                   </p>
-                                  <span className="inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[9px] font-bold leading-none text-emerald-300 ring-1 ring-emerald-400/25">
-                                    {perk.shortEffect}
-                                  </span>
                                 </div>
-                                <p className="mt-0.5 text-[9.5px] leading-snug text-slate-300">
-                                  {perk.description}
-                                </p>
                                 <div className="mt-1.5">
                                   {unlocked ? (
                                     <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold uppercase text-emerald-300">
