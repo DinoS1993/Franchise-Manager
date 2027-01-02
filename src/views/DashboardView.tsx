@@ -1804,13 +1804,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         Tier {dynasty.current.tier}/10
                       </span>
                       <span
-                        className={`rounded-md border px-2 py-0.5 font-mono-num text-[10px] font-extrabold ${
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono-num text-[10px] font-extrabold ${
                           doctrineProgress.availablePoints > 0
-                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            ? 'border-rose-400/80 bg-rose-500/20 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.3)] ring-1 ring-rose-500/45'
                             : 'border-slate-700 bg-slate-900 text-slate-300'
                         }`}
                       >
-                        {doctrineProgress.availablePoints} Doctrine Pt{doctrineProgress.availablePoints === 1 ? '' : 's'} Available
+                        {doctrineProgress.availablePoints > 0 && (
+                          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]" />
+                        )}
+                        <span>
+                          {doctrineProgress.availablePoints} Doctrine Pt{doctrineProgress.availablePoints === 1 ? '' : 's'} Available
+                        </span>
                       </span>
                       <span className="rounded-md border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
                         {doctrineProgress.spentPoints}/9 Active
@@ -1900,25 +1905,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
 
                 {/* President's Doctrine — 3-Column Executive Philosophy Grid */}
-                <div className="rounded-xl border border-cyan-400/35 bg-[#0a1529]/95 p-3">
+                <div
+                  className={`rounded-xl border bg-[#0a1529]/95 p-3 transition-colors ${
+                    doctrineProgress.availablePoints > 0
+                      ? 'border-rose-400/65 shadow-[0_0_20px_rgba(244,63,94,0.16)] ring-1 ring-rose-500/30'
+                      : 'border-cyan-400/35'
+                  }`}
+                >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-white sm:text-base">
-                        President&apos;s Doctrine
-                      </h3>
+                      <div className="flex items-center gap-1.5">
+                        {doctrineProgress.availablePoints > 0 && (
+                          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]" />
+                        )}
+                        <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-white sm:text-base">
+                          President&apos;s Doctrine
+                        </h3>
+                      </div>
                       <p className="text-[10.5px] text-slate-300">
                         Each new Dynasty Tier grants +1 free Doctrine Point for permanent club-wide executive perks.
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-bold">
                       <span
-                        className={`rounded-lg border px-2 py-0.5 ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 ${
                           doctrineProgress.availablePoints > 0
-                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            ? 'border-rose-400/80 bg-rose-500/20 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.3)] ring-1 ring-rose-500/45'
                             : 'border-slate-700 bg-slate-900 text-slate-300'
                         }`}
                       >
-                        {doctrineProgress.availablePoints} Pt{doctrineProgress.availablePoints === 1 ? '' : 's'} Available
+                        {doctrineProgress.availablePoints > 0 && (
+                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                            {doctrineProgress.availablePoints}
+                          </span>
+                        )}
+                        <span>
+                          {doctrineProgress.availablePoints > 0
+                            ? `Pt${doctrineProgress.availablePoints === 1 ? '' : 's'} Available`
+                            : '0 Pts Available'}
+                        </span>
                       </span>
                       <span className="rounded-lg border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-sky-200">
                         {doctrineProgress.spentPoints}/9 Active
