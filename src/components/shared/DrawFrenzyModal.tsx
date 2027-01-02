@@ -31,6 +31,7 @@ interface DrawFrenzyModalProps {
     opts?: { spentExtraTicketTokens?: number; spentRescueTokens?: number }
   ) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 const EMPTY_STASH: DrawFrenzyStash = {
@@ -46,6 +47,7 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
   now,
   onCollect,
   onClose,
+  embedded = false,
 }) => {
   const freeAvailable = useMemo(
     () => canPlayFreeDrawFrenzy(franchise, now),
@@ -112,7 +114,12 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
         spentExtraTicketTokens: spentTicketTokens,
         spentRescueTokens: spentRescueTokens + DRAW_FRENZY_RESCUE_TOKENS,
       });
-      onClose();
+      if (embedded) {
+        setStarted(false);
+        setStash(EMPTY_STASH);
+      } else {
+        onClose();
+      }
     }
   };
 
@@ -122,7 +129,14 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
       spentExtraTicketTokens: spentTicketTokens,
       spentRescueTokens: spentRescueTokens,
     });
-    onClose();
+    if (embedded) {
+      setStarted(false);
+      setStash(EMPTY_STASH);
+      setPickedIdx(null);
+      setRound(1);
+    } else {
+      onClose();
+    }
   };
 
   const handleAcceptBust = () => {
@@ -131,7 +145,15 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
       spentExtraTicketTokens: spentTicketTokens,
       spentRescueTokens: spentRescueTokens,
     });
-    onClose();
+    if (embedded) {
+      setStarted(false);
+      setStash(EMPTY_STASH);
+      setBusted(false);
+      setPickedIdx(null);
+      setRound(1);
+    } else {
+      onClose();
+    }
   };
 
   const hasLoot =
@@ -141,73 +163,43 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
     stash.moralePacks > 0 ||
     stash.passXp > 0;
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Daily Draw Frenzy Mini-Event"
-    >
-      <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-b from-[#132242] to-[#091326] shadow-2xl">
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-2.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300">
-              <Gift className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                Daily Risk-Reward Ladder · 8 Rounds
-              </p>
-              <h2 className="font-display text-xl font-extrabold uppercase text-white">
-                Draw Frenzy
-              </h2>
-            </div>
+  const body = (
+    <div className="fm-scroll-pane min-h-0 flex-1 space-y-3 p-4">
+      {!started ? (
+        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/75 p-5 text-center">
+          <Sparkles className="mx-auto h-8 w-8 text-amber-400" />
+          <div>
+            <p className="text-base font-extrabold text-white">
+              Today&apos;s Free Draw Vault Already Played!
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              Come back tomorrow for your free daily run, or unlock an extra run right now for{' '}
+              <strong className="text-amber-300">{DRAW_FRENZY_EXTRA_TICKET_TOKENS} Club Tokens</strong>.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={started && hasLoot && !busted ? handleCashOut : onClose}
-            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white"
-            aria-label="Close Draw Frenzy"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex justify-center gap-2">
+            <button
+              type="button"
+              disabled={availableTokens < DRAW_FRENZY_EXTRA_TICKET_TOKENS}
+              onClick={handleStartExtraTicket}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
+            >
+              <Coins className="h-4 w-4" />
+              <span>Play Extra Run ({DRAW_FRENZY_EXTRA_TICKET_TOKENS}T)</span>
+            </button>
+            {!embedded && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-300 hover:text-white"
+              >
+                Close
+              </button>
+            )}
+          </div>
         </div>
-
-        <div className="fm-scroll-pane min-h-0 flex-1 space-y-3 p-4">
-          {!started ? (
-            <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/75 p-5 text-center">
-              <Sparkles className="mx-auto h-8 w-8 text-amber-400" />
-              <div>
-                <p className="text-base font-extrabold text-white">
-                  Today&apos;s Free Draw Frenzy Already Played!
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Come back tomorrow for your free daily run, or unlock an extra run right now for{' '}
-                  <strong className="text-amber-300">{DRAW_FRENZY_EXTRA_TICKET_TOKENS} Club Tokens</strong>.
-                </p>
-              </div>
-              <div className="flex justify-center gap-2">
-                <button
-                  type="button"
-                  disabled={availableTokens < DRAW_FRENZY_EXTRA_TICKET_TOKENS}
-                  onClick={handleStartExtraTicket}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500"
-                >
-                  <Coins className="h-4 w-4" />
-                  <span>Play Extra Run ({DRAW_FRENZY_EXTRA_TICKET_TOKENS}T)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-300 hover:text-white"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
+      ) : (
+        <>
               {/* Round Progress + Accumulated Stash */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 px-4 py-3 text-xs">
                 <div>
@@ -343,7 +335,44 @@ export const DrawFrenzyModal: React.FC<DrawFrenzyModalProps> = ({
               )}
             </>
           )}
+    </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Daily Draw Frenzy Mini-Event"
+    >
+      <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-b from-[#132242] to-[#091326] shadow-2xl">
+        {/* Header */}
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300">
+              <Gift className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                Daily Risk-Reward Ladder · 8 Rounds
+              </p>
+              <h2 className="font-display text-xl font-extrabold uppercase text-white">
+                Draw Frenzy
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={started && hasLoot && !busted ? handleCashOut : onClose}
+            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white"
+            aria-label="Close Draw Frenzy"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
+        {body}
       </div>
     </div>
   );

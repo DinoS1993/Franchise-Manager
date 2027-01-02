@@ -49,7 +49,6 @@ import {
   canClaimSponsor,
   checkSportUnlock,
   generateSponsorOffers,
-  SPONSOR_TIERS,
 } from '../engine/economy';
 import { FACILITY_SPECS } from '../engine/facilities';
 import {
@@ -77,11 +76,11 @@ import { AthleteCard } from '../components/shared/AthleteCard';
 import { AthletePortrait } from '../components/shared/AthletePortrait';
 import { resolveAthleteCardTheme } from '../components/shared/athleteCardThemes';
 import { ClubShield } from '../components/shared/ClubShield';
-import { DrawFrenzyModal } from '../components/shared/DrawFrenzyModal';
 import { KitDesignerPanel } from '../components/shared/KitDesignerPanel';
 import { ManagerDilemmaCard } from '../components/shared/ManagerDilemmaCard';
 import { MatchOddsBar } from '../components/shared/MatchOddsBar';
 import { useCompactLandscape } from '../components/shared/PagerBar';
+import { RewardsHubModal } from '../components/shared/RewardsHubModal';
 import { SponsorLogo } from '../components/shared/SponsorLogo';
 import { SportPills } from '../components/shared/SportPills';
 import { TrophyAndAchievementsPanel } from '../components/shared/TrophyAndAchievementsPanel';
@@ -93,10 +92,10 @@ interface DashboardViewProps {
   openDynastySignal?: number;
 }
 
-type HqTab = 'overview' | 'quests' | 'expand' | 'inbox' | 'operations' | 'dynasty';
+type HqTab = 'overview' | 'inbox' | 'operations' | 'dynasty' | 'expand';
 type OpsSubPage = 'staff' | 'commercial' | 'kits';
-type DynastySubPage = 'trophies' | 'achievements' | 'rank' | 'records';
-type InboxSubPage = 'mail' | 'board' | 'dilemma';
+type DynastySubPage = 'trophies' | 'rank' | 'achievements' | 'records';
+type InboxSubPage = 'dilemma' | 'mail' | 'board';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
@@ -142,7 +141,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [dynastySubPage, setDynastySubPage] = useState<DynastySubPage>('trophies');
   const [recordsRightTab, setRecordsRightTab] = useState<'hof' | 'rivalries' | 'honors'>('hof');
   const [inboxSubPage, setInboxSubPage] = useState<InboxSubPage>('mail');
-  const [drawFrenzyOpen, setDrawFrenzyOpen] = useState(false);
+  const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
 
   useEffect(() => {
     if (openDynastySignal > 0) {
@@ -150,7 +149,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   }, [openDynastySignal]);
 
-  const questsList = franchise?.daily?.quests ?? [];
   const lockedSports = franchise
     ? SPORT_ORDER.filter((id) => !franchise.unlockedSports.includes(id))
     : [];
@@ -171,7 +169,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const sponsorReady = canClaimSponsor(franchise.sponsor, now);
   const sponsorCountdown = Math.max(0, franchise.sponsor.nextClaimAt - now);
-  const nextSponsorTier = SPONSOR_TIERS[franchise.sponsor.tierIndex + 1];
 
   const unlockableReadyCount = lockedSports.filter(
     (id) => checkSportUnlock(franchise, id, now).canUnlock
@@ -179,7 +176,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const dynasty = getDynastyRank(franchise);
   const staff = franchise.staff ?? createInitialStaff();
-  const trophies = franchise.trophies ?? [];
   const cabinetSlots = buildTrophyCabinetSlots(franchise);
   const unlockedTrophyTypes = cabinetSlots.filter((s) => s.unlocked).length;
   const unreadCount = inbox.filter((m) => !m.read).length;
@@ -198,6 +194,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const starCaptain = [...activeDivision.roster].sort((a, b) => b.overall - a.overall)[0];
   const frenzyFree = canPlayFreeDrawFrenzy(franchise, now);
+  const rewardsBadgeCount =
+    (!franchise.daily.loginClaimed ? 1 : 0) + claimableQuestsCount + (frenzyFree ? 1 : 0);
   const pulse = resolveSupporterPulse(franchise, now);
   const activeSurge = getSocietySurgeModifiers(franchise, franchise.activeSportId, now);
   const nextGrudge = oppReport
@@ -426,7 +424,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setHqTab('dynasty')}
+                      onClick={() => {
+                        setDynastySubPage('trophies');
+                        setHqTab('dynasty');
+                      }}
                       className="flex min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-slate-950/60 px-2 py-0.5 text-left transition hover:border-amber-400/45 sm:py-1"
                     >
                       <span className="truncate text-[7.5px] font-bold uppercase tracking-wider text-slate-400 sm:text-[8px]">
@@ -434,10 +435,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </span>
                       <div className="mt-0.5 flex items-baseline gap-1">
                         <span className="font-mono-num text-xs font-black leading-none text-amber-200 sm:text-sm">
-                          {trophies.length}
+                          {`${unlockedTrophyTypes}/${cabinetSlots.length}`}
                         </span>
                         <span className="truncate text-[8.5px] font-bold text-slate-300 sm:text-[9px]">
-                          {`${unlockedTrophyTypes}/17 Cups`}
+                          Cups
                         </span>
                       </div>
                     </button>
@@ -719,80 +720,92 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             )}
 
-            {/* Primary Play Match CTA (Burnt-Orange / Emerald Season Claim) */}
-            {activeDivision.pendingSeasonSummary ? (
-              <button
-                type="button"
-                onClick={() => advanceSeason(franchise.activeSportId)}
-                className="mlbb-tile relative w-[195px] shrink-0 overflow-hidden border-emerald-200 bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500 px-3 py-1.5 text-left shadow-[0_8px_22px_rgba(16,185,129,0.38)] sm:w-[230px] lg:w-[260px]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-[9px] font-black uppercase tracking-wider text-slate-950/80">
-                      {`Season ${activeDivision.season} Complete!`}
-                    </p>
-                    <p className="truncate font-display text-base font-black uppercase leading-tight text-slate-950 sm:text-lg">
-                      {`Claim Trophy & S${activeDivision.season + 1}`}
-                    </p>
-                  </div>
-                  <Sparkles className="h-5 w-5 shrink-0 text-slate-950" />
-                </div>
-              </button>
-            ) : nextWaitMs > 0 ? (
-              <button
-                type="button"
-                onClick={() => playMatch(franchise.activeSportId, true)}
-                className="mlbb-tile relative w-[195px] shrink-0 overflow-hidden border-orange-200 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 px-3 py-1.5 text-left shadow-[0_8px_20px_rgba(234,88,12,0.4)] sm:w-[230px] lg:w-[260px]"
-              >
-                <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent" />
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-slate-950/90">
-                      <Clock className="h-3 w-3 shrink-0" />
-                      <span className="truncate font-mono-num">
-                        {`R${activeDivision.currentRound}/${totalRounds} · ${formatCountdown(nextWaitMs)}`}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 truncate font-display text-base font-black uppercase leading-none text-white drop-shadow-sm sm:text-lg">
-                      Play Match Now
-                    </p>
-                    <p className="mt-0.5 truncate text-[9px] font-bold text-slate-950/85">
-                      {`Express · ${EXPRESS_MATCH_TOKEN_COST} Tokens`}
-                    </p>
-                  </div>
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-950/20 text-white">
-                    <Coins className="h-4 w-4" />
-                  </div>
-                </div>
-              </button>
-            ) : (
-              <button
-                id="play-active-match-btn"
-                type="button"
-                onClick={() => playMatch(franchise.activeSportId)}
-                className="mlbb-tile relative w-[195px] shrink-0 overflow-hidden border-orange-300/90 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 px-3 py-1.5 text-left shadow-[0_8px_24px_rgba(234,88,12,0.45)] sm:w-[230px] lg:w-[260px]"
-              >
-                <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-[9px] font-black uppercase tracking-wider text-slate-950/85">
-                      {`${activeConfig.shortName} · R${activeDivision.currentRound}/${totalRounds}`}
-                    </p>
-                    <p className="mt-0.5 truncate font-display text-base font-black uppercase leading-none tracking-wide text-slate-950 sm:text-lg">
-                      Play Match
-                    </p>
-                    {oppReport && (
-                      <p className="mt-0.5 truncate text-[9px] font-bold text-slate-950/80">
-                        vs {oppReport.opponentName}
+            {/* Primary Play Match CTA + Compact Scrimmage Secondary Action */}
+            <div className="flex w-[195px] shrink-0 flex-col gap-1 sm:w-[230px] lg:w-[260px]">
+              {activeDivision.pendingSeasonSummary ? (
+                <button
+                  type="button"
+                  onClick={() => advanceSeason(franchise.activeSportId)}
+                  className="mlbb-tile relative w-full overflow-hidden border-emerald-200 bg-gradient-to-r from-emerald-400 via-teal-400 to-green-500 px-3 py-1.5 text-left shadow-[0_8px_22px_rgba(16,185,129,0.38)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[9px] font-black uppercase tracking-wider text-slate-950/80">
+                        {`Season ${activeDivision.season} Complete!`}
                       </p>
-                    )}
+                      <p className="truncate font-display text-base font-black uppercase leading-tight text-slate-950 sm:text-lg">
+                        {`Claim Trophy & S${activeDivision.season + 1}`}
+                      </p>
+                    </div>
+                    <Sparkles className="h-5 w-5 shrink-0 text-slate-950" />
                   </div>
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-950/20 text-slate-950">
-                    <Play className="h-4 w-4 fill-current" />
+                </button>
+              ) : nextWaitMs > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => playMatch(franchise.activeSportId, true)}
+                  className="mlbb-tile relative w-full overflow-hidden border-orange-200 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 px-3 py-1.5 text-left shadow-[0_8px_20px_rgba(234,88,12,0.4)]"
+                >
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-slate-950/90">
+                        <Clock className="h-3 w-3 shrink-0" />
+                        <span className="truncate font-mono-num">
+                          {`R${activeDivision.currentRound}/${totalRounds} · ${formatCountdown(nextWaitMs)}`}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate font-display text-base font-black uppercase leading-none text-white drop-shadow-sm sm:text-lg">
+                        Play Match Now
+                      </p>
+                      <p className="mt-0.5 truncate text-[9px] font-bold text-slate-950/85">
+                        {`Express · ${EXPRESS_MATCH_TOKEN_COST} Tokens`}
+                      </p>
+                    </div>
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-950/20 text-white">
+                      <Coins className="h-4 w-4" />
+                    </div>
                   </div>
-                </div>
+                </button>
+              ) : (
+                <button
+                  id="play-active-match-btn"
+                  type="button"
+                  onClick={() => playMatch(franchise.activeSportId)}
+                  className="mlbb-tile relative w-full overflow-hidden border-orange-300/90 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 px-3 py-1.5 text-left shadow-[0_8px_24px_rgba(234,88,12,0.45)]"
+                >
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[9px] font-black uppercase tracking-wider text-slate-950/85">
+                        {`${activeConfig.shortName} · R${activeDivision.currentRound}/${totalRounds}`}
+                      </p>
+                      <p className="mt-0.5 truncate font-display text-base font-black uppercase leading-none tracking-wide text-slate-950 sm:text-lg">
+                        Play Match
+                      </p>
+                      {oppReport && (
+                        <p className="mt-0.5 truncate text-[9px] font-bold text-slate-950/80">
+                          vs {oppReport.opponentName}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-950/20 text-slate-950">
+                      <Play className="h-4 w-4 fill-current" />
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => playScrimmage(franchise.activeSportId)}
+                title="Free 3D Scrimmage · Zero energy · Test tactics"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/45 bg-[#0c2034]/95 px-2.5 py-1 text-[9.5px] font-black uppercase tracking-wider text-emerald-300 transition hover:border-emerald-300 hover:bg-emerald-500/15 hover:text-white"
+              >
+                <Zap className="h-3 w-3 shrink-0" />
+                <span>Scrimmage · Free 3D</span>
               </button>
-            )}
+            </div>
 
             {/* Royal-Blue Online PvP Arena CTA */}
             <button
@@ -814,58 +827,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          {/* 3. FULL-WIDTH 8-TILE BOTTOM UTILITY & QUICK-LAUNCH DOCK */}
-          <div className="grid shrink-0 grid-cols-8 gap-1.5">
+          {/* 3. CLEAN 4-TILE BOTTOM UTILITY DOCK (Rewards | Inbox & Press | Staff & Ops | Dynasty & Museum) */}
+          <div className="grid shrink-0 grid-cols-4 gap-2">
             <button
               type="button"
-              onClick={() => (franchise.daily.loginClaimed ? setHqTab('quests') : claimDailyLogin())}
-              className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] ${
-                !franchise.daily.loginClaimed
-                  ? 'border-amber-300 bg-gradient-to-b from-amber-500/40 to-orange-600/30 text-white'
-                  : 'border-amber-400/35 bg-[#142444]/95 text-slate-100 hover:border-amber-300'
+              onClick={() => setRewardsModalOpen(true)}
+              className={`mlbb-tile relative flex min-h-[42px] items-center justify-center gap-2 px-2.5 py-1.5 text-left sm:min-h-[46px] ${
+                rewardsBadgeCount > 0
+                  ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-orange-600/25 to-[#162344]/95 text-white'
+                  : 'border-amber-400/40 bg-[#142444]/95 text-slate-100 hover:border-amber-300'
               }`}
             >
-              <Gift className="h-3.5 w-3.5 text-amber-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                {franchise.daily.loginClaimed ? `Day ${franchise.daily.streak}` : 'Daily Gift'}
-              </span>
-              {!franchise.daily.loginClaimed && (
-                <span className="absolute right-1 top-1 h-2 w-2 animate-ping rounded-full bg-amber-300" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setHqTab('quests')}
-              className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/30 to-[#12243f]/95 px-1 py-1 text-center hover:border-emerald-300 sm:min-h-[44px]"
-            >
-              <Flame className="h-3.5 w-3.5 text-emerald-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                Quests
-              </span>
-              {claimableQuestsCount > 0 && (
-                <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[8px] font-black text-slate-950">
-                  {claimableQuestsCount}
+              <Gift className="h-4 w-4 shrink-0 text-amber-300" />
+              <div className="min-w-0">
+                <span className="block truncate text-[10.5px] font-black uppercase tracking-wide text-white sm:text-[11px]">
+                  Rewards
                 </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDrawFrenzyOpen(true)}
-              className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] ${
-                frenzyFree
-                  ? 'border-rose-400 bg-gradient-to-b from-rose-500/35 via-amber-500/25 to-[#1b1f3b]/95'
-                  : 'border-rose-400/35 bg-[#192344]/95 hover:border-rose-300'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-amber-100">
-                Draw Vault
-              </span>
-              {frenzyFree && (
-                <span className="absolute right-0.5 top-0.5 rounded bg-amber-400 px-1 text-[7.5px] font-black text-slate-950">
-                  FREE
+                <span className="hidden truncate text-[8.5px] font-semibold text-amber-200/85 sm:block">
+                  Daily · Quests · Draw
+                </span>
+              </div>
+              {rewardsBadgeCount > 0 && (
+                <span className="absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-black text-white shadow">
+                  {rewardsBadgeCount}
                 </span>
               )}
             </button>
@@ -877,18 +861,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 setHqTab('inbox');
                 if (unreadCount > 0) markInboxRead();
               }}
-              className={`mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center px-1 py-1 text-center sm:min-h-[44px] ${
+              className={`mlbb-tile relative flex min-h-[42px] items-center justify-center gap-2 px-2.5 py-1.5 text-left sm:min-h-[46px] ${
                 franchise.activeDilemma
-                  ? 'border-amber-300 bg-gradient-to-b from-amber-500/35 to-sky-900/85'
-                  : 'border-sky-400/40 bg-gradient-to-b from-sky-600/25 to-[#122242]/95 hover:border-sky-300'
+                  ? 'border-amber-300 bg-gradient-to-r from-amber-500/30 to-sky-900/90 text-white'
+                  : 'border-sky-400/40 bg-gradient-to-r from-sky-600/25 to-[#122242]/95 text-slate-100 hover:border-sky-300'
               }`}
             >
-              <Inbox className="h-3.5 w-3.5 text-sky-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                {franchise.activeDilemma ? 'Press!' : 'Press'}
-              </span>
+              <Inbox className="h-4 w-4 shrink-0 text-sky-300" />
+              <div className="min-w-0">
+                <span className="block truncate text-[10.5px] font-black uppercase tracking-wide text-white sm:text-[11px]">
+                  Inbox &amp; Press
+                </span>
+                <span className="hidden truncate text-[8.5px] font-semibold text-sky-200/80 sm:block">
+                  Press · Mail · Board
+                </span>
+              </div>
               {(unreadCount > 0 || franchise.activeDilemma) && (
-                <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8px] font-black text-white">
+                <span className="absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-black text-white shadow">
                   {unreadCount + (franchise.activeDilemma ? 1 : 0)}
                 </span>
               )}
@@ -897,62 +886,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setHqTab('operations')}
-              className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-cyan-400/40 bg-gradient-to-b from-cyan-600/25 to-[#112340]/95 px-1 py-1 text-center hover:border-cyan-300 sm:min-h-[44px]"
+              className="mlbb-tile flex min-h-[42px] items-center justify-center gap-2 border-cyan-400/40 bg-gradient-to-r from-cyan-600/25 to-[#112340]/95 px-2.5 py-1.5 text-left text-slate-100 hover:border-cyan-300 sm:min-h-[46px]"
             >
-              <Briefcase className="h-3.5 w-3.5 text-cyan-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                Staff &amp; Kits
-              </span>
+              <Briefcase className="h-4 w-4 shrink-0 text-cyan-300" />
+              <div className="min-w-0">
+                <span className="block truncate text-[10.5px] font-black uppercase tracking-wide text-white sm:text-[11px]">
+                  Staff &amp; Ops
+                </span>
+                <span className="hidden truncate text-[8.5px] font-semibold text-cyan-200/80 sm:block">
+                  Directors · Deals · Kits
+                </span>
+              </div>
             </button>
 
             <button
               type="button"
-              onClick={() => setHqTab('expand')}
-              className="mlbb-tile relative flex min-h-[40px] flex-col items-center justify-center border-indigo-400/55 bg-gradient-to-b from-indigo-600/35 to-[#122242]/95 px-1 py-1 text-center hover:border-indigo-300 sm:min-h-[44px]"
+              onClick={() => setHqTab('dynasty')}
+              className="mlbb-tile relative flex min-h-[42px] items-center justify-center gap-2 border-indigo-400/50 bg-gradient-to-r from-indigo-600/30 to-[#122242]/95 px-2.5 py-1.5 text-left text-slate-100 hover:border-indigo-300 sm:min-h-[46px]"
             >
-              <Layers className="h-3.5 w-3.5 text-indigo-200" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                {`Sports (${franchise.unlockedSports.length}/8)`}
-              </span>
-              {unlockableReadyCount > 0 && (
-                <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[8px] font-black text-slate-950">
-                  {unlockableReadyCount}
+              <Trophy className="h-4 w-4 shrink-0 text-amber-300" />
+              <div className="min-w-0">
+                <span className="block truncate text-[10.5px] font-black uppercase tracking-wide text-white sm:text-[11px]">
+                  Dynasty &amp; Museum
+                </span>
+                <span className="hidden truncate text-[8.5px] font-semibold text-indigo-200/80 sm:block">
+                  {`${unlockedTrophyTypes}/${cabinetSlots.length} Cups · T${dynasty.current.tier}`}
+                </span>
+              </div>
+              {claimableAchievementsCount > 0 && (
+                <span className="absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-black text-white shadow">
+                  {claimableAchievementsCount}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => playScrimmage(franchise.activeSportId)}
-              title="Free 3D Scrimmage · Zero energy · Test tactics"
-              className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-emerald-400/45 bg-gradient-to-b from-emerald-600/25 to-[#0e2038]/95 px-1 py-1 text-center hover:border-emerald-300 sm:min-h-[44px]"
-            >
-              <Zap className="h-3.5 w-3.5 text-emerald-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                Scrimmage
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('roster')}
-              title="Top XI Tactics · Lineup, roles & instructions"
-              className="mlbb-tile flex min-h-[40px] flex-col items-center justify-center border-sky-400/45 bg-gradient-to-b from-sky-600/25 to-[#0e2038]/95 px-1 py-1 text-center hover:border-sky-300 sm:min-h-[44px]"
-            >
-              <Swords className="h-3.5 w-3.5 text-sky-300" />
-              <span className="mt-0.5 w-full truncate text-[9px] font-black uppercase tracking-tight text-white">
-                Tactics
-              </span>
             </button>
           </div>
         </div>
 
-        {drawFrenzyOpen && (
-          <DrawFrenzyModal
+        {rewardsModalOpen && (
+          <RewardsHubModal
             franchise={franchise}
             now={now}
-            onCollect={collectDrawFrenzy}
-            onClose={() => setDrawFrenzyOpen(false)}
+            onClaimDailyLogin={claimDailyLogin}
+            onClaimQuest={claimQuest}
+            onClaimSponsor={claimSponsor}
+            onTriggerSponsorAd={() =>
+              triggerRewardedAd(
+                'sponsor_double',
+                '2× Sponsor Broadcast Bonus',
+                `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
+              )
+            }
+            onCollectDrawFrenzy={collectDrawFrenzy}
+            onClose={() => setRewardsModalOpen(false)}
           />
         )}
       </div>
@@ -972,453 +957,82 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const hqRooms: {
     id: Exclude<HqTab, 'overview'>;
     label: string;
-    shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'quests', label: 'Daily Quests', shortLabel: 'Quests', icon: Flame, badge: claimableQuestsCount || undefined },
     {
       id: 'inbox',
-      label: 'Inbox & Board',
-      shortLabel: 'Inbox',
+      label: 'Inbox & Press',
       icon: Inbox,
       badge: unreadCount + (franchise.activeDilemma ? 1 : 0) || undefined,
     },
-    { id: 'operations', label: 'Staff & Ops', shortLabel: 'Staff', icon: Briefcase },
+    { id: 'operations', label: 'Staff & Ops', icon: Briefcase },
     {
       id: 'dynasty',
       label: 'Dynasty & HoF',
-      shortLabel: 'Dynasty',
       icon: Crown,
       badge: claimableAchievementsCount || undefined,
     },
-    ...(lockedSports.length > 0
-      ? [
-          {
-            id: 'expand' as const,
-            label: `Expand (${franchise.unlockedSports.length}/8)`,
-            shortLabel: 'Expand',
-            icon: Layers,
-            badge: unlockableReadyCount || undefined,
-          },
-        ]
-      : []),
+    {
+      id: 'expand',
+      label: `Sports (${franchise.unlockedSports.length}/${SPORT_ORDER.length})`,
+      icon: Layers,
+      badge: unlockableReadyCount || undefined,
+    },
   ];
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
-      {/* SLIM HORIZONTAL TOP TAB BAR (Fixed ← Lobby sibling + fade-masked scrollable sub-tabs) */}
-      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/92 px-2 py-1.5">
-        {/* Pinned Return to Lobby Pill (Outside horizontal scroll container — never overlapped!) */}
+      {/* SINGLE UNIFIED LOBBY SUB-BAR (Zero bar swapping, zero horizontal scroll, zero tab clipping!) */}
+      <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/95 px-2 py-1.5">
         <button
           type="button"
           onClick={() => setHqTab('overview')}
-          className="relative z-10 inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-sky-300/70 bg-gradient-to-r from-sky-400 to-blue-500 px-2.5 py-1 text-[11px] font-black uppercase text-slate-950 shadow-sm transition hover:brightness-110"
+          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-sky-300/70 bg-gradient-to-r from-sky-400 to-blue-500 px-2.5 py-1 text-[10.5px] font-black uppercase text-slate-950 shadow-sm transition hover:brightness-110 sm:text-[11px]"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
           <span>Lobby</span>
         </button>
 
-        {/* Scrollable Horizontal Sub-Tabs with subtle left/right edge fade masks */}
-        <div className="relative min-w-0 flex-1 overflow-hidden">
-          <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3 bg-gradient-to-r from-slate-950/95 to-transparent" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-slate-950/95 to-transparent" />
-          <div className="fm-scroll-x no-scrollbar flex min-w-0 items-center gap-1.5 px-1">
-          {hqTab === 'dynasty' &&
-            ([
-              {
-                id: 'trophies' as const,
-                label: 'Trophy Museum',
-                meta: `${unlockedTrophyTypes}/${cabinetSlots.length}`,
-                icon: Trophy,
-                activeClass: 'border-amber-300 bg-amber-400 text-slate-950',
-              },
-              {
-                id: 'achievements' as const,
-                label: 'Achievements',
-                meta: `${achievementsMeta.unlockedCount}/${achievementsMeta.totalCount}`,
-                badge: claimableAchievementsCount,
-                icon: Sparkles,
-                activeClass: 'border-emerald-300 bg-emerald-400 text-slate-950',
-              },
-              {
-                id: 'rank' as const,
-                label: 'Dynasty Rank',
-                meta: `T${dynasty.current.tier}`,
-                icon: Crown,
-                activeClass: 'border-sky-300 bg-sky-400 text-slate-950',
-              },
-              {
-                id: 'records' as const,
-                label: 'Records & HoF',
-                meta: `${hallOfFame.length}`,
-                icon: Award,
-                activeClass: 'border-cyan-300 bg-cyan-400 text-slate-950',
-              },
-            ]).map((item) => {
-              const Icon = item.icon;
-              const isActive = dynastySubPage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-sfx="tab"
-                  onClick={() => setDynastySubPage(item.id)}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
-                    isActive
-                      ? `${item.activeClass} shadow-sm`
-                      : 'border-sky-400/20 bg-[#0c1830] text-slate-200 hover:border-sky-400/50 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                  <span
-                    className={`font-mono-num text-[10px] font-bold ${
-                      isActive ? 'text-slate-900/80' : 'text-slate-400'
-                    }`}
-                  >
-                    {item.meta}
-                  </span>
-                  {item.badge && item.badge > 0 ? (
-                    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-black text-white">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
+        <div className="h-5 w-px shrink-0 bg-slate-800" />
 
-          {hqTab === 'operations' &&
-            ([
-              {
-                id: 'staff' as const,
-                label: 'Club Directors',
-                meta: `${STAFF_ROLES_ORDER.length}`,
-                icon: Users,
-                activeClass: 'border-sky-300 bg-sky-400 text-slate-950',
-              },
-              {
-                id: 'commercial' as const,
-                label: 'Tickets & Deals',
-                meta: franchise.ticketPriceTier ?? 'standard',
-                icon: Ticket,
-                activeClass: 'border-emerald-300 bg-emerald-400 text-slate-950',
-              },
-              {
-                id: 'kits' as const,
-                label: 'Kit Designer',
-                meta: 'Home/Away',
-                icon: Palette,
-                activeClass: 'border-amber-300 bg-amber-400 text-slate-950',
-              },
-            ]).map((item) => {
-              const Icon = item.icon;
-              const isActive = opsSubPage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-sfx="tab"
-                  onClick={() => setOpsSubPage(item.id)}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
-                    isActive
-                      ? `${item.activeClass} shadow-sm`
-                      : 'border-sky-400/20 bg-[#0c1830] text-slate-200 hover:border-sky-400/50 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                  <span
-                    className={`text-[10px] font-bold capitalize ${
-                      isActive ? 'text-slate-900/80' : 'text-slate-400'
-                    }`}
-                  >
-                    {item.meta}
+        <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5">
+          {hqRooms.map((room) => {
+            const Icon = room.icon;
+            const isActive = hqTab === room.id;
+            return (
+              <button
+                key={room.id}
+                type="button"
+                data-sfx="tab"
+                onClick={() => {
+                  setHqTab(room.id);
+                  if (room.id === 'inbox') {
+                    setInboxSubPage(franchise.activeDilemma ? 'dilemma' : 'mail');
+                    if (unreadCount > 0) markInboxRead();
+                  }
+                }}
+                className={`relative inline-flex min-h-[34px] min-w-0 items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-extrabold transition sm:gap-1.5 sm:px-2.5 sm:text-[11px] ${
+                  isActive
+                    ? 'border-sky-300 bg-sky-400 text-slate-950 shadow-sm'
+                    : 'border-sky-400/20 bg-[#0c1830] text-slate-200 hover:border-sky-400/50 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{room.label}</span>
+                {room.badge ? (
+                  <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-black text-white">
+                    {room.badge}
                   </span>
-                </button>
-              );
-            })}
-
-          {hqTab === 'inbox' &&
-            ([
-              ...(franchise.activeDilemma
-                ? [
-                    {
-                      id: 'dilemma' as const,
-                      label: 'Press Decision!',
-                      meta: 'Action',
-                      icon: Sparkles,
-                      activeClass: 'border-amber-300 bg-amber-400 text-slate-950',
-                      urgent: true,
-                    },
-                  ]
-                : []),
-              {
-                id: 'mail' as const,
-                label: 'Manager Inbox',
-                meta: `${inbox.length}`,
-                icon: Inbox,
-                activeClass: 'border-sky-300 bg-sky-400 text-slate-950',
-                urgent: false,
-              },
-              {
-                id: 'board' as const,
-                label: 'Board Vision',
-                meta: `${board.confidence}%`,
-                icon: ShieldCheck,
-                activeClass: 'border-emerald-300 bg-emerald-400 text-slate-950',
-                urgent: false,
-              },
-            ]).map((item) => {
-              const Icon = item.icon;
-              const isActive = inboxSubPage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-sfx="tab"
-                  onClick={() => setInboxSubPage(item.id)}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
-                    isActive
-                      ? `${item.activeClass} shadow-sm`
-                      : item.urgent
-                        ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
-                        : 'border-sky-400/20 bg-[#0c1830] text-slate-200 hover:border-sky-400/50 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                  <span
-                    className={`font-mono-num text-[10px] font-bold ${
-                      isActive ? 'text-slate-900/80' : item.urgent ? 'text-amber-300' : 'text-slate-400'
-                    }`}
-                  >
-                    {item.meta}
-                  </span>
-                </button>
-              );
-            })}
-
-          {(hqTab === 'quests' || hqTab === 'expand') &&
-            hqRooms.map((room) => {
-              const Icon = room.icon;
-              const isActive = hqTab === room.id;
-              return (
-                <button
-                  key={room.id}
-                  type="button"
-                  data-sfx="tab"
-                  onClick={() => {
-                    setHqTab(room.id);
-                    if (room.id === 'inbox' && unreadCount > 0) markInboxRead();
-                  }}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
-                    isActive
-                      ? 'border-sky-300 bg-sky-400 text-slate-950 shadow-sm'
-                      : 'border-sky-400/20 bg-[#0c1830] text-slate-200 hover:border-sky-400/50 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{room.label}</span>
-                  {room.badge ? (
-                    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono-num text-[9px] font-black text-slate-950">
-                      {room.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
-
-        {/* Compact Right-Side HQ Room Switcher (visible when inside sub-tabbed rooms) */}
-        {hqTab !== 'quests' && hqTab !== 'expand' && (
-          <div className="hidden shrink-0 items-center gap-1 border-l border-slate-800 pl-2 sm:flex">
-            {hqRooms.map((room) => {
-              const Icon = room.icon;
-              const isActive = hqTab === room.id;
-              return (
-                <button
-                  key={room.id}
-                  type="button"
-                  title={room.label}
-                  aria-label={room.label}
-                  data-sfx="tab"
-                  onClick={() => {
-                    setHqTab(room.id);
-                    if (room.id === 'inbox' && unreadCount > 0) markInboxRead();
-                  }}
-                  className={`relative inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
-                    isActive
-                      ? 'border-sky-400/70 bg-sky-500/25 text-sky-100'
-                      : 'border-slate-800 bg-[#0b152a] text-slate-400 hover:border-sky-400/40 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden xl:inline">{room.shortLabel}</span>
-                  {room.badge && !isActive ? (
-                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400" />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
-      {/* FULL-WIDTH CONTENT STAGE (Reclaimed ~190px Horizontal Width!) */}
+      {/* FULL-WIDTH CONTENT STAGE */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* SUB-ROOM: DAILY QUESTS & SPONSOR */}
-        {hqTab === 'quests' && (
-          <div className="grid min-h-0 flex-1 grid-cols-[1.25fr_1fr] gap-2.5 overflow-hidden">
-            <section className="surface-card flex min-h-0 flex-col overflow-hidden rounded-2xl p-3.5">
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-400/20 pb-2">
-                <div className="flex items-center gap-2">
-                  <Flame className="h-4 w-4 text-amber-400" />
-                  <h2 className="font-display text-lg font-extrabold uppercase text-white">
-                    Daily Missions &amp; Login Streak
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  disabled={franchise.daily.loginClaimed}
-                  onClick={claimDailyLogin}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                    franchise.daily.loginClaimed
-                      ? 'border border-slate-700 bg-slate-900 text-slate-400'
-                      : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                  }`}
-                >
-                  <Gift className="h-3.5 w-3.5" />
-                  <span>
-                    {franchise.daily.loginClaimed
-                      ? `Day ${franchise.daily.streak} Claimed`
-                      : `Claim Day ${franchise.daily.streak} Gift`}
-                  </span>
-                </button>
-              </div>
-
-              <div className="fm-scroll-pane mt-2.5 min-h-0 flex-1 space-y-2 pr-1">
-                {questsList.map((q) => {
-                  const done = q.progress >= q.target;
-                  return (
-                    <div
-                      key={q.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-[#0d1930] px-3 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-white">{q.title}</p>
-                        <p className="mt-0.5 font-mono-num text-[11px] text-slate-300">
-                          {Math.min(q.progress, q.target)}/{q.target} · +{formatCurrency(q.rewardCash, true)} · +{q.rewardTokens}T · +80 XP
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!done || q.claimed}
-                        onClick={() => claimQuest(q.id)}
-                        className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold ${
-                          q.claimed
-                            ? 'bg-slate-900 text-slate-400'
-                            : done
-                              ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                              : 'border border-slate-700 bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        {q.claimed ? 'Done' : done ? 'Claim' : 'In Progress'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="surface-card fm-scroll-pane flex min-h-0 flex-col justify-between gap-3 rounded-2xl p-3.5">
-              <div>
-                <div className="flex items-center gap-3">
-                  <SponsorLogo
-                    brandId={franchise.sponsor.brandId}
-                    name={franchise.sponsor.name}
-                    size="lg"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                      Principal Club Sponsor
-                      {franchise.sponsor.matchesRemaining !== undefined && (
-                        <span className="ml-1.5 text-sky-300">
-                          · {franchise.sponsor.matchesRemaining}M Left
-                        </span>
-                      )}
-                    </p>
-                    <h3 className="font-display text-lg font-extrabold uppercase leading-tight text-white sm:text-xl">
-                      {franchise.sponsor.name}
-                    </h3>
-                  </div>
-                </div>
-                <p className="mt-1 text-xs text-slate-200">
-                  {franchise.sponsor.tagline ?? SPONSOR_TIERS[franchise.sponsor.tierIndex]?.tagline}
-                </p>
-                <div className="mt-2.5 rounded-xl border border-sky-400/20 bg-[#0d1930] p-2.5 text-xs">
-                  <p className="font-mono-num text-lg font-extrabold text-emerald-300">
-                    +{formatCurrency(franchise.sponsor.payoutPerClaim, true)} / Claim
-                  </p>
-                  <p className="mt-0.5 text-[10.5px] text-slate-200">
-                    Base/Match: +{formatCurrency(franchise.sponsor.basePerMatch ?? 12_000, true)} · Win: +
-                    {formatCurrency(franchise.sponsor.winBonus ?? 15_000, true)} ·{' '}
-                    {nextSponsorTier
-                      ? `Next Tier: ${nextSponsorTier.name} (${nextSponsorTier.minPrestige}P)`
-                      : 'Max Global Sponsor'}
-                  </p>
-                  {franchise.sponsor.clauses && franchise.sponsor.clauses.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {franchise.sponsor.clauses.map((cl) => (
-                        <span
-                          key={cl.id}
-                          className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
-                            cl.amount < 0
-                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
-                              : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200'
-                          }`}
-                        >
-                          {cl.label}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex shrink-0 gap-2">
-                <button
-                  type="button"
-                  disabled={!sponsorReady}
-                  onClick={claimSponsor}
-                  className={`flex-1 rounded-xl py-2 text-xs font-bold ${
-                    sponsorReady
-                      ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                      : 'border border-slate-700 bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  {sponsorReady ? 'Claim Sponsor Payout' : `Ready in ${formatCountdown(sponsorCountdown)}`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerRewardedAd(
-                      'sponsor_double',
-                      '2× Sponsor Broadcast Bonus',
-                      `+${formatCurrency(franchise.sponsor.payoutPerClaim, true)}`
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-200"
-                >
-                  <Tv className="h-3.5 w-3.5" />
-                  <span>2× Ad</span>
-                </button>
-              </div>
-            </section>
-          </div>
-        )}
-
         {/* SUB-ROOM: EXPAND TO ALL 8 SPORTS */}
         {hqTab === 'expand' && (
           <section className="surface-card flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl p-3.5">
@@ -1432,69 +1046,168 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </h2>
               </div>
               <span className="rounded-lg border border-sky-400/30 bg-[#0d1930] px-2.5 py-1 text-xs font-bold text-sky-200">
-                {lockedSports.length} Remaining
+                {lockedSports.length === 0 ? 'All 8 Active' : `${lockedSports.length} Remaining`}
               </span>
             </div>
 
-            <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1 lg:grid-cols-3">
-              {lockedSports.map((sportId) => {
-                const cfg = getSportConfig(sportId);
-                const check = checkSportUnlock(franchise, sportId, now);
-                const req = cfg.unlockRequirements;
-                return (
-                  <div
-                    key={sportId}
-                    className="mlbb-tile flex flex-col justify-between gap-2 border-sky-400/25 bg-[#0d1930] p-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: cfg.accentColor }} />
-                        <h3 className="font-display text-base font-extrabold uppercase text-white">{cfg.name}</h3>
-                      </div>
-                      <p className="mt-1 text-xs leading-snug text-slate-200">{cfg.tagline}</p>
-                      <p className="mt-1.5 font-mono-num text-[11px] font-bold text-sky-300">
-                        {req.prestige}P · {formatCurrency(req.cost, true)}
-                        {req.facilityId && req.facilityLevel
-                          ? ` · ${FACILITY_SPECS[req.facilityId].shortName} Lv.${req.facilityLevel}`
-                          : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!check.canUnlock}
-                      onClick={() => unlockSport(sportId)}
-                      className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-black uppercase ${
-                        check.canUnlock
-                          ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                          : 'border border-slate-700 bg-slate-900 text-slate-400'
-                      }`}
+            {lockedSports.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/20 p-6 text-center">
+                <Trophy className="h-8 w-8 text-amber-300" />
+                <p className="font-display text-lg font-extrabold uppercase text-white">
+                  Complete 8-Division Omni-Club Active!
+                </p>
+                <p className="max-w-md text-xs text-slate-300">
+                  Every sport division is founded and competing. Switch between all 8 divisions anytime from the Lobby or Squad tabs.
+                </p>
+              </div>
+            ) : (
+              <div className="fm-scroll-pane grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2.5 pr-1 lg:grid-cols-3">
+                {lockedSports.map((sportId) => {
+                  const cfg = getSportConfig(sportId);
+                  const check = checkSportUnlock(franchise, sportId, now);
+                  const req = cfg.unlockRequirements;
+                  return (
+                    <div
+                      key={sportId}
+                      className="mlbb-tile flex flex-col justify-between gap-2 border-sky-400/25 bg-[#0d1930] p-3"
                     >
-                      {check.canUnlock ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                      <span>{check.canUnlock ? 'Found Division' : 'Locked'}</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: cfg.accentColor }} />
+                          <h3 className="font-display text-base font-extrabold uppercase text-white">{cfg.name}</h3>
+                        </div>
+                        <p className="mt-1 text-xs leading-snug text-slate-200">{cfg.tagline}</p>
+                        <p className="mt-1.5 font-mono-num text-[11px] font-bold text-sky-300">
+                          {req.prestige}P · {formatCurrency(req.cost, true)}
+                          {req.facilityId && req.facilityLevel
+                            ? ` · ${FACILITY_SPECS[req.facilityId].shortName} Lv.${req.facilityLevel}`
+                            : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!check.canUnlock}
+                        onClick={() => unlockSport(sportId)}
+                        className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-black uppercase ${
+                          check.canUnlock
+                            ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                            : 'border border-slate-700 bg-slate-900 text-slate-400'
+                        }`}
+                      >
+                        {check.canUnlock ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                        <span>{check.canUnlock ? 'Found Division' : 'Locked'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
         {/* SUB-ROOM: INBOX, PRESS CONFERENCES & BOARD CONFIDENCE */}
         {hqTab === 'inbox' && (
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-            {inboxSubPage === 'dilemma' && franchise.activeDilemma ? (
-              <div className="fm-scroll-pane flex min-h-0 flex-1 justify-center px-1 py-1">
-                <div className="my-auto w-full max-w-3xl">
-                  <ManagerDilemmaCard
-                    dilemma={franchise.activeDilemma}
-                    treasury={franchise.treasury}
-                    onResolve={(choiceId) => {
-                      resolveDilemma(choiceId);
-                      setInboxSubPage('mail');
-                    }}
-                  />
-                </div>
+            {/* Secondary Segmented Pill Bar: Press Decision | Manager Inbox | Board Vision */}
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#081224]/95 px-2.5 py-1.5">
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                {(
+                  [
+                    {
+                      id: 'dilemma' as const,
+                      label: 'Press Decision',
+                      icon: Sparkles,
+                      meta: franchise.activeDilemma ? 'Action' : 'Clear',
+                      badge: franchise.activeDilemma ? 1 : 0,
+                    },
+                    {
+                      id: 'mail' as const,
+                      label: 'Manager Inbox',
+                      icon: Inbox,
+                      meta: `${inbox.length}`,
+                      badge: unreadCount,
+                    },
+                    {
+                      id: 'board' as const,
+                      label: 'Board Vision',
+                      icon: ShieldCheck,
+                      meta: `${board.confidence}%`,
+                      badge: 0,
+                    },
+                  ]
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = inboxSubPage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-sfx="tab"
+                      onClick={() => setInboxSubPage(item.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[10.5px] font-extrabold transition sm:text-[11px] ${
+                        active
+                          ? 'bg-sky-400 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                      <span
+                        className={`font-mono-num text-[9.5px] font-bold ${
+                          active ? 'text-slate-900/80' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.meta}
+                      </span>
+                      {item.badge > 0 && (
+                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8.5px] font-black text-white">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+              {franchise.dilemmaMatchBuff && (
+                <span className="hidden items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-950/35 px-2.5 py-1 text-[10px] font-bold text-emerald-200 sm:inline-flex">
+                  <Sparkles className="h-3 w-3 text-emerald-400" />
+                  {franchise.dilemmaMatchBuff.label}
+                </span>
+              )}
+            </div>
+
+            {inboxSubPage === 'dilemma' ? (
+              franchise.activeDilemma ? (
+                <div className="fm-scroll-pane flex min-h-0 flex-1 justify-center px-1 py-1">
+                  <div className="my-auto w-full max-w-3xl">
+                    <ManagerDilemmaCard
+                      dilemma={franchise.activeDilemma}
+                      treasury={franchise.treasury}
+                      onResolve={(choiceId) => {
+                        resolveDilemma(choiceId);
+                        setInboxSubPage('mail');
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <section className="surface-card flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 rounded-2xl p-6 text-center">
+                  <Sparkles className="h-7 w-7 text-sky-400" />
+                  <h3 className="font-display text-lg font-extrabold uppercase text-white">
+                    No Urgent Press Decisions
+                  </h3>
+                  <p className="max-w-md text-xs text-slate-300">
+                    All media briefings and locker-room questions are settled. New press dilemmas appear after key matches and transfers.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setInboxSubPage('mail')}
+                    className="rounded-lg bg-sky-400 px-3.5 py-1.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-sky-300"
+                  >
+                    Open Manager Inbox
+                  </button>
+                </section>
+              )
             ) : inboxSubPage === 'board' ? (
               <section className="surface-card flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl p-3.5">
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-sky-400/20 pb-2">
@@ -1596,7 +1309,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SUB-ROOM: STAFF, COMMERCIAL OPS & KIT STUDIO */}
         {hqTab === 'operations' && (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+            {/* Secondary Segmented Pill Bar: Club Directors | Tickets & Deals | Kit Designer */}
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#081224]/95 px-2.5 py-1.5">
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                {(
+                  [
+                    {
+                      id: 'staff' as const,
+                      label: 'Club Directors',
+                      icon: Users,
+                      meta: `${STAFF_ROLES_ORDER.length}`,
+                    },
+                    {
+                      id: 'commercial' as const,
+                      label: 'Tickets & Deals',
+                      icon: Ticket,
+                      meta:
+                        (franchise.ticketPriceTier ?? 'standard') === 'premium'
+                          ? 'VIP'
+                          : (franchise.ticketPriceTier ?? 'standard') === 'low'
+                            ? 'Fan'
+                            : 'Std',
+                    },
+                    {
+                      id: 'kits' as const,
+                      label: 'Kit Designer',
+                      icon: Palette,
+                      meta: 'Home/Away',
+                    },
+                  ]
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = opsSubPage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-sfx="tab"
+                      onClick={() => setOpsSubPage(item.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[10.5px] font-extrabold transition sm:text-[11px] ${
+                        active
+                          ? 'bg-sky-400 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                      <span
+                        className={`font-mono-num text-[9.5px] font-bold ${
+                          active ? 'text-slate-900/80' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.meta}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="hidden rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-300 sm:inline-block">
+                Staff Payroll: {formatCurrency(getTotalStaffMatchWage(staff), true)}/M
+              </span>
+            </div>
+
             {opsSubPage === 'staff' && (
               <section className="surface-card flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl p-3.5">
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-400/20 pb-2">
@@ -1860,7 +1635,79 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SUB-ROOM: DYNASTY, MUSEUM, ACHIEVEMENTS, RECORDS & HALL OF FAME */}
         {hqTab === 'dynasty' && (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+            {/* Secondary Segmented Pill Bar: Trophy Museum | Dynasty Rank | Achievements | Records & HoF */}
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#081224]/95 px-2.5 py-1.5">
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                {(
+                  [
+                    {
+                      id: 'trophies' as const,
+                      label: 'Trophy Museum',
+                      icon: Trophy,
+                      meta: `${unlockedTrophyTypes}/${cabinetSlots.length}`,
+                      badge: 0,
+                    },
+                    {
+                      id: 'rank' as const,
+                      label: 'Dynasty Rank',
+                      icon: Crown,
+                      meta: `T${dynasty.current.tier}`,
+                      badge: doctrineProgress.availablePoints,
+                    },
+                    {
+                      id: 'achievements' as const,
+                      label: 'Achievements',
+                      icon: Sparkles,
+                      meta: `${achievementsMeta.unlockedCount}/${achievementsMeta.totalCount}`,
+                      badge: claimableAchievementsCount,
+                    },
+                    {
+                      id: 'records' as const,
+                      label: 'Records & HoF',
+                      icon: Award,
+                      meta: `${hallOfFame.length}`,
+                      badge: 0,
+                    },
+                  ]
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = dynastySubPage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-sfx="tab"
+                      onClick={() => setDynastySubPage(item.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-extrabold transition sm:px-2.5 sm:text-[11px] ${
+                        active
+                          ? 'bg-sky-400 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                      <span
+                        className={`font-mono-num text-[9.5px] font-bold ${
+                          active ? 'text-slate-900/80' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.meta}
+                      </span>
+                      {item.badge > 0 && (
+                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[8.5px] font-black text-white">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="hidden rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-200 lg:inline-block">
+                {dynasty.current.title} · {dynasty.score} Pts
+              </span>
+            </div>
+
             {(dynastySubPage === 'trophies' || dynastySubPage === 'achievements') && (
               <div className="min-h-0 flex-1 overflow-hidden">
                 <TrophyAndAchievementsPanel
@@ -1874,37 +1721,111 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
 
             {dynastySubPage === 'rank' && (
-              <section className="surface-card fm-scroll-pane flex min-h-0 flex-1 flex-col gap-3 rounded-2xl p-4">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-sky-400/20 pb-3">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                      10-Tier Omni-Dynasty · Tier {dynasty.current.tier}/10
-                    </p>
-                    <h2 className={`font-display text-2xl font-extrabold uppercase sm:text-3xl ${dynasty.current.colorClass}`}>
+              <section className="surface-card fm-scroll-pane flex min-h-0 flex-1 flex-col gap-2.5 rounded-2xl p-3.5">
+                {/* Dynasty Rank Header: Tier + Available Doctrine Points + Key Counters */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-sky-400/20 pb-2.5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono-num text-[10px] font-extrabold uppercase text-amber-300">
+                        Tier {dynasty.current.tier}/10
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-mono-num text-[10px] font-extrabold ${
+                          doctrineProgress.availablePoints > 0
+                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        {doctrineProgress.availablePoints} Doctrine Pt{doctrineProgress.availablePoints === 1 ? '' : 's'} Available
+                      </span>
+                      <span className="rounded-md border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-sky-200">
+                        {doctrineProgress.spentPoints}/9 Active
+                      </span>
+                    </div>
+                    <h2 className={`mt-1 font-display text-xl font-extrabold uppercase leading-tight sm:text-2xl ${dynasty.current.colorClass}`}>
                       {dynasty.current.title}
                     </h2>
                   </div>
-                  <div className="grid grid-cols-4 gap-2 text-center">
-                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] px-3 py-2">
-                      <p className="font-mono-num text-base font-extrabold text-amber-300">{dynasty.score}</p>
-                      <p className="text-[10px] font-semibold text-slate-300">Dynasty Pts</p>
+                  <div className="grid grid-cols-4 gap-1.5 text-center">
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
+                      <p className="font-mono-num text-sm font-extrabold text-amber-300">{dynasty.score}</p>
+                      <p className="text-[9.5px] font-semibold text-slate-300">Dynasty Pts</p>
                     </div>
-                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] px-3 py-2">
-                      <p className="font-mono-num text-base font-extrabold text-white">{franchise.prestige}</p>
-                      <p className="text-[10px] font-semibold text-slate-300">Prestige</p>
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
+                      <p className="font-mono-num text-sm font-extrabold text-white">{franchise.prestige}</p>
+                      <p className="text-[9.5px] font-semibold text-slate-300">Prestige</p>
                     </div>
-                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] px-3 py-2">
-                      <p className="font-mono-num text-base font-extrabold text-white">{trophies.length}</p>
-                      <p className="text-[10px] font-semibold text-slate-300">Trophies</p>
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
+                      <p className="font-mono-num text-sm font-extrabold text-white">
+                        {unlockedTrophyTypes}/{cabinetSlots.length}
+                      </p>
+                      <p className="text-[9.5px] font-semibold text-slate-300">Museum</p>
                     </div>
-                    <div className="rounded-xl border border-sky-400/20 bg-[#0d1930] px-3 py-2">
-                      <p className="font-mono-num text-base font-extrabold text-emerald-300">+{hofAura}%</p>
-                      <p className="text-[10px] font-semibold text-slate-300">HoF Aura</p>
+                    <div className="rounded-lg border border-sky-400/20 bg-[#0d1930] px-2.5 py-1.5">
+                      <p className="font-mono-num text-sm font-extrabold text-emerald-300">+{hofAura}%</p>
+                      <p className="text-[9.5px] font-semibold text-slate-300">HoF Aura</p>
                     </div>
                   </div>
                 </div>
 
-                {/* President's Doctrine — Original 3-Pillar Executive Philosophy (100% Free Progression) */}
+                {/* Compact 2-Column Legacy Row ABOVE President's Doctrine */}
+                <div className="grid shrink-0 grid-cols-2 gap-2.5">
+                  <div className="flex flex-col justify-between gap-2 rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-950/35 to-[#0b152b] p-2.5">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase text-amber-300 sm:text-sm">
+                          <Landmark className="h-3.5 w-3.5 shrink-0" /> Club Legacy Monument
+                        </span>
+                        <span className="shrink-0 rounded-md bg-amber-500/20 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-amber-200">
+                          Tier {monumentLvl} · ∞
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-slate-200">
+                        Each tier permanently adds <strong>+150 Prestige</strong> &amp; <strong>+300 Dynasty Pts</strong> to your club&apos;s legacy score.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={franchise.treasury < monumentCost}
+                      onClick={upgradeLegacyMonument}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400 py-1.5 text-[11px] font-black uppercase text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
+                    >
+                      <Landmark className="h-3.5 w-3.5" />
+                      <span>Build Tier {monumentLvl + 1} · {formatCurrency(monumentCost, true)}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col justify-between gap-2 rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-950/35 to-[#0b152b] p-2.5">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase text-sky-300 sm:text-sm">
+                          <Crown className="h-3.5 w-3.5 shrink-0" /> Legends League Reset
+                        </span>
+                        <span className="shrink-0 rounded-md bg-sky-500/20 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-sky-200">
+                          ELO {franchise.pvp.elo} · {legendTrophies} 🏆
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-slate-200">
+                        Bank PvP ELO above 1,200 into permanent <strong>Legend Trophies</strong> plus a cash &amp; token bounty.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={bankableLegend < 25}
+                      onClick={claimLegendCycle}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-400 py-1.5 text-[11px] font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-400"
+                    >
+                      <Crown className="h-3.5 w-3.5" />
+                      <span>
+                        {bankableLegend >= 25
+                          ? `Bank +${bankableLegend} Legend Trophies`
+                          : 'Reach 1,225+ ELO to Bank'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* President's Doctrine — 3-Column Executive Philosophy Grid */}
                 <div className="rounded-xl border border-cyan-400/35 bg-[#0a1529]/95 p-3">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1996,62 +1917,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </div>
                     ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-950/35 to-[#0b152b] p-3.5">
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-sm font-extrabold uppercase text-amber-300">
-                          <Landmark className="h-4 w-4" /> Club Legacy Monument
-                        </span>
-                        <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-mono-num text-xs font-bold text-amber-200">
-                          Tier {monumentLvl} · ∞
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
-                        Each tier permanently adds <strong>+150 Prestige</strong> &amp; <strong>+300 Dynasty Pts</strong> to your club&apos;s global legacy score.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={franchise.treasury < monumentCost}
-                      onClick={upgradeLegacyMonument}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-400"
-                    >
-                      <Landmark className="h-4 w-4" />
-                      <span>Build Tier {monumentLvl + 1} · {formatCurrency(monumentCost, true)}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-950/35 to-[#0b152b] p-3.5">
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-sm font-extrabold uppercase text-sky-300">
-                          <Crown className="h-4 w-4" /> Legends League Reset
-                        </span>
-                        <span className="rounded-md bg-sky-500/20 px-2 py-0.5 font-mono-num text-xs font-bold text-sky-200">
-                          ELO {franchise.pvp.elo} · {legendTrophies} 🏆
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
-                        Bank PvP ELO above 1,200 into permanent <strong>Legend Trophies</strong> plus a cash &amp; club token bounty!
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={bankableLegend < 25}
-                      onClick={claimLegendCycle}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 py-2 text-xs font-black uppercase text-slate-950 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-400"
-                    >
-                      <Crown className="h-4 w-4" />
-                      <span>
-                        {bankableLegend >= 25
-                          ? `Bank +${bankableLegend} Legend Trophies`
-                          : 'Reach 1,225+ ELO to Bank'}
-                      </span>
-                    </button>
                   </div>
                 </div>
               </section>
