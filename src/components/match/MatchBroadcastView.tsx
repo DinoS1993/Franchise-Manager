@@ -18,6 +18,7 @@ interface MatchBroadcastViewProps {
   userFormation?: string;
   userStarters: Athlete[];
   latestEvent: MatchEvent | null;
+  sidesSwapped?: boolean;
   isPlaying: boolean;
   isFinished: boolean;
   playbackSpeed?: number;
@@ -294,6 +295,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   userFormation,
   userStarters,
   latestEvent,
+  sidesSwapped = false,
   isPlaying,
   isFinished,
   playbackSpeed = 1,
@@ -313,6 +315,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     userFormation,
     playbackSpeed,
     latestEvent,
+    sidesSwapped,
     isPlaying,
     eventPulseAt: 0,
     lastEventId: '',
@@ -320,6 +323,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
   stateRef.current.userTactic = userTactic;
   stateRef.current.userFormation = userFormation;
   stateRef.current.playbackSpeed = playbackSpeed;
+  stateRef.current.sidesSwapped = sidesSwapped;
   stateRef.current.isPlaying = isPlaying;
   if (latestEvent && latestEvent.id !== stateRef.current.lastEventId) {
     stateRef.current.lastEventId = latestEvent.id;
@@ -449,35 +453,41 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
     const isIceHockey = sportId === 'ice_hockey';
     const isBasketball = sportId === 'basketball';
 
+    let appliedSidesSwapped = Boolean(stateRef.current.sidesSwapped);
+    const isLeftSide = (teamIsHome: boolean) => teamIsHome !== appliedSidesSwapped;
+
     const computeSlotBasePos = (
       isHome: boolean,
       i: number,
-      slots: { x: number; y: number }[]
+      slots: { x: number; y: number }[],
+      swapped: boolean
     ): { bx: number; by: number } => {
+      const onLeft = isHome !== swapped;
       const slot = slots[i];
       const fracX = slot ? slot.x / 100 : 0.25 + (i % 3) * 0.22;
       const fracY = slot ? slot.y / 100 : (i + 1) / (perSide + 1);
-      let bx = isHome ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
-      let by = pad + fh * (0.1 + fracY * 0.8);
+      let bx = onLeft ? pad + fw * (0.06 + fracX * 0.42) : W - pad - fw * (0.06 + fracX * 0.42);
+      const rawBy = pad + fh * (0.1 + fracY * 0.8);
+      let by = swapped ? H - rawBy : rawBy;
       if (isTennis) {
-        bx = isHome
+        bx = onLeft
           ? i === 0
             ? pad + 34
             : W / 2 - fw * 0.16
           : i === 0
             ? W - pad - 34
             : W / 2 + fw * 0.16;
-        by = i === 0 ? (isHome ? H * 0.62 : H * 0.38) : isHome ? H * 0.32 : H * 0.68;
+        by = i === 0 ? (onLeft ? H * 0.62 : H * 0.38) : onLeft ? H * 0.32 : H * 0.68;
       } else if (isVolleyball) {
         // Authentic 6v6 Pro Volleyball rows strictly on own side of center net (4 = back-row center Libero!)
         const isFront = i < 3;
-        const lane = (i % 3) - 1;
-        bx = isHome
+        const lane = ((i % 3) - 1) * (swapped ? -1 : 1);
+        bx = onLeft
           ? W / 2 - (isFront ? fw * 0.11 : fw * 0.3)
           : W / 2 + (isFront ? fw * 0.11 : fw * 0.3);
         by = H / 2 + lane * (fh * 0.28);
       } else if (hasGk && i === 0) {
-        bx = isHome ? pad + goalieZone2D.restInset : W - pad - goalieZone2D.restInset;
+        bx = onLeft ? pad + goalieZone2D.restInset : W - pad - goalieZone2D.restInset;
         by = H / 2;
       }
       return { bx, by };
@@ -491,7 +501,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       const isHome = side === 0;
       const isUserSide = (isHome && userIsHome) || (!isHome && !userIsHome);
       for (let i = 0; i < perSide; i++) {
-        const { bx, by } = computeSlotBasePos(isHome, i, initialSlots);
+        const { bx, by } = computeSlotBasePos(isHome, i, initialSlots, appliedSidesSwapped);
         const athlete = isUserSide ? startersRef.current[i] : undefined;
         dots.push({
           x: bx,
@@ -521,6 +531,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       id: string;
       kind: 'score' | 'defense' | 'build';
       attackHome: boolean;
+      attackFromLeft: boolean;
       startSim: number;
       passerIdx: number;
       shooterIdx: number;
@@ -608,6 +619,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       const seq = (opts.seed ?? tennisRallySeq) + tennisRallySeq;
       const fromBase = opts.fromHome ? 0 : perSide;
       const toBase = opts.fromHome ? perSide : 0;
+      const fromLeft = isLeftSide(opts.fromHome);
       const hitterSub = opts.isDoubles && opts.kind === 'rally' && seq % 3 === 0 ? 1 : 0;
       const receiverSub = opts.isDoubles && opts.kind === 'rally' && seq % 4 === 1 ? 1 : 0;
       const hitterIdx = fromBase + hitterSub;
@@ -620,13 +632,13 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       const midY = (topBound + botBound) * 0.5;
       const isServeLike = opts.kind === 'serve' || opts.kind === 'ace';
 
-      let fromX = hitter ? hitter.x : opts.fromHome ? courtLeft + 10 : courtRight - 10;
+      let fromX = hitter ? hitter.x : fromLeft ? courtLeft + 10 : courtRight - 10;
       let fromY = hitter ? hitter.y : midY;
       let fromZ = 10;
 
       if (isServeLike) {
         const serveSign = tennisServeDeuce ? 1 : -1;
-        fromX = opts.fromHome ? courtLeft - 4 : courtRight + 4;
+        fromX = fromLeft ? courtLeft - 4 : courtRight + 4;
         fromY = midY + serveSign * halfSpanY * 0.44;
         fromZ = 20;
         if (hitter) {
@@ -635,9 +647,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         }
       }
 
-      let bounceX = opts.fromHome ? W / 2 + courtW * 0.34 : W / 2 - courtW * 0.34;
+      let bounceX = fromLeft ? W / 2 + courtW * 0.34 : W / 2 - courtW * 0.34;
       let bounceY = midY + (((seq * 37) % 11) / 5 - 1) * halfSpanY * 0.82;
-      let targetX = opts.fromHome ? courtRight - 4 : courtLeft + 4;
+      let targetX = fromLeft ? courtRight - 4 : courtLeft + 4;
       let targetY = bounceY;
       let dur = 0.88;
       let peakZ = 22;
@@ -647,9 +659,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
       if (opts.kind === 'serve') {
         const serveSign = tennisServeDeuce ? 1 : -1;
-        bounceX = opts.fromHome ? W / 2 + courtW * 0.17 : W / 2 - courtW * 0.17;
+        bounceX = fromLeft ? W / 2 + courtW * 0.17 : W / 2 - courtW * 0.17;
         bounceY = midY - serveSign * halfSpanY * 0.52;
-        targetX = opts.fromHome ? courtRight - 6 : courtLeft + 6;
+        targetX = fromLeft ? courtRight - 6 : courtLeft + 6;
         targetY = Math.max(topBound, Math.min(botBound, bounceY * 1.02));
         dur = 0.76;
         peakZ = 17;
@@ -657,9 +669,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         tennisServeDeuce = !tennisServeDeuce;
       } else if (opts.kind === 'ace') {
         const serveSign = tennisServeDeuce ? 1 : -1;
-        bounceX = opts.fromHome ? W / 2 + courtW * 0.19 : W / 2 - courtW * 0.19;
+        bounceX = fromLeft ? W / 2 + courtW * 0.19 : W / 2 - courtW * 0.19;
         bounceY = midY - serveSign * halfSpanY * (seq % 2 === 0 ? 0.14 : 0.82);
-        targetX = opts.fromHome ? W - 18 : 18;
+        targetX = fromLeft ? W - 18 : 18;
         targetY = Math.max(doublesTop, Math.min(doublesBottom, bounceY + (bounceY - midY) * 0.25));
         dur = 0.62;
         peakZ = 14;
@@ -669,9 +681,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         tennisServeDeuce = !tennisServeDeuce;
       } else if (opts.kind === 'winner') {
         const cornerSign = seq % 2 === 0 ? 1 : -1;
-        bounceX = opts.fromHome ? courtRight - courtW * 0.1 : courtLeft + courtW * 0.1;
+        bounceX = fromLeft ? courtRight - courtW * 0.1 : courtLeft + courtW * 0.1;
         bounceY = midY + cornerSign * halfSpanY * 0.86;
-        targetX = opts.fromHome ? W - 18 : 18;
+        targetX = fromLeft ? W - 18 : 18;
         targetY = Math.max(doublesTop, Math.min(doublesBottom, bounceY + cornerSign * 16));
         dur = 0.65;
         peakZ = 16;
@@ -679,9 +691,9 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         callout = 'WINNER!';
         calloutColor = '#FACC15';
       } else if (opts.kind === 'lob') {
-        bounceX = opts.fromHome ? courtRight - courtW * 0.08 : courtLeft + courtW * 0.08;
+        bounceX = fromLeft ? courtRight - courtW * 0.08 : courtLeft + courtW * 0.08;
         bounceY = midY - Math.sign(fromY - midY || 1) * halfSpanY * 0.44;
-        targetX = opts.fromHome ? courtRight + 2 : courtLeft - 2;
+        targetX = fromLeft ? courtRight + 2 : courtLeft - 2;
         targetY = bounceY;
         dur = 1.18;
         peakZ = 48;
@@ -691,26 +703,26 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       } else {
         const pattern = seq % 4;
         if (pattern === 0) {
-          bounceX = opts.fromHome ? W / 2 + courtW * 0.34 : W / 2 - courtW * 0.34;
+          bounceX = fromLeft ? W / 2 + courtW * 0.34 : W / 2 - courtW * 0.34;
           bounceY = midY - Math.sign(fromY - midY || 1) * halfSpanY * 0.74;
         } else if (pattern === 1) {
-          bounceX = opts.fromHome ? W / 2 + courtW * 0.36 : W / 2 - courtW * 0.36;
+          bounceX = fromLeft ? W / 2 + courtW * 0.36 : W / 2 - courtW * 0.36;
           bounceY = midY + Math.sign(fromY - midY || 1) * halfSpanY * 0.68;
         } else if (pattern === 2 && !opts.isDoubles) {
-          bounceX = opts.fromHome ? W / 2 + courtW * 0.21 : W / 2 - courtW * 0.21;
+          bounceX = fromLeft ? W / 2 + courtW * 0.21 : W / 2 - courtW * 0.21;
           bounceY = midY - Math.sign(fromY - midY || 1) * halfSpanY * 0.58;
           dur = 0.82;
           peakZ = 25;
         } else {
-          bounceX = opts.fromHome ? W / 2 + courtW * 0.37 : W / 2 - courtW * 0.37;
+          bounceX = fromLeft ? W / 2 + courtW * 0.37 : W / 2 - courtW * 0.37;
           bounceY = midY + (seq % 2 === 0 ? 1 : -1) * halfSpanY * 0.28;
         }
         targetX =
           receiverSub === 1
-            ? opts.fromHome
+            ? fromLeft
               ? W / 2 + courtW * 0.17
               : W / 2 - courtW * 0.17
-            : opts.fromHome
+            : fromLeft
               ? Math.min(courtRight + 4, bounceX + courtW * 0.1)
               : Math.max(courtLeft - 4, bounceX - courtW * 0.1);
         targetY = Math.max(topBound, Math.min(botBound, bounceY));
@@ -777,7 +789,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       const seq = (opts.seed ?? volleySeq2D) + volleySeq2D;
       const fromBase = opts.fromHome ? 0 : perSide;
       const toBase = opts.fromHome ? perSide : 0;
-      const sideSign = opts.fromHome ? -1 : 1;
+      const sideSign = isLeftSide(opts.fromHome) ? -1 : 1;
       const oppSign = -sideSign;
       const yRange = fh * 0.34;
 
@@ -965,10 +977,11 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             : ev.team === 'home';
       attackingHome = attHome;
 
+      const attFromLeft = isLeftSide(attHome);
       const attPool = getTeamOutfield(attHome);
       const defPool = getTeamOutfield(!attHome);
       const sortedAtt = [...attPool].sort((a, b) =>
-        attHome ? b.d.baseX - a.d.baseX : a.d.baseX - b.d.baseX
+        attFromLeft ? b.d.baseX - a.d.baseX : a.d.baseX - b.d.baseX
       );
       const shooterObj = sortedAtt[0] ?? attPool[0];
       const passerObj = sortedAtt[Math.min(2, sortedAtt.length - 1)] ?? attPool[0];
@@ -976,21 +989,21 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ? { d: dots[getTeamGkIdx(!attHome)], idx: getTeamGkIdx(!attHome) }
         : defPool[0] ?? { d: dots[0], idx: 0 };
 
-      const dir = attHome ? 1 : -1;
+      const dir = attFromLeft ? 1 : -1;
       const evHash =
         ev.id.charCodeAt(ev.id.length - 1) +
         ev.id.charCodeAt(Math.max(0, ev.id.length - 2)) * 7;
       const laneSeed = (evHash % 3) - 1; // -1, 0, 1
       const shotPts = ev.points ?? 1;
       const goalX = isBasketball
-        ? attHome
+        ? attFromLeft
           ? W - pad - 24
           : pad + 24
         : hasGk
-          ? attHome
+          ? attFromLeft
             ? W - pad - goalieZone2D.goalInsideInset
             : pad + goalieZone2D.goalInsideInset
-          : attHome
+          : attFromLeft
             ? W - pad - 6
             : pad + 6;
       const goalOffset = laneSeed * (isIceHockey ? 14 : 24);
@@ -1003,12 +1016,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         const drawPad = 28;
         const drawFw = W - drawPad * 2;
         const drawFh = H - drawPad * 2;
-        const arcCenterX = attHome ? W - drawPad - 42 : drawPad + 42;
+        const arcCenterX = attFromLeft ? W - drawPad - 42 : drawPad + 42;
         const arcRadius = drawFh * 0.4 + 9;
         if (shotPts === 3) {
           const isCorner3 = evHash % 5 === 4;
           if (isCorner3) {
-            shotOriginX = attHome ? W - drawPad - 30 : drawPad + 30;
+            shotOriginX = attFromLeft ? W - drawPad - 30 : drawPad + 30;
             shotOriginY = H / 2 + (laneSeed >= 0 ? 1 : -1) * (drawFh * 0.41);
           } else {
             const angle = laneSeed * 0.62; // ~±35° wing or top of key
@@ -1017,27 +1030,27 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           }
         } else if (shotPts === 1) {
           // Exact free-throw line at top of the painted key
-          shotOriginX = attHome ? W - drawPad - drawFw * 0.17 : drawPad + drawFw * 0.17;
+          shotOriginX = attFromLeft ? W - drawPad - drawFw * 0.17 : drawPad + drawFw * 0.17;
           shotOriginY = H / 2;
         } else {
           // 2PT: layup/dunk near rim, paint floater, or elbow mid-range strictly inside the 3PT arc
           const twoPtVariant = evHash % 3;
           const depthFrac = twoPtVariant === 0 ? 0.068 : twoPtVariant === 1 ? 0.11 : 0.155;
-          shotOriginX = attHome ? W - drawPad - drawFw * depthFrac : drawPad + drawFw * depthFrac;
+          shotOriginX = attFromLeft ? W - drawPad - drawFw * depthFrac : drawPad + drawFw * depthFrac;
           shotOriginY =
             twoPtVariant === 2
               ? H / 2 + (laneSeed === 0 ? 1 : laneSeed) * (drawFh * 0.16)
               : H / 2 + laneSeed * (drawFh * 0.09);
         }
       } else if (hasNetCenter) {
-        shotOriginX = attHome ? W / 2 - fw * 0.14 : W / 2 + fw * 0.14;
+        shotOriginX = attFromLeft ? W / 2 - fw * 0.14 : W / 2 + fw * 0.14;
         shotOriginY = H / 2 + goalOffset * 1.4;
       } else if (sportId === 'football' || sportId === 'womens_football') {
         // Football penalty box is 0.15 * fw deep — keep ~83% of shots inside the box, only rare edge-of-box curlers
         const fbVariant = evHash % 6;
         const boxDepthFrac =
           fbVariant <= 1 ? 0.075 : fbVariant <= 3 ? 0.105 : fbVariant === 4 ? 0.132 : 0.162;
-        shotOriginX = attHome ? W - pad - fw * boxDepthFrac : pad + fw * boxDepthFrac;
+        shotOriginX = attFromLeft ? W - pad - fw * boxDepthFrac : pad + fw * boxDepthFrac;
         shotOriginY =
           fbVariant === 4
             ? H / 2 + (laneSeed === 0 ? 1 : laneSeed) * (fh * 0.16)
@@ -1045,10 +1058,10 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       } else {
         // Handball / Water Polo / Ice Hockey: crisp realistic slot & 6m/9m shooting arcs
         const slotFrac = isIceHockey ? 0.165 : sportId === 'water_polo' ? 0.14 : 0.175;
-        shotOriginX = attHome ? W - pad - fw * slotFrac : pad + fw * slotFrac;
+        shotOriginX = attFromLeft ? W - pad - fw * slotFrac : pad + fw * slotFrac;
         shotOriginY = H / 2 + goalOffset * 1.25;
       }
-      const clearX = attHome ? W - pad - fw * 0.38 : pad + fw * 0.38;
+      const clearX = attFromLeft ? W - pad - fw * 0.38 : pad + fw * 0.38;
       const clearY = H / 2 - goalOffset * 1.6;
 
       if (isScore || isDefense) {
@@ -1056,6 +1069,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           id: ev.id,
           kind: isScore ? 'score' : 'defense',
           attackHome: attHome,
+          attackFromLeft: attFromLeft,
           startSim: simTime,
           passerIdx: passerObj.idx,
           shooterIdx: shooterObj.idx,
@@ -1111,6 +1125,35 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
       const currentRubber = st.latestEvent?.period ?? 1;
       const isDoublesRubber = isTennis && currentRubber >= 5;
 
+      // Apply official sport side switches BEFORE processing the new period's event!
+      const nextSidesSwapped = Boolean(st.sidesSwapped);
+      if (nextSidesSwapped !== appliedSidesSwapped) {
+        appliedSidesSwapped = nextSidesSwapped;
+        const curSlots = getFormationPreset(sportId, appliedFormation).slots;
+        for (let side = 0; side < 2; side++) {
+          const teamIsHome = side === 0;
+          const baseOffset = side * perSide;
+          for (let i = 0; i < perSide; i++) {
+            const d = dots[baseOffset + i];
+            if (!d) continue;
+            const { bx, by } = computeSlotBasePos(teamIsHome, i, curSlots, appliedSidesSwapped);
+            d.baseX = bx;
+            d.baseY = by;
+            d.x = bx;
+            d.y = by;
+            d.vx = 0;
+            d.vy = 0;
+          }
+        }
+        activePlay = null;
+        tennisShot = null;
+        volleyArc2D = null;
+        ball.x = W / 2;
+        ball.y = H / 2;
+        ball.z = 0;
+        ball.trail = [];
+      }
+
       // Smoothly transition base slots on mid-match formation changes without tearing down the canvas!
       if (st.userFormation !== appliedFormation) {
         appliedFormation = st.userFormation;
@@ -1119,7 +1162,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         for (let i = 0; i < perSide; i++) {
           const d = dots[userBase + i];
           if (!d) continue;
-          const { bx, by } = computeSlotBasePos(userIsHome, i, nextSlots);
+          const { bx, by } = computeSlotBasePos(userIsHome, i, nextSlots, appliedSidesSwapped);
           d.baseX = bx;
           d.baseY = by;
         }
@@ -1288,7 +1331,8 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             if (!isDoublesRubber && subIdx > 0) return;
 
             const isBaseline = subIdx === 0;
-            let tx = d.isHome
+            const onLeft = isLeftSide(d.isHome);
+            let tx = onLeft
               ? isBaseline
                 ? courtLeft - 2
                 : W / 2 - courtW * 0.17
@@ -1324,7 +1368,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               }
             }
 
-            tx = d.isHome
+            tx = onLeft
               ? Math.max(pad + 10, Math.min(W / 2 - 22, tx))
               : Math.max(W / 2 + 22, Math.min(W - pad - 10, tx));
             ty = Math.max(pad + 18, Math.min(H - pad - 18, ty));
@@ -1446,6 +1490,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             let tx = d.baseX + Math.sin(simTime * 1.4 + d.phase) * 8;
             let ty = d.baseY + Math.cos(simTime * 1.3 + d.phase) * 10;
             let sprint = false;
+            const onLeft = isLeftSide(d.isHome);
             if (idx === cur.receiverIdx && cur.touch !== 'block_win') {
               tx = cur.toX;
               ty = cur.toY;
@@ -1454,12 +1499,12 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               tx = cur.fromX;
               ty = cur.fromY;
             } else if (idx === cur.blockerIdx) {
-              tx = d.isHome ? W / 2 - 24 : W / 2 + 24;
+              tx = onLeft ? W / 2 - 24 : W / 2 + 24;
               ty = cur.fromY;
               sprint = true;
             }
             // Strictly keep all 12 Volleyball players on their own half of the center net!
-            tx = d.isHome
+            tx = onLeft
               ? Math.max(pad + 18, Math.min(W / 2 - 22, tx))
               : Math.max(W / 2 + 22, Math.min(W - pad - 18, tx));
             ty = Math.max(pad + 18, Math.min(H - pad - 18, ty));
@@ -1483,7 +1528,8 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         dots.forEach((d, idx) => {
           const isUserSide = (d.isHome && userIsHome) || (!d.isHome && !userIsHome);
           const isGk = hasGk && idx % perSide === 0;
-          const dir = d.isHome ? 1 : -1;
+          const onLeft = isLeftSide(d.isHome);
+          const dir = onLeft ? 1 : -1;
           const tac = isUserSide ? tacticShift * dir : 0;
           const attPush = d.isHome === attackingHome ? 52 * dir : -28 * dir;
 
@@ -1510,17 +1556,17 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
                 targetY = play.shotOriginY;
               } else if (play.kind === 'score' && elapsed > 2.4) {
                 // Celebrate near the corner of the box
-                targetX = play.shotOriginX + (play.attackHome ? 28 : -28);
+                targetX = play.shotOriginX + (play.attackFromLeft ? 28 : -28);
                 targetY = play.shotOriginY + (play.shotOriginY > H / 2 ? 26 : -26);
               } else {
-                targetX = play.shotOriginX + (play.attackHome ? 12 : -12);
+                targetX = play.shotOriginX + (play.attackFromLeft ? 12 : -12);
                 targetY = play.shotOriginY;
               }
             } else if (idx === play.defenderIdx) {
               useSprint = true;
               if (isGk) {
                 // GK steps to top of crease / 6-yard box and tracks across goalmouth toward the shot!
-                targetX = play.attackHome
+                targetX = play.attackFromLeft
                   ? W - pad - goalieZone2D.challengeInset
                   : pad + goalieZone2D.challengeInset;
                 targetY =
@@ -1528,7 +1574,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
                     ? play.goalY
                     : H / 2 + (play.shotOriginY - H / 2) * (isIceHockey ? 0.22 : 0.35);
               } else {
-                targetX = play.shotOriginX + (play.attackHome ? 22 : -22);
+                targetX = play.shotOriginX + (play.attackFromLeft ? 22 : -22);
                 targetY = play.shotOriginY;
               }
             } else if (idx === play.passerIdx && elapsed < 1.0) {
@@ -1538,11 +1584,11 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
           }
 
           if (hasNetCenter) {
-            targetX = d.isHome
+            targetX = onLeft
               ? Math.max(pad + 18, Math.min(W / 2 - 22, targetX))
               : Math.max(W / 2 + 22, Math.min(W - pad - 18, targetX));
           } else if (isGk) {
-            const clampedGk = clampGoaliePosition2D(goalieZone2D, d.isHome, targetX, targetY, W, H, pad);
+            const clampedGk = clampGoaliePosition2D(goalieZone2D, onLeft, targetX, targetY, W, H, pad);
             targetX = clampedGk.x;
             targetY = clampedGk.y;
           } else {
@@ -1557,7 +1603,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
             d.x += (targetX - d.x) * k;
             d.y += (targetY - d.y) * k;
             if (isGk) {
-              const clampedLive = clampGoaliePosition2D(goalieZone2D, d.isHome, d.x, d.y, W, H, pad);
+              const clampedLive = clampGoaliePosition2D(goalieZone2D, onLeft, d.x, d.y, W, H, pad);
               d.x = clampedLive.x;
               d.y = clampedLive.y;
             }
@@ -1584,7 +1630,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               carrierIdx = u > 0.72 ? play.shooterIdx : play.passerIdx;
             } else if (elapsed < 1.6) {
               // Phase 2: Striker controls & drives into shooting zone
-              const tx = (shooter?.x ?? play.shotOriginX) + (play.attackHome ? 11 : -11);
+              const tx = (shooter?.x ?? play.shotOriginX) + (play.attackFromLeft ? 11 : -11);
               const ty = shooter?.y ?? play.shotOriginY;
               const bAlpha = 1 - Math.exp(-12 * dt);
               ball.x += (tx - ball.x) * bAlpha;
@@ -1599,7 +1645,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               const saveInset = hasGk ? goalieZone2D.saveInset : 24;
               const endX =
                 play.kind === 'defense'
-                  ? play.attackHome
+                  ? play.attackFromLeft
                     ? W - pad - saveInset
                     : pad + saveInset
                   : play.goalX;
@@ -1617,7 +1663,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
               // Defense: GK parry / defender clearance rebound away from goal!
               const u = easeOutCubic(Math.min(1, (elapsed - 2.38) / 0.95));
               const saveInset = hasGk ? goalieZone2D.saveInset : 24;
-              const startX = play.attackHome ? W - pad - saveInset : pad + saveInset;
+              const startX = play.attackFromLeft ? W - pad - saveInset : pad + saveInset;
               ball.x = startX + (play.clearX - startX) * u;
               ball.y = play.goalY + (play.clearY - play.goalY) * u;
               ball.z = Math.sin(u * Math.PI) * (isIceHockey ? 3 : 14);
@@ -1650,7 +1696,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
                 ball.z = isIceHockey ? 0 : Math.sin(u * Math.PI) * (hasNetCenter ? 20 : 8);
               } else {
                 const follow = 1 - Math.exp(-10 * dt);
-                ball.x += (receiver.x + (receiver.isHome ? 10 : -10) - ball.x) * follow;
+                ball.x += (receiver.x + (isLeftSide(receiver.isHome) ? 10 : -10) - ball.x) * follow;
                 ball.y += (receiver.y - ball.y) * follow;
                 ball.z = isIceHockey ? 0 : ball.z * 0.82;
               }
@@ -1730,7 +1776,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
 
         const speed = Math.hypot(d.vx, d.vy);
         if (speed > 0.12) {
-          const ang = isTennis ? (d.isHome ? 0 : Math.PI) : Math.atan2(d.vy, d.vx);
+          const ang = isTennis ? (isLeftSide(d.isHome) ? 0 : Math.PI) : Math.atan2(d.vy, d.vx);
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.arc(d.x + Math.cos(ang) * 13.5, d.y + Math.sin(ang) * 13.5, 2.5, 0, Math.PI * 2);
@@ -1871,7 +1917,7 @@ export const MatchBroadcastView: React.FC<MatchBroadcastViewProps> = ({
         ctx.stroke();
 
         // Crisp floating callout pill near the action
-        const pillX = Math.max(110, Math.min(W - 110, play.goalX + (play.attackHome ? -72 : 72)));
+        const pillX = Math.max(110, Math.min(W - 110, play.goalX + (play.attackFromLeft ? -72 : 72)));
         const pillY = Math.max(46, Math.min(H - 46, play.goalY - 28));
         ctx.save();
         ctx.globalAlpha = Math.min(1, fade * 1.4);

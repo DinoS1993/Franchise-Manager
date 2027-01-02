@@ -160,6 +160,7 @@ interface Match3DSceneProps {
   timeOfDay?: OutdoorTimeOfDay;
   tennisSurface?: TennisSurfacePreset;
   latestEvent: MatchEvent | null;
+  sidesSwapped?: boolean;
   isPlaying: boolean;
   playbackSpeed?: number;
   onLowFpsDetected?: () => void;
@@ -1071,6 +1072,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
   timeOfDay,
   tennisSurface,
   latestEvent,
+  sidesSwapped = false,
   isPlaying,
   playbackSpeed = 1,
   onLowFpsDetected,
@@ -1106,6 +1108,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     cameraZoom,
     gestureZoom: 1,
     latestEvent,
+    sidesSwapped,
     isPlaying,
     isFinished,
     playbackSpeed,
@@ -1131,6 +1134,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     stateRef.current.cameraZoom = cameraZoom;
     stateRef.current.gestureZoom = 1;
   }
+  stateRef.current.sidesSwapped = sidesSwapped;
   stateRef.current.isPlaying = isPlaying;
   stateRef.current.isFinished = isFinished;
   stateRef.current.playbackSpeed = playbackSpeed;
@@ -2160,6 +2164,43 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     spawnFromPreset(false);
     const allPlayers = [...homePlayers, ...awayPlayers];
 
+    let appliedSidesSwapped = Boolean(stateRef.current.sidesSwapped);
+    const isLeftSide = (teamIsHome: boolean) => teamIsHome !== appliedSidesSwapped;
+    const canonicalPos = new Map<
+      SimPlayer,
+      { baseX: number; baseZ: number; kickoffX: number; kickoffZ: number }
+    >();
+    for (const p of allPlayers) {
+      canonicalPos.set(p, {
+        baseX: p.baseX,
+        baseZ: p.baseZ,
+        kickoffX: p.kickoffX,
+        kickoffZ: p.kickoffZ,
+      });
+    }
+    const applySideOrientationToPlayers = (snapPositions: boolean) => {
+      const sign = appliedSidesSwapped ? -1 : 1;
+      for (const p of allPlayers) {
+        const c = canonicalPos.get(p);
+        if (!c) continue;
+        p.baseX = c.baseX * sign;
+        p.baseZ = c.baseZ * sign;
+        p.kickoffX = c.kickoffX * sign;
+        p.kickoffZ = c.kickoffZ * sign;
+        if (snapPositions) {
+          p.root.position.set(p.kickoffX, 0, p.kickoffZ);
+          p.prevX = p.kickoffX;
+          p.prevZ = p.kickoffZ;
+          p.vx = 0;
+          p.vz = 0;
+          p.root.rotation.y = isLeftSide(p.isHome) ? Math.PI / 2 : -Math.PI / 2;
+        }
+      }
+    };
+    if (appliedSidesSwapped) {
+      applySideOrientationToPlayers(true);
+    }
+
     const switchPlayerAnim = (
       p: ArticulatedPlayer,
       desired: AnimState,
@@ -2923,6 +2964,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       id: string;
       kind: 'score' | 'defense';
       attackHome: boolean;
+      attackFromLeft: boolean;
       startSimMs: number;
       phase: HighlightPhase;
       phaseStartMs: number;
@@ -3057,12 +3099,13 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
     ): number => {
       let cx = tx;
       let cz = tz;
+      const onLeft = isLeftSide(p.isHome);
       if (dims.hasNetCenter) {
-        cx = p.isHome
+        cx = onLeft
           ? Math.min(-1.5, Math.max(-halfLen + 1.4, cx))
           : Math.max(1.5, Math.min(halfLen - 1.4, cx));
       } else if (p.isGk && goalieZone.hasGoalie) {
-        const clampedTarget = clampGoaliePosition3D(goalieZone, p.isHome, cx, cz);
+        const clampedTarget = clampGoaliePosition3D(goalieZone, onLeft, cx, cz);
         cx = clampedTarget.x;
         cz = clampedTarget.z;
       } else {
@@ -3113,7 +3156,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         Math.min(halfWid - 0.95, p.root.position.z + p.vz * stepDt)
       );
       if (p.isGk && goalieZone.hasGoalie) {
-        const clampedPos = clampGoaliePosition3D(goalieZone, p.isHome, nx, nz);
+        const clampedPos = clampGoaliePosition3D(goalieZone, onLeft, nx, nz);
         nx = clampedPos.x;
         nz = clampedPos.z;
       }
@@ -3254,7 +3297,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const seq = (opts.seed ?? tennisRallySeq) + tennisRallySeq;
       const fromSide = opts.fromHome ? homePlayers : awayPlayers;
       const toSide = opts.fromHome ? awayPlayers : homePlayers;
-      const dir = opts.fromHome ? 1 : -1;
+      const dir = isLeftSide(opts.fromHome) ? 1 : -1;
 
       // Pick hitter: serves always come from baseline player 0; in Doubles, net player (1) occasionally hits volleys!
       const hitterIdx =
@@ -3425,7 +3468,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       const seq = (opts.seed ?? volleySeq) + volleySeq;
       const fromTeam = opts.fromHome ? homePlayers : awayPlayers;
       const toTeam = opts.fromHome ? awayPlayers : homePlayers;
-      const sideSign = opts.fromHome ? -1 : 1; // Home is -X, Away is +X
+      const sideSign = isLeftSide(opts.fromHome) ? -1 : 1; // Left side is -X, Right side is +X
       const oppSign = -sideSign;
       const courtZMax = halfWid * 0.62;
 
@@ -3558,7 +3601,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           p.vx = 0;
           p.vz = 0;
           p.swingImpulse = 0;
-          p.root.rotation.y = p.isHome ? Math.PI / 2 : -Math.PI / 2;
+          p.root.rotation.y = isLeftSide(p.isHome) ? Math.PI / 2 : -Math.PI / 2;
         }
         let nextKind: TennisShot3D['kind'] = 'serve';
         if (pendingTennisOutcome && pendingTennisOutcome.kind === 'ace') {
@@ -3587,7 +3630,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           p.prevZ = p.baseZ;
           p.vx = 0;
           p.vz = 0;
-          p.root.rotation.y = p.isHome ? Math.PI / 2 : -Math.PI / 2;
+          p.root.rotation.y = isLeftSide(p.isHome) ? Math.PI / 2 : -Math.PI / 2;
         }
         let nextServeTouch: VolleyballArc3D['touch'] = 'serve';
         if (pendingVolleyOutcome && pendingVolleyOutcome.kind === 'ace') {
@@ -3613,16 +3656,16 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
       ballInFlight = false;
       pendingTurnover = null;
 
-      const mirror = kickoffHome ? 1 : -1;
       for (const p of allPlayers) {
-        let rx = p.kickoffX * mirror;
+        const onLeft = isLeftSide(p.isHome);
+        const ownSign = onLeft ? -1 : 1;
+        let rx = ownSign * Math.abs(p.kickoffX);
         let rz = p.kickoffZ;
         if (p.isGk) {
-          rx = p.kickoffX;
+          rx = goalieZone.hasGoalie ? ownSign * goalieZone.restAbsX : ownSign * Math.abs(p.kickoffX);
           rz = 0;
         } else if (!dims.hasHoops && !dims.isIce && !isHandball && !dims.isPool) {
           const isKickTeam = p.isHome === kickoffHome;
-          const ownSign = p.isHome ? -1 : 1;
           const teamOut = p.isHome ? homeOutfield : awayOutfield;
           const idx = teamOut.indexOf(p);
           const isTaker = idx === teamOut.length - 1;
@@ -3634,7 +3677,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             rx = ownSign * 1.75;
             rz = 2.5;
           } else {
-            rx = p.isHome
+            rx = onLeft
               ? Math.min(-3.2, -Math.abs(p.baseX) * 0.78 - 2.2)
               : Math.max(3.2, Math.abs(p.baseX) * 0.78 + 2.2);
             rz = p.baseZ * 0.88;
@@ -3645,7 +3688,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             }
           }
         } else {
-          rx = p.isHome ? -Math.abs(p.kickoffX) : Math.abs(p.kickoffX);
+          rx = ownSign * Math.abs(p.kickoffX);
         }
         p.root.position.set(rx, 0, rz);
         p.prevX = rx;
@@ -3654,7 +3697,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         p.vz = 0;
         p.actionLockUntilMs = 0;
         p.lockedState = null;
-        p.root.rotation.y = p.isHome ? Math.PI / 2 : -Math.PI / 2;
+        p.root.rotation.y = onLeft ? Math.PI / 2 : -Math.PI / 2;
       }
 
       ball.position.set(0, ballRestY, 0);
@@ -3837,11 +3880,12 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           return;
         }
 
+        const attFromLeft = isLeftSide(attHome);
         const evHash =
           nextEv.id.charCodeAt(nextEv.id.length - 1) +
           nextEv.id.charCodeAt(Math.max(0, nextEv.id.length - 2)) * 7;
         const sortedAtt = [...attPool].sort((a, b) =>
-          attHome ? b.baseX - a.baseX : a.baseX - b.baseX
+          attFromLeft ? b.baseX - a.baseX : a.baseX - b.baseX
         );
         // Rotate across top 3 attackers so different players finish highlights organically
         const topShooters = sortedAtt.slice(0, Math.min(3, sortedAtt.length));
@@ -3876,7 +3920,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               : homeGk
             : defPool[evHash % Math.max(1, defPool.length)] ?? defPool[0];
 
-        const dir = attHome ? 1 : -1;
+        const dir = attFromLeft ? 1 : -1;
         const laneSeed = (evHash % 3) - 1; // -1, 0, 1
         const heightSeed = evHash % 3; // 0, 1, 2
         const shotPoints = nextEv.points ?? 1;
@@ -4000,6 +4044,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           id: nextEv.id,
           kind: isScore ? 'score' : 'defense',
           attackHome: attHome,
+          attackFromLeft: attFromLeft,
           startSimMs: simTimeMs,
           phase: needsTurnover ? 'turnover' : passer === shooter ? 'carry_to_shot' : 'final_pass',
           phaseStartMs: simTimeMs,
@@ -4239,6 +4284,23 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
         wipeOverlayRef.current.style.opacity = '0';
       }
 
+      // Apply official per-sport side switches BEFORE processing the new period/set/game event!
+      const nextSidesSwapped = Boolean(cur.sidesSwapped);
+      if (nextSidesSwapped !== appliedSidesSwapped) {
+        appliedSidesSwapped = nextSidesSwapped;
+        applySideOrientationToPlayers(false);
+        pendingEventsQueue.length = 0;
+        activePlay = null;
+        ballFlight = null;
+        ballInFlight = false;
+        pendingTurnover = null;
+        broadcastWipe.active = false;
+        if (wipeOverlayRef.current) {
+          wipeOverlayRef.current.style.opacity = '0';
+        }
+        resetToKickoffFormation(attackingHome, simTimeMs);
+      }
+
       if (cur.latestEvent && cur.latestEvent.id !== lastEventIdSeen) {
         lastEventIdSeen = cur.latestEvent.id;
         startPlayForEvent(cur.latestEvent);
@@ -4426,7 +4488,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
           for (const p of allPlayers) {
             if (!p.root.visible) continue;
-            const sideSign = p.isHome ? -1 : 1;
+            const onLeft = isLeftSide(p.isHome);
+            const sideSign = onLeft ? -1 : 1;
             const isBaseline = p === homePlayers[0] || p === awayPlayers[0];
             let tx = isBaseline ? sideSign * (halfLen * 0.78) : sideSign * (halfLen * 0.32);
             let tz = isDoublesRubber
@@ -4458,7 +4521,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               }
             }
 
-            tx = p.isHome
+            tx = onLeft
               ? Math.min(-1.5, Math.max(-halfLen + 1.1, tx))
               : Math.max(1.5, Math.min(halfLen - 1.1, tx));
             tz = Math.max(-halfWid + 0.9, Math.min(halfWid - 0.9, tz));
@@ -4478,7 +4541,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
             // Tennis players ALWAYS face across the net toward the ball/opponent!
             const crossNetYaw = Math.atan2(
-              (p.isHome ? 1 : -1) * Math.max(4.5, Math.abs(bx - nx)),
+              (onLeft ? 1 : -1) * Math.max(4.5, Math.abs(bx - nx)),
               (bz - nz) * 0.55
             );
 
@@ -4645,7 +4708,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           const isVolleyScorePulse = simTimeMs < volleyScorePulseUntilMs;
 
           for (const p of allPlayers) {
-            const sideSign = p.isHome ? -1 : 1;
+            const onLeft = isLeftSide(p.isHome);
+            const sideSign = onLeft ? -1 : 1;
             let tx = p.baseX + Math.sin(t * 1.4 + p.phase) * 0.45;
             let tz = p.baseZ + Math.cos(t * 1.3 + p.phase) * 0.55;
             let jumpY = 0;
@@ -4677,7 +4741,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             }
 
             // Strictly lock every player to their own side of the net & inside court bounds!
-            tx = p.isHome
+            tx = onLeft
               ? Math.min(-1.28, Math.max(-halfLen + 1.5, tx))
               : Math.max(1.28, Math.min(halfLen - 1.5, tx));
             tz = Math.max(-halfWid * 0.74, Math.min(halfWid * 0.74, tz));
@@ -4927,7 +4991,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   : halfLen - (dims.hasHoops ? 2.1 : 2.3);
                 const stopX =
                   play.kind === 'defense'
-                    ? play.attackHome
+                    ? play.attackFromLeft
                       ? saveStopAbsX
                       : -saveStopAbsX
                     : play.goalX;
@@ -4948,7 +5012,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               if (phaseElapsed >= play.phaseDurMs) {
                 if (play.kind === 'score') {
                   if (dims.isIce) {
-                    customArena?.triggerGoalLamp(play.attackHome ? 1 : -1);
+                    customArena?.triggerGoalLamp(play.attackFromLeft ? 1 : -1);
                   }
                   play.phase = 'celebrate';
                   play.phaseStartMs = simTimeMs;
@@ -5032,7 +5096,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                     trailColor: 0x38bdf8,
                     speedMult: 1.05,
                   });
-                  nextBuildPassMs = simTimeMs + (isHandball ? 950 : dims.hasHoops ? 1100 : 1350);
+                  nextBuildPassMs = simTimeMs + (isHandball ? 980 : dims.hasHoops ? 1100 : 1350);
                 }
               }
             } else if (play.phase === 'inbound' && !ballFlight && phaseElapsed >= play.phaseDurMs) {
@@ -5042,7 +5106,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           }
 
           const livePlay = activePlay;
-          const attDir = attackingHome ? 1 : -1;
+          const attDir = isLeftSide(attackingHome) ? 1 : -1;
           const attGoalX = attDir * halfLen;
           const attOutfield = attackingHome ? homeOutfield : awayOutfield;
           const defOutfield = attackingHome ? awayOutfield : homeOutfield;
@@ -5075,7 +5139,8 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
           for (const p of allPlayers) {
             const isUserPlayer = p.isHome === userIsHome;
             const isAttackingTeam = p.isHome === attackingHome;
-            const dir = p.isHome ? 1 : -1;
+            const onLeft = isLeftSide(p.isHome);
+            const dir = onLeft ? 1 : -1;
             const shift = isUserPlayer ? tacticShift * dir : 0;
             const sideOutfield = p.isHome ? homeOutfield : awayOutfield;
             const slotIdx = Math.max(0, sideOutfield.indexOf(p));
@@ -5095,7 +5160,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
 
             if (p.isGk && goalieZone.hasGoalie) {
               const gkTarget = computeGoalieOpenPlayTarget3D(goalieZone, {
-                isHome: p.isHome,
+                isHome: onLeft,
                 ballX: ball.position.x,
                 ballZ: ball.position.z,
                 halfLen,
@@ -5274,17 +5339,17 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   tx = livePlay.shotX;
                   tz = livePlay.shotZ;
                 } else if (livePlay.phase === 'celebrate') {
-                  tx = livePlay.shotX + (livePlay.attackHome ? 2.6 : -2.6);
+                  tx = livePlay.shotX + (livePlay.attackFromLeft ? 2.6 : -2.6);
                   tz = livePlay.shotZ + (livePlay.shotZ >= 0 ? 2.8 : -2.8);
                 } else {
-                  tx = livePlay.shotX + (livePlay.attackHome ? 1.0 : -1.0);
+                  tx = livePlay.shotX + (livePlay.attackFromLeft ? 1.0 : -1.0);
                   tz = livePlay.shotZ;
                 }
               } else if (p === livePlay.defender) {
                 useSprint = true;
                 if (p.isGk && goalieZone.hasGoalie) {
                   const shotDef = computeGoalieShotDefenseTarget3D(goalieZone, {
-                    isHome: p.isHome,
+                    isHome: onLeft,
                     shotZ: livePlay.shotZ,
                     goalZ: livePlay.goalZ,
                     isShotInFlightOrRebound:
@@ -5293,7 +5358,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
                   tx = shotDef.tx;
                   tz = shotDef.tz;
                 } else {
-                  tx = livePlay.shotX + (livePlay.attackHome ? 1.55 : -1.55);
+                  tx = livePlay.shotX + (livePlay.attackFromLeft ? 1.55 : -1.55);
                   tz = livePlay.shotZ;
                 }
               }
@@ -5385,7 +5450,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
               : halfLen - (dims.hasHoops ? 2.1 : 2.3);
             const stopX =
               livePlay.kind === 'defense'
-                ? livePlay.attackHome
+                ? livePlay.attackFromLeft
                   ? saveStopAbsX
                   : -saveStopAbsX
                 : livePlay.goalX;
@@ -5494,7 +5559,7 @@ export const Match3DScene: React.FC<Match3DSceneProps> = ({
             const carryYaw =
               Math.hypot(carrier.vx, carrier.vz) > 0.35
                 ? Math.atan2(carrier.vx, carrier.vz)
-                : carrier.isHome
+                : isLeftSide(carrier.isHome)
                   ? Math.PI / 2
                   : -Math.PI / 2;
             const targetBx = carrier.root.position.x + Math.sin(carryYaw) * sportPhys.carryOffset;

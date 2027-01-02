@@ -69,6 +69,7 @@ import {
   type TouchlineDecisionOption,
   type TouchlineDecisionPrompt,
 } from '../../engine/matchLength';
+import { resolveMatchSideState } from '../../engine/sideSwitchRules';
 import { preloadCustomArena } from '../../three/customArenaLoader';
 import { RollingNumber } from '../shared/RollingNumber';
 import { Match3DScene, type CameraMode } from './Match3DScene';
@@ -302,6 +303,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   const currentPeriod = latestEvent?.period ?? 1;
   const progressPct = Math.min(100, Math.round((visibleCount / Math.max(1, match.events.length)) * 100));
   const matchMomentum = useMemo(() => computeMatchMomentum(visibleEvents), [visibleEvents]);
+  const sideState = useMemo(
+    () => resolveMatchSideState(match.sportId, visibleEvents),
+    [match.sportId, visibleEvents]
+  );
+  const prevSidesSwappedRef = useRef<boolean>(sideState.sidesSwapped);
   const shoutStatus = useMemo(
     () =>
       getShoutAvailability({
@@ -647,6 +653,20 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
       }, 3400);
     }
   }, [latestEvent, config.id, isFinished]);
+
+  useEffect(() => {
+    if (prevSidesSwappedRef.current === sideState.sidesSwapped) return;
+    prevSidesSwappedRef.current = sideState.sidesSwapped;
+    if (isFinished || latestEvent?.type === 'score') return;
+    const msg = sideState.switchLabel ?? 'Teams Switch Ends';
+    if (bannerShowTimerRef.current !== null) window.clearTimeout(bannerShowTimerRef.current);
+    if (bannerClearTimerRef.current !== null) window.clearTimeout(bannerClearTimerRef.current);
+    setBannerAlert(msg);
+    bannerClearTimerRef.current = window.setTimeout(() => {
+      bannerClearTimerRef.current = null;
+      setBannerAlert(null);
+    }, 2400);
+  }, [sideState.sidesSwapped, sideState.switchLabel, isFinished, latestEvent?.type]);
 
   useEffect(() => {
     if (isFinished && !finalizedRef.current && !isReplay) {
@@ -1099,6 +1119,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             userFormation={liveFormation}
             userStarters={activeStarters}
             latestEvent={latestEvent}
+            sidesSwapped={sideState.sidesSwapped}
             isPlaying={playing && !isFinished}
             isFinished={isFinished}
             playbackSpeed={speed}
@@ -1126,6 +1147,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             cameraMode={cameraMode}
             theme={franchise?.vip.theme ?? 'classic_night'}
             latestEvent={latestEvent}
+            sidesSwapped={sideState.sidesSwapped}
             isPlaying={playing && !isFinished}
             playbackSpeed={speed}
             onLowFpsDetected={() => {
@@ -1158,9 +1180,25 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                     className="h-3.5 w-1.5 shrink-0 rounded-sm"
                     style={{ backgroundColor: effectiveHomeColor }}
                   />
+                  {sideState.sidesSwapped && (
+                    <span
+                      title={`${match.homeTeamName} attacking left`}
+                      className="shrink-0 text-[8px] leading-none text-sky-300/85"
+                    >
+                      ◀
+                    </span>
+                  )}
                   <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
                     {match.homeTeamName}
                   </span>
+                  {!sideState.sidesSwapped && (
+                    <span
+                      title={`${match.homeTeamName} attacking right`}
+                      className="shrink-0 text-[8px] leading-none text-sky-300/85"
+                    >
+                      ▶
+                    </span>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1 rounded-md bg-slate-900 px-1.5 py-0.5 font-mono-num text-sm font-extrabold text-amber-300">
                   {(config.matchFormat === 'sets' || config.matchFormat === 'club_tie') && (
@@ -1173,9 +1211,25 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                   </span>
                 </div>
                 <div className="flex min-w-0 items-center gap-1">
+                  {!sideState.sidesSwapped && (
+                    <span
+                      title={`${match.awayTeamName} attacking left`}
+                      className="shrink-0 text-[8px] leading-none text-slate-400"
+                    >
+                      ◀
+                    </span>
+                  )}
                   <span className="max-w-[66px] truncate font-display text-xs font-bold uppercase text-white sm:max-w-[104px]">
                     {match.awayTeamName}
                   </span>
+                  {sideState.sidesSwapped && (
+                    <span
+                      title={`${match.awayTeamName} attacking right`}
+                      className="shrink-0 text-[8px] leading-none text-slate-400"
+                    >
+                      ▶
+                    </span>
+                  )}
                   <span
                     className="h-3.5 w-1.5 shrink-0 rounded-sm"
                     style={{ backgroundColor: effectiveAwayColor }}
