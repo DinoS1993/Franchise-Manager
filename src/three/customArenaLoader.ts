@@ -693,7 +693,7 @@ async function sampleSeatsFromCustomArenaAsync(
   const gfxQuality = getGraphicsQuality();
   const isHighGfx = gfxQuality === 'high';
   const isMobileGpu = isLikelyMobileDevice();
-  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_${isMobileGpu ? 'm' : 'd'}_v7`;
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_${isMobileGpu ? 'm' : 'd'}_v8`;
   if (arenaSeatLayoutCache.has(cacheKey)) {
     return arenaSeatLayoutCache.get(cacheKey) ?? null;
   }
@@ -906,13 +906,10 @@ async function sampleSeatsFromCustomArenaAsync(
   sortStand(southPoints, 'x');
 
   const worldSeats: WorldSeatSlot[] = [];
-  const visibleBudget = ceremonyMode
-    ? maxFans
-    : Math.round(maxFans * (isFootball ? 0.9 : 0.86));
-  const southBudget = Math.max(0, maxFans - visibleBudget);
-
-  // Allocate visible stand seats explicitly by stand span (with a slight +12% boost to East/right end
-  // so right-side stands always read just as densely packed as North and West from Broadcast & Endzone angles!)
+  // Broadcast camera hides South (`sides.south.visible = isEndzoneCam`) while Endzone camera hides West
+  // (`sides.west.visible = !isEndzoneCam`), so at most 3 stands are EVER rendered at once!
+  // Give North/West/East the full `maxFans` budget AND give South exact 1:1 parity with North so the
+  // right side of Endzone view is just as wall-to-wall packed as the left side at 0% Broadcast FPS cost!
   const visibleBudgets = allocateStandBudgets(
     {
       north: northPoints.length,
@@ -923,11 +920,12 @@ async function sampleSeatsFromCustomArenaAsync(
     {
       north: spec.length,
       west: spec.width,
-      east: spec.width * 1.12,
+      east: spec.width * 1.08,
       south: 0,
     },
-    visibleBudget
+    maxFans
   );
+  const southBudget = ceremonyMode ? 0 : Math.min(southPoints.length, visibleBudgets.north);
 
   const pushStrided = (src: WorldSeatSlot[], budget: number) => {
     if (src.length === 0 || budget <= 0) return;
