@@ -127,3 +127,67 @@ export function computeFrontRowCutoffY(
   const sorted = Float32Array.from(seatElevationsY).sort();
   return sorted[Math.min(sorted.length - 1, glbSeatBudget - 1)];
 }
+
+export type CrowdStandSide = 'north' | 'west' | 'east' | 'south';
+export type StandCounts = Record<CrowdStandSide, number>;
+
+const STAND_SIDES: readonly CrowdStandSide[] = ['north', 'west', 'east', 'south'];
+
+/**
+ * Allocates a total seat or GLB budget across stadium stands according to target weights,
+ * capping each stand at its available seat count and redistributing any unused surplus
+ * cleanly to stands with remaining capacity.
+ */
+export function allocateStandBudgets(
+  available: StandCounts,
+  weights: StandCounts,
+  totalBudget: number
+): StandCounts {
+  const result: StandCounts = { north: 0, west: 0, east: 0, south: 0 };
+  const cap: StandCounts = {
+    north: Math.max(0, Math.floor(available.north)),
+    west: Math.max(0, Math.floor(available.west)),
+    east: Math.max(0, Math.floor(available.east)),
+    south: Math.max(0, Math.floor(available.south)),
+  };
+  let remaining = Math.min(
+    Math.max(0, Math.floor(totalBudget)),
+    cap.north + cap.west + cap.east + cap.south
+  );
+
+  for (let pass = 0; pass < 4 && remaining > 0; pass++) {
+    let activeWeightSum = 0;
+    for (let i = 0; i < STAND_SIDES.length; i++) {
+      const side = STAND_SIDES[i];
+      if (result[side] < cap[side] && weights[side] > 0) {
+        activeWeightSum += weights[side];
+      }
+    }
+    if (activeWeightSum <= 0) break;
+
+    let assignedThisPass = 0;
+    for (let i = 0; i < STAND_SIDES.length; i++) {
+      const side = STAND_SIDES[i];
+      const room = cap[side] - result[side];
+      if (room <= 0 || weights[side] <= 0) continue;
+      const share = Math.min(room, Math.floor((remaining * weights[side]) / activeWeightSum));
+      result[side] += share;
+      assignedThisPass += share;
+    }
+
+    remaining -= assignedThisPass;
+    if (assignedThisPass === 0) {
+      // Distribute leftover rounding remainder one seat at a time to highest-weight stands with room
+      const ordered = [...STAND_SIDES]
+        .filter((side) => result[side] < cap[side] && weights[side] > 0)
+        .sort((a, b) => weights[b] - weights[a]);
+      if (ordered.length === 0) break;
+      for (let i = 0; i < ordered.length && remaining > 0; i++) {
+        result[ordered[i]]++;
+        remaining--;
+      }
+    }
+  }
+
+  return result;
+}

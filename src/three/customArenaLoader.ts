@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SportId, StadiumThemeId } from '../types/game';
 import type { GrandstandLayoutData, WorldSeatSlot } from './crowd3D';
+import { allocateStandBudgets } from './crowdLodPolicy';
 import {
   createConfiguredGltfLoader,
   ensurePlanarScreenUVs,
@@ -692,7 +693,7 @@ async function sampleSeatsFromCustomArenaAsync(
   const gfxQuality = getGraphicsQuality();
   const isHighGfx = gfxQuality === 'high';
   const isMobileGpu = isLikelyMobileDevice();
-  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_${isMobileGpu ? 'm' : 'd'}_v6`;
+  const cacheKey = `${sportId}_${ceremonyMode ? 'ceremony' : 'match'}_${gfxQuality}_${isMobileGpu ? 'm' : 'd'}_v7`;
   if (arenaSeatLayoutCache.has(cacheKey)) {
     return arenaSeatLayoutCache.get(cacheKey) ?? null;
   }
@@ -707,13 +708,13 @@ async function sampleSeatsFromCustomArenaAsync(
   // mid/upper tiers overflow into 2-tri real-GLB impostor cards so mobile stays locked at 60 FPS!)
   const cellSpacing = isFootball
     ? ceremonyMode
-      ? 0.56
-      : 0.62
+      ? 0.52
+      : 0.56
     : ceremonyMode
-      ? 0.58
-      : 0.6;
+      ? 0.54
+      : 0.56;
   const cellArea = cellSpacing * cellSpacing;
-  const dedupCell = cellSpacing * 0.78;
+  const dedupCell = cellSpacing * 0.72;
   const cellY = 0.42;
 
   const maxFans = isMobileGpu
@@ -784,7 +785,10 @@ async function sampleSeatsFromCustomArenaAsync(
     if (!pos || pos.count < 3) continue;
     const index = mesh.geometry.getIndex();
     const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
-    const triStride = Math.max(1, Math.floor(triCount / 3000));
+    // Visit 100% of triangles up to 18k; if a huge mesh exceeds that, use an ODD stride so
+    // quad pairs (tread + riser) never alias out an entire stand on shifted triangle parity!
+    const rawStride = Math.max(1, Math.floor(triCount / 18000));
+    const triStride = rawStride > 1 && rawStride % 2 === 0 ? rawStride + 1 : rawStride;
 
     for (let t = 0; t < triCount; t += triStride) {
       if ((t & 63) === 0 && performance.now() - sliceStart >= 5) {
@@ -806,16 +810,16 @@ async function sampleSeatsFromCustomArenaAsync(
       normal.crossVectors(ab, ac);
       const area2 = normal.length();
       if (area2 < 0.08) continue;
-      // Only keep upward-facing seat deck faces (skip risers/walls/backfaces)
-      if (Math.abs(normal.y) / area2 < 0.34) continue;
+      // Keep upward-facing seat deck faces (including steeper end-zone tiers) while skipping vertical risers
+      if (Math.abs(normal.y) / area2 < 0.26) continue;
 
       const maxY = Math.max(a.y, b.y, c.y);
       if (maxY < 0.35) continue;
       if (ceremonyMode && Math.min(a.z, b.z, c.z) > 6.5) continue;
 
       const area = area2 * 0.5;
-      // Large low-poly seating tier quads can exceed 150m² — allow up to 800 seats per triangle!
-      const nSamples = Math.min(800, Math.max(1, Math.round((area * triStride) / cellArea)));
+      // Large low-poly seating tier quads can exceed 200m² — allow up to 1400 seats per triangle!
+      const nSamples = Math.min(1400, Math.max(1, Math.round((area * triStride) / cellArea)));
 
       for (let s = 0; s < nSamples; s++) {
         let u = (seqIdx * G1) % 1;
@@ -854,9 +858,11 @@ async function sampleSeatsFromCustomArenaAsync(
     return null;
   }
 
-  // Classify every sampled seat into north/west/east/south and prioritize Broadcast-visible stands (north/west/east)
-  // so the rear south stand never steals crowd budget from the main stands directly facing the camera!
-  const visiblePoints: WorldSeatSlot[] = [];
+  // Partition sampled seats cleanly by stand (`north`, `west`, `east`, `south`) so every visible stand
+  // gets balanced, row-ordered coverage (preventing East/right stand starvation when raw mesh area varies!)
+  const northPoints: WorldSeatSlot[] = [];
+  const westPoints: WorldSeatSlot[] = [];
+  const eastPoints: WorldSeatSlot[] = [];
   const southPoints: WorldSeatSlot[] = [];
   const lookX = ceremonyMode ? 0 : offX;
   const lookZ = ceremonyMode ? 0 : offZ;
@@ -880,15 +886,48 @@ async function sampleSeatsFromCustomArenaAsync(
       z: pt.z,
       yaw: Math.atan2(lookX - pt.x, lookZ - pt.z),
     };
-    if (sideKey === 'south') southPoints.push(slot);
-    else visiblePoints.push(slot);
+    if (sideKey === 'north') northPoints.push(slot);
+    else if (sideKey === 'west') westPoints.push(slot);
+    else if (sideKey === 'east') eastPoints.push(slot);
+    else southPoints.push(slot);
   });
+
+  // Sort each stand by elevation row band then along-stand axis so striding fills EVERY row uniformly
+  const sortStand = (arr: WorldSeatSlot[], axis: 'x' | 'z') => {
+    arr.sort((p, q) => {
+      const rowDiff = Math.round(p.y / 0.45) - Math.round(q.y / 0.45);
+      if (rowDiff !== 0) return rowDiff;
+      return axis === 'x' ? p.x - q.x : p.z - q.z;
+    });
+  };
+  sortStand(northPoints, 'x');
+  sortStand(westPoints, 'z');
+  sortStand(eastPoints, 'z');
+  sortStand(southPoints, 'x');
 
   const worldSeats: WorldSeatSlot[] = [];
   const visibleBudget = ceremonyMode
     ? maxFans
     : Math.round(maxFans * (isFootball ? 0.9 : 0.86));
   const southBudget = Math.max(0, maxFans - visibleBudget);
+
+  // Allocate visible stand seats explicitly by stand span (with a slight +12% boost to East/right end
+  // so right-side stands always read just as densely packed as North and West from Broadcast & Endzone angles!)
+  const visibleBudgets = allocateStandBudgets(
+    {
+      north: northPoints.length,
+      west: westPoints.length,
+      east: eastPoints.length,
+      south: 0,
+    },
+    {
+      north: spec.length,
+      west: spec.width,
+      east: spec.width * 1.12,
+      south: 0,
+    },
+    visibleBudget
+  );
 
   const pushStrided = (src: WorldSeatSlot[], budget: number) => {
     if (src.length === 0 || budget <= 0) return;
@@ -900,7 +939,9 @@ async function sampleSeatsFromCustomArenaAsync(
     }
   };
 
-  pushStrided(visiblePoints, visibleBudget);
+  pushStrided(northPoints, visibleBudgets.north);
+  pushStrided(westPoints, visibleBudgets.west);
+  pushStrided(eastPoints, visibleBudgets.east);
   pushStrided(southPoints, southBudget);
 
   const layout: GrandstandLayoutData = {

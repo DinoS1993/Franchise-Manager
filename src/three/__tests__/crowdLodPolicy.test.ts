@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allocateStandBudgets,
   assignSpatialChunkIndex,
   computeCrowdLodPlan,
   computeFrontRowCutoffY,
@@ -106,5 +107,26 @@ describe('crowdLodPolicy (100% uniform real GLB fans + spatial frustum culling)'
     expect(dense.useCompactLodForSouth).toBe(false);
     // 3050 extra fans * 2 tris = 6,100 tris total (<0.3% overhead vs 2.76M GLB pool!)
     expect(dense.estimatedVisibleTris).toBeLessThan(baseline.estimatedVisibleTris * 1.01);
+  });
+
+  it('balances stand budgets so East/right stand is never starved and surplus redistributes cleanly', () => {
+    // Even if East has fewer raw sampled points than West, it keeps its full target share instead of global thinning
+    const balanced = allocateStandBudgets(
+      { north: 5000, west: 3000, east: 1400, south: 0 },
+      { north: 105, west: 68, east: 68 * 1.12, south: 0 },
+      3780
+    );
+    expect(balanced.north + balanced.west + balanced.east + balanced.south).toBe(3780);
+    expect(balanced.east).toBeGreaterThan(balanced.west);
+    expect(balanced.east).toBeLessThanOrEqual(1400);
+
+    // When East has fewer raw seats than its target, it keeps 100% of them and surplus goes to North/West
+    const cappedEast = allocateStandBudgets(
+      { north: 5000, west: 3000, east: 800, south: 0 },
+      { north: 105, west: 68, east: 68 * 1.12, south: 0 },
+      3780
+    );
+    expect(cappedEast.east).toBe(800);
+    expect(cappedEast.north + cappedEast.west + cappedEast.east).toBe(3780);
   });
 });

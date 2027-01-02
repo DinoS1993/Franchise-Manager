@@ -10,9 +10,11 @@ import {
 } from './playerAssetManager';
 import { getGraphicsQuality, isLikelyMobileDevice, markSharedAsset, yieldToMainFrame } from './renderCore';
 import {
+  allocateStandBudgets,
   assignSpatialChunkIndex,
   computeCrowdLodPlan,
   computeFrontRowCutoffY,
+  type StandCounts,
 } from './crowdLodPolicy';
 
 export interface BaySeatSlot {
@@ -2218,14 +2220,31 @@ export function createReal3DInstancedCrowd(params: {
         isHomeCeremony,
       });
 
-      const eligibleForGlbY: number[] = [];
+      const eligibleYBySide: Record<keyof typeof sides, number[]> = {
+        north: [],
+        west: [],
+        east: [],
+        south: [],
+      };
       for (let i = 0; i < candidates.length; i++) {
         const c = candidates[i];
         if (lodPlan.useCompactLodForSouth && c.sideKey === 'south') continue;
-        eligibleForGlbY.push(c.y);
+        eligibleYBySide[c.sideKey].push(c.y);
       }
       const glbBudget = glbVariants.length > 0 ? lodPlan.glbSeatBudget : 0;
-      const frontCutoffY = computeFrontRowCutoffY(eligibleForGlbY, glbBudget);
+      const eligibleCounts: StandCounts = {
+        north: eligibleYBySide.north.length,
+        west: eligibleYBySide.west.length,
+        east: eligibleYBySide.east.length,
+        south: eligibleYBySide.south.length,
+      };
+      const glbBudgetBySide = allocateStandBudgets(eligibleCounts, eligibleCounts, glbBudget);
+      const frontCutoffYBySide: Record<keyof typeof sides, number> = {
+        north: computeFrontRowCutoffY(eligibleYBySide.north, glbBudgetBySide.north),
+        west: computeFrontRowCutoffY(eligibleYBySide.west, glbBudgetBySide.west),
+        east: computeFrontRowCutoffY(eligibleYBySide.east, glbBudgetBySide.east),
+        south: computeFrontRowCutoffY(eligibleYBySide.south, glbBudgetBySide.south),
+      };
 
       const impostorAtlas =
         glbVariants.length > 0 && lodPlan.impostorSeatBudget > 0 && renderer
@@ -2283,7 +2302,7 @@ export function createReal3DInstancedCrowd(params: {
       const glbPartition = makePartition(glbVariants.length);
       const compactPartition = makePartition(compactVariants.length);
 
-      let glbPlaced = 0;
+      const glbPlacedBySide: StandCounts = { north: 0, west: 0, east: 0, south: 0 };
       for (let idx = 0; idx < candidates.length; idx++) {
         const c = candidates[idx];
         const isAwayZone =
@@ -2339,10 +2358,10 @@ export function createReal3DInstancedCrowd(params: {
         );
 
         const canUseGlb =
-          glbBudget > 0 &&
-          glbPlaced < glbBudget &&
+          glbBudgetBySide[c.sideKey] > 0 &&
+          glbPlacedBySide[c.sideKey] < glbBudgetBySide[c.sideKey] &&
           !(lodPlan.useCompactLodForSouth && c.sideKey === 'south') &&
-          c.y <= frontCutoffY;
+          c.y <= frontCutoffYBySide[c.sideKey];
 
         if (canUseGlb) {
           const rolePool =
@@ -2355,7 +2374,7 @@ export function createReal3DInstancedCrowd(params: {
                   : allGlbIndices;
           const variantIdx = rolePool[idx % rolePool.length];
           glbPartition[c.sideKey][chunkIdx][variantIdx].push(spot);
-          glbPlaced++;
+          glbPlacedBySide[c.sideKey]++;
         } else if (impostorAtlas && allImpostorSlots.length > 0) {
           const slotPool =
             chosenRole === 'home' && impostorAtlas.homeSlotIndices.length > 0
