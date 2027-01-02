@@ -136,8 +136,35 @@ function computeTacticalShapeDeltas(
   };
 }
 
+const TRAIT_IMPACT_SCALE = 0.28;
+const ABILITY_BONUS_SCALE = 0.45;
+const MATCHUP_EDGE_SCALE = 0.72;
+const DEFAULT_NEUTRAL_MATCHUP_PCT = 4.2; // Baseline manual (2.8%) + typical starter squad fit (~1.4%)
+
 /**
- * Evaluates whether an AI/Ghost rival's detailed tactical setup exploits the user's pressing/passing/focus.
+ * Scales club-wide global infrastructure (Staff, Analytics Hub, Hall of Fame) by division maturity
+ * so a veteran club opening a brand-new Tier 1 60 OVR division stays ~50/50 (at most 51/49) vs Tier 1 peers.
+ */
+function getGlobalClubSpilloverScale(divisionTier: number): number {
+  const tier = Math.max(1, Math.floor(divisionTier));
+  if (tier === 1) return 0.02;
+  if (tier === 2) return 0.4;
+  if (tier === 3) return 0.75;
+  return 1.0;
+}
+
+/**
+ * Expected average scaled trait bonus for a sport's starter count and rating, used as neutral
+ * baseline for pure AI clubs (real human snapshots pass their actual `team.traitBonus`).
+ */
+function getDefaultSportTraitBaseline(sportId: SportId, rating: number): number {
+  const starterCount = getSportConfig(sportId).starterCount;
+  return clamp(0.32 + starterCount * 0.095 + (rating - 58) * 0.015, 0.65, 1.65);
+}
+
+/**
+ * Symmetrical tactical counter evaluator for AI & Human online rivals: uses the exact same
+ * mentality + pressing/passing/transition + focus zone magnitudes as evaluateTacticalMatchup.
  */
 function computeAiTacticalCounterMultiplier(
   aiTactics: DivisionTactics,
@@ -147,21 +174,29 @@ function computeAiTacticalCounterMultiplier(
   const aiTrans = aiTactics.transition ?? 'balanced';
   const userTrans = userTactics.transition ?? 'balanced';
 
+  if (
+    (aiTactics.mentality === 'defensive' && userTactics.mentality === 'attacking') ||
+    (aiTactics.mentality === 'balanced' && userTactics.mentality === 'defensive') ||
+    (aiTactics.mentality === 'attacking' && userTactics.mentality === 'balanced')
+  ) {
+    edgePct += 4.5;
+  }
+
   if (userTactics.pressing === 'high' && (aiTactics.passing === 'direct' || aiTrans === 'counter')) {
-    edgePct += 1.8;
+    edgePct += 4.2;
   } else if (aiTactics.pressing === 'high' && userTactics.passing === 'short' && userTrans !== 'counter') {
-    edgePct += 1.5;
+    edgePct += 3.2;
   } else if (userTactics.pressing === 'low' && aiTactics.passing === 'short' && aiTactics.focusZone === 'wings') {
-    edgePct += 1.6;
+    edgePct += 3.5;
   }
 
   if (aiTactics.focusZone === 'center' && userTactics.focusZone === 'wings') {
-    edgePct += 0.8;
+    edgePct += 2.0;
   } else if (aiTactics.focusZone === 'wings' && userTactics.focusZone === 'center') {
-    edgePct += 0.8;
+    edgePct += 2.0;
   }
 
-  return 1 + Math.min(3.5, edgePct) / 100;
+  return 1 + (Math.min(11.0, edgePct) * MATCHUP_EDGE_SCALE) / 100;
 }
 
 function computeAbilityBonuses(starters: Athlete[]): {
@@ -223,18 +258,21 @@ function computeUserStrength(
   const starters = roster.filter((a) => starterIds.includes(a.id));
   const pool = starters.length > 0 ? starters : roster;
 
-  // Use moderated Form-adjusted 6-stat profiles so hot/cold streaks matter without runaway snowballing
+  // Anchor mean (ATT/DEF/CTRL) to exact average starter OVR + moderated Form so equal-OVR clubs
+  // across all 7 sports have zero position-weight drift while preserving tactical Attack/Defense shape.
   const effectivePool = pool.map((a) => getEffectiveAthleteStats(a));
-  const blendStat = (
-    e: ReturnType<typeof getEffectiveAthleteStats>,
-    key: keyof ReturnType<typeof getEffectiveAthleteStats>['base']
-  ) => e.base[key] + (e.effective[key] - e.base[key]) * 0.4;
-  const avgBlended = (fn: (e: ReturnType<typeof getEffectiveAthleteStats>) => number) =>
+  const avgBase = (fn: (e: ReturnType<typeof getEffectiveAthleteStats>) => number) =>
     effectivePool.length > 0
       ? effectivePool.reduce((s, e) => s + fn(e), 0) / effectivePool.length
       : 58;
+  const exactAvgOvr =
+    pool.length > 0 ? pool.reduce((s, a) => s + a.overall, 0) / pool.length : 58;
+  const avgFormMod =
+    effectivePool.length > 0
+      ? effectivePool.reduce((s, e) => s + e.form.modifier, 0) / effectivePool.length
+      : 0;
   const avgMorale =
-    pool.length > 0 ? pool.reduce((s, a) => s + a.morale, 0) / pool.length : 78;
+    pool.length > 0 ? pool.reduce((s, a) => s + a.morale, 0) / pool.length : 80;
 
   const homeFactor = isHome ? 1.032 : 1.0;
   const mod = TACTIC_MODIFIERS[tactic];
@@ -242,19 +280,24 @@ function computeUserStrength(
   const shape = computeTacticalShapeDeltas(sportId, dt);
   const abilityBonus = computeAbilityBonuses(pool);
 
-  const tacticalAttDelta = shape.att + abilityBonus.att * 0.45;
-  const tacticalDefDelta = shape.def + abilityBonus.def * 0.45;
-  const tacticalCtrlDelta = shape.ctrl + abilityBonus.ctrl * 0.45;
+  const tacticalAttDelta = shape.att + abilityBonus.att * ABILITY_BONUS_SCALE;
+  const tacticalDefDelta = shape.def + abilityBonus.def * ABILITY_BONUS_SCALE;
+  const tacticalCtrlDelta = shape.ctrl + abilityBonus.ctrl * ABILITY_BONUS_SCALE;
 
-  const baseAtt = avgBlended((e) => blendStat(e, 'attack') * 0.78 + blendStat(e, 'technique') * 0.22);
-  const baseDef = avgBlended((e) => blendStat(e, 'defense') * 0.82 + blendStat(e, 'mentality') * 0.18);
-  const baseCtrl = avgBlended(
+  const rawAtt = avgBase((e) => e.base.attack * 0.78 + e.base.technique * 0.22);
+  const rawDef = avgBase((e) => e.base.defense * 0.82 + e.base.mentality * 0.18);
+  const rawCtrl = avgBase(
     (e) =>
-      blendStat(e, 'tacticalIQ') * 0.42 +
-      blendStat(e, 'physical') * 0.28 +
-      blendStat(e, 'technique') * 0.18 +
-      blendStat(e, 'mentality') * 0.12
+      e.base.tacticalIQ * 0.42 +
+      e.base.physical * 0.28 +
+      e.base.technique * 0.18 +
+      e.base.mentality * 0.12
   );
+  const rawMean = (rawAtt + rawDef + rawCtrl) / 3;
+  const anchorOvr = exactAvgOvr + avgFormMod * 0.4;
+  const baseAtt = anchorOvr + (rawAtt - rawMean);
+  const baseDef = anchorOvr + (rawDef - rawMean);
+  const baseCtrl = anchorOvr + (rawCtrl - rawMean);
 
   const attack = (baseAtt + tacticalAttDelta) * mod.attack * homeFactor;
   const defense = (baseDef + tacticalDefDelta) * mod.defense * homeFactor;
@@ -275,18 +318,25 @@ function computeAiStrength(
 ): TeamStrength {
   const mod = TACTIC_MODIFIERS[team.tactic];
   const homeFactor = isHome ? 1.032 : 1.0;
-  const mentalityCounter = getTacticCounterBonus(team.tactic, userDetailed.mentality);
-  const shapeCounter = computeAiTacticalCounterMultiplier(aiDetailed, userDetailed);
+  const tacticalCounter = computeAiTacticalCounterMultiplier(aiDetailed, userDetailed);
   const shape = computeTacticalShapeDeltas(sportId, aiDetailed);
 
-  // Realistic league-standard AI squad traits + club readiness baseline (scaled gently with rating & tier)
-  const aiTraitBaseline = clamp(0.8 + (team.rating - 54) * 0.035, 0.6, 1.9);
-  const aiReadiness = 1.0 + Math.max(0, divisionTier - 1) * 0.007;
-  const attMul = compressClubMultiplier(aiReadiness * mentalityCounter * shapeCounter);
-  const defMul = compressClubMultiplier(aiReadiness * mentalityCounter * shapeCounter);
-  const ctrlMul = compressClubMultiplier(aiReadiness * shapeCounter);
+  // Real human online clubs carry their actual clamped trait & readiness bonuses;
+  // pure AI clubs & legacy snapshots use the exact 50/50 neutral league baseline.
+  const traitBaseline =
+    typeof team.traitBonus === 'number' && Number.isFinite(team.traitBonus)
+      ? clamp(team.traitBonus, 0, 3.2)
+      : getDefaultSportTraitBaseline(sportId, team.rating);
+  const clubReadiness =
+    typeof team.clubBonusPct === 'number' && Number.isFinite(team.clubBonusPct)
+      ? 1 + clamp(team.clubBonusPct, -0.04, 0.12)
+      : 1.008 + Math.max(0, divisionTier - 1) * 0.008;
 
-  const base = team.rating + aiTraitBaseline;
+  const attMul = compressClubMultiplier(clubReadiness * tacticalCounter);
+  const defMul = compressClubMultiplier(clubReadiness * tacticalCounter);
+  const ctrlMul = compressClubMultiplier(clubReadiness * tacticalCounter);
+
+  const base = team.rating + traitBaseline;
   const attack = (base + shape.att) * mod.attack * homeFactor * attMul;
   const defense = (base + shape.def) * mod.defense * homeFactor * defMul;
   const control = (base + shape.ctrl) * homeFactor * ctrlMul;
@@ -298,6 +348,89 @@ function computeAiStrength(
     overall: (attack + defense + control) / 3,
     paceModifier: clamp(mod.pace + shape.paceDelta, 0.8, 1.28),
   };
+}
+
+/**
+ * Computes compact, clamped public matchday bonus summary for clubs_public/{uid} snapshots so
+ * real human clubs carry their authentic earned bonuses into League & PvP matches while keeping
+ * newly founded Tier 1 divisions strictly balanced (~50/50 to 51/49 vs same-OVR peers).
+ */
+export function computeDivisionPublicBonuses(
+  state: FranchiseState,
+  sportId: SportId
+): { clubBonusPct: number; traitBonus: number } {
+  const division = state.sports[sportId];
+  if (!division) return { clubBonusPct: 0.008, traitBonus: getDefaultSportTraitBaseline(sportId, 59) };
+
+  const starters = division.roster.filter((a) => division.starterIds.includes(a.id));
+  const pool = starters.length > 0 ? starters : division.roster;
+  const tier = division.divisionTier ?? 1;
+  const globalScale = getGlobalClubSpilloverScale(tier);
+
+  const avgMorale = pool.length > 0 ? pool.reduce((s, a) => s + a.morale, 0) / pool.length : 80;
+  // Floor offline defending condition gently at 82 so logging off right after a match never cripples defense
+  const avgCond =
+    pool.length > 0
+      ? Math.max(82, pool.reduce((s, a) => s + (a.condition ?? 90), 0) / pool.length)
+      : 90;
+  const leadership = resolveDivisionLeadership(division);
+  const captainActive = Boolean(
+    leadership.captain && division.starterIds.includes(leadership.captain.id)
+  );
+  const specialistActive = Boolean(
+    leadership.specialist && division.starterIds.includes(leadership.specialist.id)
+  );
+  const unitSyncState = computeDivisionUnitSync(division);
+
+  const moraleFactor = 1 + (avgMorale - 80) * 0.0009;
+  const condFactor = 1 + (avgCond - 90) * 0.0008;
+  const cohesionFactor = 1 + ((division.cohesion ?? 68) - 68) * 0.0007;
+  const unitSyncFactor = 1 + clamp((unitSyncState.averageScore - 58) * 0.00045, -0.015, 0.018);
+  const leadEdge =
+    ((captainActive ? 0.008 : -0.012) + (specialistActive ? 0.008 : -0.012)) * 0.5;
+
+  const tacticianLvl = state.staff?.tactician?.level ?? 0;
+  const headCoachLvl = state.staff?.head_coach?.level ?? 0;
+  const staffEdge = ((tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100) * globalScale;
+  const analyticsAvg =
+    (((state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) +
+      (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0)) *
+      0.5 *
+      0.008) *
+    globalScale;
+  const hofAura = Math.min(0.04, (state.hallOfFame?.length ?? 0) * 0.005) * globalScale;
+  const prepAvg =
+    (((division.prep?.attackBonus ?? 0) +
+      (division.prep?.defenseBonus ?? 0) +
+      (division.prep?.controlBonus ?? 0)) /
+      3) *
+    0.004;
+
+  const rawMul =
+    moraleFactor *
+    condFactor *
+    cohesionFactor *
+    unitSyncFactor *
+    (1 + leadEdge + staffEdge + analyticsAvg + hofAura + prepAvg);
+
+  // Newly founded Tier 1 divisions stay capped tightly (~50/50 to 51/49 vs equal-OVR Tier 1 peers)
+  const maxBonus = tier === 1 ? 0.022 : tier === 2 ? 0.065 : 0.11;
+  const clubBonusPct = Math.round(clamp(rawMul - 1, -0.04, maxBonus) * 1000) / 1000;
+
+  const traitImpact = computeSquadTraitMatchImpact(pool, {
+    userIsHome: false,
+    isDerby: false,
+    isCup: false,
+    isGrudge: false,
+    pulseTier: 'calm',
+  });
+  const abilityBonus = computeAbilityBonuses(pool);
+  const avgTrait =
+    ((traitImpact.att + traitImpact.def + traitImpact.ctrl) / 3) * TRAIT_IMPACT_SCALE +
+    ((abilityBonus.att + abilityBonus.def + abilityBonus.ctrl) / 3) * ABILITY_BONUS_SCALE;
+  const traitBonus = Math.round(clamp(avgTrait, 0, 3.2) * 100) / 100;
+
+  return { clubBonusPct, traitBonus };
 }
 
 export interface ComputedMatchStrengths {
@@ -392,10 +525,12 @@ export function computeMatchTeamStrengths(params: {
   const campCtrlEdge = secretCampActive ? 0.04 : 0;
 
   // Supporter Pulse, Cross-Sport Society Surge & Weekly Campus HQ Directive
+  const divisionTier = division.divisionTier ?? 1;
+  const globalClubScale = getGlobalClubSpilloverScale(divisionTier);
   const surgeMods = getSocietySurgeModifiers(state, sportId, evalNow);
   const directiveFx = getActiveDirectiveEffects(state, sportId);
   const homePulseFactor = userIsHome
-    ? 1 + surgeMods.pulseHomeBonus + surgeMods.homeMomentumBonus
+    ? 1 + (surgeMods.pulseHomeBonus + surgeMods.homeMomentumBonus) * globalClubScale
     : 1.0;
   const directivePrepFactor = 1 + directiveFx.matchPrepEdge;
 
@@ -423,15 +558,18 @@ export function computeMatchTeamStrengths(params: {
     starters.length > 0
       ? starters.reduce((s, a) => s + getEffectiveAthleteStats(a).form.modifier, 0) / starters.length
       : 0;
-  // Center readiness factors around normal league baseline (~85% condition, 72% cohesion, 65% unit sync)
-  const condFactor = 1 + (avgCond - 85) * (avgCond >= 85 ? 0.0009 : 0.0008);
-  const cohesionFactor = 1 + ((division.cohesion ?? 68) - 72) * 0.0007;
-  const analyticsEdge = (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.008;
-  const setPieceEdge = (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.008;
-  const captainDefEdge = captainActive ? 0.012 : -0.008;
-  const captainCtrlEdge = captainActive ? 0.008 : -0.006;
-  const specialistAttEdge = specialistActive ? 0.014 : -0.008;
-  const hofAuraFactor = 1 + Math.min(0.04, (state.hallOfFame?.length ?? 0) * 0.005);
+  // Center readiness factors around a fresh club's starting baseline (90% cond, 68 cohesion, 58 unit sync)
+  const condFactor = 1 + (avgCond - 90) * 0.0008;
+  const cohesionFactor = 1 + ((division.cohesion ?? 68) - 68) * 0.0007;
+  const analyticsEdge =
+    (state.facilities.analytics_hub?.subLevels?.opp_scouting ?? 0) * 0.008 * globalClubScale;
+  const setPieceEdge =
+    (state.facilities.analytics_hub?.subLevels?.set_piece_lab ?? 0) * 0.008 * globalClubScale;
+  const captainDefEdge = captainActive ? 0.008 : -0.012;
+  const captainCtrlEdge = captainActive ? 0.006 : -0.008;
+  const specialistAttEdge = specialistActive ? 0.008 : -0.012;
+  const hofAuraFactor =
+    1 + Math.min(0.04, (state.hallOfFame?.length ?? 0) * 0.005) * globalClubScale;
   const lowTicketHomeBoost = userIsHome && state.ticketPriceTier === 'low' ? 1.015 : 1.0;
 
   // Phase 2: Sport-specific Unit Sync, Original Athlete Traits, Cross-Sport Grudge & President's Doctrine
@@ -439,7 +577,7 @@ export function computeMatchTeamStrengths(params: {
     ...division,
     starterIds: activeStarterIds,
   });
-  const unitSyncFactor = 1 + clamp((unitSyncState.averageScore - 65) * 0.00045, -0.015, 0.018);
+  const unitSyncFactor = 1 + clamp((unitSyncState.averageScore - 58) * 0.00045, -0.015, 0.018);
   const grudgeInfo = detectCrossSportGrudge(state, oppTeam.name, sportId);
   const resolvedPulse = resolveSupporterPulse(state, evalNow);
   const traitImpact = computeSquadTraitMatchImpact(starters, {
@@ -451,35 +589,39 @@ export function computeMatchTeamStrengths(params: {
   });
   const doctrineFx = getDoctrineEffects(state.doctrine);
   const isBigMatch = isDerby || Boolean(params.isCupMode) || grudgeInfo.active;
-  const doctrineBigMatchFactor = isBigMatch ? 1 + doctrineFx.bigMatchEdge : 1.0;
+  const doctrineBigMatchFactor = isBigMatch ? 1 + doctrineFx.bigMatchEdge * globalClubScale : 1.0;
 
-  // Scale full tactical matchup multiplier (mentality + shape counters + fit + analyst + manual edge)
-  const scaledMatchupMul = 1 + (matchup.tacticalMultiplier - 1) * 0.65;
-  const divisionTier = division.divisionTier ?? 1;
+  // Remove default neutral manual+fit baseline & tier-scale global Analyst edge so equal mirror matches are 50/50
+  const rawAnalystPct = Math.min(4.0, analystLvl * 0.65);
+  const rawMatchupPct = (matchup.tacticalMultiplier - 1) * 100;
+  const netMatchupPct =
+    rawMatchupPct - DEFAULT_NEUTRAL_MATCHUP_PCT - rawAnalystPct * (1 - globalClubScale);
+  const scaledMatchupMul = 1 + (netMatchupPct * MATCHUP_EDGE_SCALE) / 100;
 
   const applyBoost = (
     str: TeamStrength & { avgMorale?: number },
     isUser: boolean
   ): TeamStrength => {
     if (!isUser) return str;
-    const moraleFactor = 1 + ((str.avgMorale ?? 78) - 78) * 0.0009;
+    const moraleFactor = 1 + ((str.avgMorale ?? 80) - 80) * 0.0009;
+    const staffGlobalPct = (tacticianLvl * 0.9 + headCoachLvl * 0.45) * globalClubScale;
     const prepAtt =
       1 +
-      ((prep?.attackBonus ?? 0) * 0.4 + tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100 +
+      ((prep?.attackBonus ?? 0) * 0.4 + staffGlobalPct) / 100 +
       setPieceEdge +
       specialistAttEdge +
       dilemmaAttEdge * 0.75 +
       campAttEdge * 0.8;
     const prepDef =
       1 +
-      ((prep?.defenseBonus ?? 0) * 0.4 + tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100 +
+      ((prep?.defenseBonus ?? 0) * 0.4 + staffGlobalPct) / 100 +
       analyticsEdge +
       captainDefEdge +
       dilemmaDefEdge * 0.75 +
       campDefEdge * 0.8;
     const prepCtrl =
       1 +
-      ((prep?.controlBonus ?? 0) * 0.4 + tacticianLvl * 0.9 + headCoachLvl * 0.45) / 100 +
+      ((prep?.controlBonus ?? 0) * 0.4 + staffGlobalPct) / 100 +
       captainCtrlEdge +
       campCtrlEdge * 0.8;
     const sharedMul =
@@ -497,12 +639,12 @@ export function computeMatchTeamStrengths(params: {
     const ctrlMul = compressClubMultiplier(prepCtrl * sharedMul);
 
     const attack =
-      (str.attack + traitImpact.att * 0.4) * attMul +
+      (str.attack + traitImpact.att * TRAIT_IMPACT_SCALE) * attMul +
       scaleLiveBoost(liveBoost?.attackDelta ?? 0);
     const defense =
-      (str.defense + traitImpact.def * 0.4) * defMul +
+      (str.defense + traitImpact.def * TRAIT_IMPACT_SCALE) * defMul +
       scaleLiveBoost(liveBoost?.defenseDelta ?? 0);
-    const control = (str.control + traitImpact.ctrl * 0.4) * ctrlMul;
+    const control = (str.control + traitImpact.ctrl * TRAIT_IMPACT_SCALE) * ctrlMul;
     return {
       attack,
       defense,

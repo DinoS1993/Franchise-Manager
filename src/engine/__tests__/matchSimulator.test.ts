@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { getLineupAverageRating } from '../athlete';
 import { updateDivisionDetailedTactics } from '../clubOps';
 import { createNewFranchise, unlockSportDivision } from '../franchise';
-import { simulateMatch } from '../matchSimulator';
+import { predictMatchProbability, simulateMatch } from '../matchSimulator';
+import { buildPublicClubSnapshot, snapshotToLeagueTeam } from '../pvp';
 import { createRng } from '../rng';
 import { buildCounterTacticsForOpponent, deriveOpponentTacticsForTeam } from '../tactics';
 
@@ -307,5 +309,127 @@ describe('matchSimulator', () => {
     expect(coachedWinRate).toBeGreaterThan(passiveWinRate + 0.08);
     expect(coachedAvgGd).toBeGreaterThan(passiveAvgGd + 0.35);
     expect(coachedBlowouts4).toBeGreaterThanOrEqual(1);
+  });
+
+  it('maintains ~50/50 equal-OVR mirror parity, caps Tier 1 veteran spillover to ~51/49, and preserves human PvP tactics/bonuses', () => {
+    const now = 1_750_000_000_000;
+
+    // 1. Equal-OVR mirror match averaged across 10 random football clubs should be ~50/50 (W ≈ L)
+    let sumWinPct = 0;
+    let sumLossPct = 0;
+    for (let c = 0; c < 10; c++) {
+      const st = createNewFranchise(
+        { name: 'AC Valen', city: 'Valen', primaryColor: '#0284C7', secondaryColor: '#DC2626' },
+        now,
+        createRng(900 + c)
+      );
+      const fb = st.sports.football!;
+      const ovr = getLineupAverageRating(fb.roster, fb.starterIds);
+      const userTeam = fb.teams.find((t) => t.isUser)!;
+      const mirrorAi = {
+        id: 'ai_mirror',
+        name: 'Mirror FC',
+        shortCode: 'MIR',
+        isUser: false,
+        rating: ovr,
+        tactic: 'balanced' as const,
+        formation: fb.detailedTactics?.formation ?? '4-3-3',
+        passing: 'mixed' as const,
+        pressing: 'medium' as const,
+        focusZone: 'balanced' as const,
+        tempo: 'balanced' as const,
+        transition: 'balanced' as const,
+        primaryColor: '#EF4444',
+      };
+      const ph = predictMatchProbability({ state: st, sportId: 'football', homeTeam: userTeam, awayTeam: mirrorAi });
+      const pa = predictMatchProbability({ state: st, sportId: 'football', homeTeam: mirrorAi, awayTeam: userTeam });
+      sumWinPct += (ph.winPct + pa.winPct) / 2;
+      sumLossPct += (ph.lossPct + pa.lossPct) / 2;
+    }
+    expect(Math.abs(sumWinPct / 10 - sumLossPct / 10)).toBeLessThanOrEqual(2.0);
+
+    // 2. Maxed veteran club unlocking a brand-new Tier 1 Ice Hockey division stays ~50/50–51/49 vs equal-OVR peer
+    let vet = createNewFranchise(
+      { name: 'Veteran FC', city: 'Valen', primaryColor: '#0284C7', secondaryColor: '#DC2626' },
+      now,
+      createRng(77)
+    );
+    vet = {
+      ...vet,
+      treasury: 50_000_000,
+      prestige: 9000,
+      staff: {
+        ...vet.staff!,
+        tactician: { ...vet.staff!.tactician!, level: 5 },
+        head_coach: { ...vet.staff!.head_coach!, level: 5 },
+        analyst: { ...vet.staff!.analyst!, level: 5 },
+      },
+      facilities: {
+        ...vet.facilities,
+        arena: { ...vet.facilities.arena, level: 5 },
+        analytics_hub: {
+          ...vet.facilities.analytics_hub,
+          level: 5,
+          subLevels: { opp_scouting: 3, set_piece_lab: 3 },
+        },
+      },
+      hallOfFame: Array.from({ length: 10 }, (_, i) => ({
+        id: `hof_${i}`,
+        sportId: 'football' as const,
+        inductedAt: now,
+        seasonsAtClub: 5,
+        trophiesWon: 3,
+        athlete: vet.sports.football!.roster[0],
+      })),
+    };
+    const unlocked = unlockSportDivision(vet, 'ice_hockey', now, createRng(88));
+    expect(unlocked.ok).toBe(true);
+    vet = unlocked.state;
+    const hk = vet.sports.ice_hockey!;
+    const hkOvr = getLineupAverageRating(hk.roster, hk.starterIds);
+    const rookieAi = {
+      id: 'ai_rookie_hk',
+      name: 'Rookie Ice',
+      shortCode: 'ROK',
+      isUser: false,
+      rating: hkOvr,
+      tactic: 'balanced' as const,
+      formation: hk.detailedTactics?.formation ?? '1-2-2-forecheck',
+      passing: 'mixed' as const,
+      pressing: 'medium' as const,
+      focusZone: 'balanced' as const,
+      tempo: 'balanced' as const,
+      transition: 'balanced' as const,
+      primaryColor: '#EF4444',
+    };
+    const vh = predictMatchProbability({
+      state: vet,
+      sportId: 'ice_hockey',
+      homeTeam: hk.teams.find((t) => t.isUser)!,
+      awayTeam: rookieAi,
+    });
+    const va = predictMatchProbability({
+      state: vet,
+      sportId: 'ice_hockey',
+      homeTeam: rookieAi,
+      awayTeam: hk.teams.find((t) => t.isUser)!,
+    });
+    const vetAvgWin = (vh.winPct + va.winPct) / 2;
+    expect(vetAvgWin).toBeLessThanOrEqual(52);
+
+    // 3. Human PublicClubSnapshot preserves detailed tactics and compact bonus fields in PvP
+    const customizedVet = updateDivisionDetailedTactics(
+      vet,
+      'ice_hockey',
+      { formation: 'neutral-trap', mentality: 'defensive', pressing: 'low', passing: 'direct' },
+      now
+    );
+    const snap = buildPublicClubSnapshot('uid_vet', customizedVet);
+    const pvpTeam = snapshotToLeagueTeam(snap, 'ice_hockey');
+    expect(pvpTeam.formation).toBe('neutral-trap');
+    expect(pvpTeam.pressing).toBe('low');
+    expect(pvpTeam.passing).toBe('direct');
+    expect(typeof pvpTeam.clubBonusPct).toBe('number');
+    expect(typeof pvpTeam.traitBonus).toBe('number');
   });
 });

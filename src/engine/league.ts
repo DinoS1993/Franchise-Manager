@@ -96,6 +96,8 @@ export function createLeagueTeams(
         tempo: derived.tempo,
         transition: derived.transition,
         styleSummary: meta.styleSummary ?? `${formName} · ${derived.transition === 'counter' ? 'Counter' : derived.passing === 'short' ? 'Possession' : 'Balanced'}`,
+        clubBonusPct: meta.clubBonusPct,
+        traitBonus: meta.traitBonus,
         primaryColor: g.primaryColor,
       };
     });

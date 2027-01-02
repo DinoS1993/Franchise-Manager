@@ -487,6 +487,10 @@ export interface LeagueTeam {
   tempo?: TempoStyle;
   transition?: TransitionStyle;
   styleSummary?: string;
+  /** Compact readiness/staff/cohesion bonus carried by human online clubs (-0.04..0.12) */
+  clubBonusPct?: number;
+  /** Compact scaled squad traits + special abilities bonus carried by human online clubs (0..3.2) */
+  traitBonus?: number;
   primaryColor: string;
 }
 
@@ -864,6 +868,8 @@ export interface PublicClubSnapshot {
         transition?: TransitionStyle;
         styleSummary?: string;
         avgCondition?: number;
+        clubBonusPct?: number;
+        traitBonus?: number;
         snapshotLockedAt?: number;
       }
     >

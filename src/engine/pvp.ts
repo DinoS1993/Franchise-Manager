@@ -9,6 +9,7 @@ import type {
 import { getUnlockedAchievementIds } from './achievements';
 import { getLineupAverageRating } from './athlete';
 import { syncSponsorWithPrestige } from './economy';
+import { computeDivisionPublicBonuses } from './matchSimulator';
 import { recordQuestProgress } from './retention';
 import { deriveSmartTeamTactics } from './tactics';
 
@@ -37,6 +38,7 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
             starterPool.reduce((sum, a) => sum + (a.condition ?? 90), 0) / starterPool.length
           )
         : 90;
+    const publicBonuses = computeDivisionPublicBonuses(state, sportId);
     sportRatings[sportId] = {
       rating: getLineupAverageRating(div.roster, div.starterIds),
       tactic: dt.mentality ?? div.tactic,
@@ -49,6 +51,8 @@ export function buildPublicClubSnapshot(uid: string, state: FranchiseState): Pub
       transition: dt.transition ?? smart.tactics.transition,
       styleSummary: smart.styleSummary,
       avgCondition,
+      clubBonusPct: publicBonuses.clubBonusPct,
+      traitBonus: publicBonuses.traitBonus,
       snapshotLockedAt: state.updatedAt || Date.now(),
     };
   }
@@ -248,6 +252,15 @@ export function snapshotToLeagueTeam(
     isOnlineGhost: !snapshot.isBot,
     rating: sportMeta?.rating ?? 59,
     tactic: sportMeta?.tactic ?? 'balanced',
+    formation: sportMeta?.formation,
+    passing: sportMeta?.passing,
+    pressing: sportMeta?.pressing,
+    focusZone: sportMeta?.focusZone,
+    tempo: sportMeta?.tempo,
+    transition: sportMeta?.transition,
+    styleSummary: sportMeta?.styleSummary,
+    clubBonusPct: sportMeta?.clubBonusPct,
+    traitBonus: sportMeta?.traitBonus,
     primaryColor: snapshot.primaryColor,
   };
 }
