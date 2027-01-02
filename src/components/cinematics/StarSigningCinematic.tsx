@@ -338,9 +338,9 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
       {(() => {
         const cardTheme = resolveAthleteCardTheme(athlete);
         return (
-          <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-1.5 sm:px-5 sm:py-2 [@media(max-height:540px)]:py-1">
+          <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 items-center justify-end overflow-hidden px-3 py-1 sm:px-5 sm:py-1.5 [@media(max-height:540px)]:py-0.5">
             <aside
-              className={`pointer-events-auto relative max-h-full w-full max-w-[300px] overflow-y-auto overflow-x-hidden rounded-2xl border p-2.5 sm:max-w-[312px] sm:p-3 [@media(max-height:540px)]:max-w-[288px] [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2 ${cardTheme.borderClass}`}
+              className={`pointer-events-auto relative max-h-full w-full max-w-[300px] overflow-hidden rounded-2xl border p-2.5 sm:max-w-[314px] sm:p-3 [@media(max-height:540px)]:max-w-[296px] [@media(max-height:540px)]:rounded-xl [@media(max-height:540px)]:p-2 ${cardTheme.borderClass}`}
               style={{ background: cardTheme.cardBg }}
             >
               {/* Geometric tier foil texture & animated metallic sweep */}
@@ -396,7 +396,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               </div>
 
               {/* Athlete Portrait + Name + Nationality + Tier & Prodigy Badges */}
-              <div className="relative z-10 mt-2 flex items-center gap-2.5 [@media(max-height:540px)]:mt-1.5">
+              <div className="relative z-10 mt-2 flex items-center gap-2 [@media(max-height:540px)]:mt-1">
                 <AthletePortrait
                   athlete={athlete}
                   clubPrimary={club.primaryColor}
@@ -404,29 +404,29 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                   size="md"
                 />
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[13px]">
+                  <h2 className="truncate text-sm font-black uppercase leading-tight text-white sm:text-base [@media(max-height:540px)]:text-[12.5px]">
                     {athlete.name}
                   </h2>
-                  <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-300">
+                  <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-300 [@media(max-height:540px)]:text-[9.5px]">
                     {getCountryFlag(origin.nationality)} {origin.countryName} · {athlete.position} · Age{' '}
                     {athlete.age}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1">
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-cyan-200">
+                  <div className="mt-1 flex flex-nowrap items-center gap-1 overflow-hidden">
+                    <span className="shrink-0 rounded bg-white/10 px-1 py-0.5 text-[8px] font-bold uppercase leading-none text-cyan-200">
                       {sportConfig.shortName}
                     </span>
                     <span
-                      className={`rounded border px-1.5 py-0.5 text-[8.5px] font-black uppercase ${cardTheme.tierBadgeClass}`}
+                      className={`shrink-0 rounded border px-1 py-0.5 text-[8px] font-black uppercase leading-none ${cardTheme.tierBadgeClass}`}
                     >
                       {cardTheme.showCrown ? '👑 ' : ''}
                       {rarity.label}
                     </span>
                     {cardTheme.isProdigy && (
-                      <span className="rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-fuchsia-100">
+                      <span className="shrink-0 rounded border border-fuchsia-400/75 bg-fuchsia-500/25 px-1 py-0.5 text-[8px] font-black uppercase leading-none text-fuchsia-100">
                         ★ Prodigy
                       </span>
                     )}
-                    <span className="text-[10px] font-bold text-amber-300">
+                    <span className="truncate text-[9.5px] font-bold leading-none text-amber-300">
                       {formatStars(computeStarRating(athlete.overall))}
                     </span>
                   </div>
@@ -434,7 +434,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               </div>
 
               {/* Live Roll-Up OVR & POT Gauges */}
-              <div className="relative z-10 mt-2 grid grid-cols-2 gap-1.5 [@media(max-height:540px)]:mt-1.5">
+              <div className="relative z-10 mt-2 grid grid-cols-2 gap-1.5 [@media(max-height:540px)]:mt-1">
                 <div
                   className="rounded-lg border px-2 py-1 text-center [@media(max-height:540px)]:py-0.5"
                   style={{
@@ -443,29 +443,29 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
                   }}
                 >
                   <div
-                    className="text-[9px] font-bold uppercase tracking-widest"
+                    className="text-[8.5px] font-bold uppercase tracking-widest"
                     style={{ color: cardTheme.accentHex }}
                   >
                     Overall
                   </div>
                   <div
-                    className={`text-xl font-black leading-tight sm:text-2xl [@media(max-height:540px)]:text-lg ${cardTheme.ovrTextClass}`}
+                    className={`text-xl font-black leading-tight sm:text-2xl [@media(max-height:540px)]:text-base ${cardTheme.ovrTextClass}`}
                   >
                     {shownOvr}
                   </div>
                 </div>
                 <div className="rounded-lg border border-cyan-400/35 bg-slate-950/75 px-2 py-1 text-center [@media(max-height:540px)]:py-0.5">
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-cyan-200/90">
+                  <div className="text-[8.5px] font-bold uppercase tracking-widest text-cyan-200/90">
                     Potential
                   </div>
-                  <div className="text-xl font-black leading-tight text-cyan-300 sm:text-2xl [@media(max-height:540px)]:text-lg">
+                  <div className="text-xl font-black leading-tight text-cyan-300 sm:text-2xl [@media(max-height:540px)]:text-base">
                     {shownPot}
                   </div>
                 </div>
               </div>
 
               {/* Live Highlighted Scouting Attribute Bars (2x2 compact grid on landscape phones!) */}
-              <div className="relative z-10 mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:gap-y-1">
+              <div className="relative z-10 mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 [@media(min-height:620px)]:grid-cols-1 [@media(max-height:540px)]:mt-1 [@media(max-height:540px)]:gap-y-1">
             {statRows.map((stat) => {
               const hasStarted = elapsedMs >= stat.delayMs;
               const barProgress = Math.min(1, Math.max(0, (elapsedMs - stat.delayMs) / 720));
@@ -473,7 +473,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
               const isPeak = stat.value === peakStatValue && barProgress > 0.8;
               return (
                 <div key={stat.key}>
-                  <div className="flex items-center justify-between text-[10px]">
+                  <div className="flex items-center justify-between text-[10px] [@media(max-height:540px)]:text-[9.5px]">
                     <span className={`font-bold ${isPeak ? 'text-amber-300' : 'text-slate-300'}`}>
                       {stat.label}
                       {isPeak ? ' ★' : ''}
@@ -494,21 +494,21 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
           </div>
 
           {/* Special Ability, Personality & Contract Fee Badges */}
-          <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/10 pt-1.5 text-[9.5px] [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:pt-1">
+          <div className="relative z-10 mt-2 flex flex-nowrap items-center gap-1 overflow-hidden border-t border-white/10 pt-1.5 text-[9px] [@media(max-height:540px)]:mt-1 [@media(max-height:540px)]:pt-1">
             {specialMeta && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/45 bg-amber-500/20 px-1.5 py-0.5 font-extrabold text-amber-200">
-                <Award className="h-2.5 w-2.5" />
-                {specialMeta.label}
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/45 bg-amber-500/20 px-1.5 py-0.5 font-extrabold leading-none text-amber-200">
+                <Award className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">{specialMeta.label}</span>
               </span>
             )}
             {athlete.personality && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-1.5 py-0.5 font-bold text-cyan-200">
-                <Star className="h-2.5 w-2.5" />
-                {athlete.personality}
+              <span className="inline-flex min-w-0 items-center gap-0.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-1.5 py-0.5 font-bold leading-none text-cyan-200">
+                <Star className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">{athlete.personality}</span>
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-200">
-              <CheckCircle2 className="h-2.5 w-2.5" />
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 font-bold leading-none text-emerald-200">
+              <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
               {payload.feeLabel || formatCurrency(athlete.marketValue, true)}
             </span>
           </div>
@@ -517,7 +517,7 @@ export const StarSigningCinematic: React.FC<StarSigningCinematicProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="relative z-10 mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:mt-1.5 [@media(max-height:540px)]:py-1"
+              className="relative z-10 mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:brightness-110 [@media(max-height:540px)]:mt-1 [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[10px]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Welcome to the Squad</span>

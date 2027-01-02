@@ -414,7 +414,7 @@
 .fm-card-sheen {
   pointer-events: none;
   position: absolute;
-  inset: -10% -35%;
+  inset: 0 -35%;
   width: 48%;
   animation: fmCardFoilSweep 4.6s cubic-bezier(0.25, 0.8, 0.25, 1) infinite;
 }
@@ -422,7 +422,7 @@
 .fm-card-sheen-fast {
   pointer-events: none;
   position: absolute;
-  inset: -10% -35%;
+  inset: 0 -35%;
   width: 52%;
   animation: fmCardFoilSweep 3.4s cubic-bezier(0.25, 0.8, 0.25, 1) infinite;
 }
