@@ -179,10 +179,22 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   const lastPlayedEventIdRef = useRef<string>('');
   const playedVictoryRef = useRef<boolean>(false);
   const speedRef = useRef<Speed>(speed);
+  const bannerShowTimerRef = useRef<number | null>(null);
+  const bannerClearTimerRef = useRef<number | null>(null);
+  const penaltyClearTimerRef = useRef<number | null>(null);
+  const lastBannerEventIdRef = useRef<string>('');
 
   useEffect(() => {
     speedRef.current = speed;
   }, [speed]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerShowTimerRef.current !== null) window.clearTimeout(bannerShowTimerRef.current);
+      if (bannerClearTimerRef.current !== null) window.clearTimeout(bannerClearTimerRef.current);
+      if (penaltyClearTimerRef.current !== null) window.clearTimeout(penaltyClearTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     return soundEngine.subscribe((settings) => {
@@ -373,7 +385,28 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
   }, [latestEvent?.id, latestEvent?.type, latestEvent?.clock, isReplay, isFinished]);
 
   useEffect(() => {
-    if (latestEvent?.type === 'score') {
+    if (!isFinished && !periodBreakPrompt) return;
+    if (bannerShowTimerRef.current !== null) {
+      window.clearTimeout(bannerShowTimerRef.current);
+      bannerShowTimerRef.current = null;
+    }
+    if (bannerClearTimerRef.current !== null) {
+      window.clearTimeout(bannerClearTimerRef.current);
+      bannerClearTimerRef.current = null;
+    }
+    if (penaltyClearTimerRef.current !== null) {
+      window.clearTimeout(penaltyClearTimerRef.current);
+      penaltyClearTimerRef.current = null;
+    }
+    setBannerAlert(null);
+    setActivePenaltyEvent(null);
+  }, [isFinished, periodBreakPrompt]);
+
+  useEffect(() => {
+    if (!latestEvent || isFinished || latestEvent.id === lastBannerEventIdRef.current) return;
+    lastBannerEventIdRef.current = latestEvent.id;
+
+    if (latestEvent.type === 'score') {
       const label =
         config.id === 'basketball'
           ? latestEvent.points === 3
@@ -386,57 +419,50 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             : config.id === 'volleyball'
               ? 'POINT!'
               : 'GOAL!!';
-      const impactDelayMs = speed <= 1 ? 1550 : 200;
-      const showTimer = window.setTimeout(() => {
-        setBannerAlert(`${label} ${latestEvent.actorName ?? ''}`.trim());
+      const impactDelayMs = speedRef.current <= 1 ? 1550 : 200;
+      const msg = `${label} ${latestEvent.actorName ?? ''}`.trim();
+      if (bannerShowTimerRef.current !== null) window.clearTimeout(bannerShowTimerRef.current);
+      if (bannerClearTimerRef.current !== null) window.clearTimeout(bannerClearTimerRef.current);
+      bannerShowTimerRef.current = window.setTimeout(() => {
+        bannerShowTimerRef.current = null;
+        setBannerAlert(msg);
       }, impactDelayMs);
-      const clearTimer = window.setTimeout(() => setBannerAlert(null), impactDelayMs + 2200);
-      return () => {
-        window.clearTimeout(showTimer);
-        window.clearTimeout(clearTimer);
-      };
+      bannerClearTimerRef.current = window.setTimeout(() => {
+        bannerClearTimerRef.current = null;
+        setBannerAlert(null);
+      }, impactDelayMs + 2200);
+      return;
     }
-    if (latestEvent?.type === 'drama') {
+
+    if (latestEvent.type === 'drama') {
       if (latestEvent.dramaKind === 'knock' && latestEvent.injuredAthleteId) {
         setKnockedStarterId(latestEvent.injuredAthleteId);
       }
+      if (penaltyClearTimerRef.current !== null) {
+        window.clearTimeout(penaltyClearTimerRef.current);
+      }
       setActivePenaltyEvent(latestEvent);
-      const alertText =
-        latestEvent.dramaKind === 'knock'
-          ? `MEDICAL KNOCK · ${latestEvent.actorName ?? 'Starter'} — Sub Recommended!`
-          : latestEvent.dramaKind === 'red_card'
-            ? `RED CARD! ${latestEvent.actorName ?? 'Player'} — Sent Off!`
-            : latestEvent.dramaKind === 'card'
-              ? `YELLOW CARD · ${latestEvent.actorName ?? 'Booking'}`
-              : latestEvent.dramaKind === 'derby'
-                ? 'HEATED DERBY · +18% GATE RECEIPTS'
-                : `MATCH DRAMA · ${latestEvent.actorName ?? 'Foul / Booking'}`;
-      setBannerAlert(alertText);
-      const clearTimer = window.setTimeout(() => {
-        setBannerAlert(null);
+      penaltyClearTimerRef.current = window.setTimeout(() => {
+        penaltyClearTimerRef.current = null;
         setActivePenaltyEvent(null);
-      }, 2900);
-      return () => window.clearTimeout(clearTimer);
+      }, 2800);
+      return;
     }
-    if (latestEvent?.type === 'defense' && speed <= 1) {
-      const showTimer = window.setTimeout(() => {
-        setBannerAlert(`BIG SAVE / STOP · ${latestEvent.actorName ?? ''}`);
+
+    if (latestEvent.type === 'defense' && speedRef.current <= 1) {
+      const msg = `BIG SAVE / STOP · ${latestEvent.actorName ?? ''}`.trim();
+      if (bannerShowTimerRef.current !== null) window.clearTimeout(bannerShowTimerRef.current);
+      if (bannerClearTimerRef.current !== null) window.clearTimeout(bannerClearTimerRef.current);
+      bannerShowTimerRef.current = window.setTimeout(() => {
+        bannerShowTimerRef.current = null;
+        setBannerAlert(msg);
       }, 1550);
-      const clearTimer = window.setTimeout(() => setBannerAlert(null), 3400);
-      return () => {
-        window.clearTimeout(showTimer);
-        window.clearTimeout(clearTimer);
-      };
+      bannerClearTimerRef.current = window.setTimeout(() => {
+        bannerClearTimerRef.current = null;
+        setBannerAlert(null);
+      }, 3400);
     }
-  }, [
-    latestEvent?.id,
-    latestEvent?.type,
-    latestEvent?.dramaKind,
-    latestEvent?.injuredAthleteId,
-    latestEvent?.actorName,
-    config.id,
-    speed,
-  ]);
+  }, [latestEvent, config.id, isFinished]);
 
   useEffect(() => {
     if (isFinished && !finalizedRef.current && !isReplay) {
@@ -898,25 +924,11 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
         )}
       </div>
 
-      {/* Sport-Specific Animated Penalty / Card / Flagrant Foul / Injury Overlay */}
-      {activePenaltyEvent && (
-        <MatchPenaltyOverlay
-          sportId={config.id}
-          event={activePenaltyEvent}
-          teamName={
-            activePenaltyEvent.team === 'home' ? match.homeTeamName : match.awayTeamName
-          }
-          teamColor={
-            activePenaltyEvent.team === 'home' ? effectiveHomeColor : effectiveAwayColor
-          }
-        />
-      )}
-
       {/* Safe-Area-Aware Floating Corner HUD Layer (Zero backdrop-filter over WebGL!) */}
       <div className="safe-pad-all pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-2 sm:p-2.5">
         {/* TOP ROW: Single-row Top-Left Scorebug (+ Tennis Tag) | Single-row Top-Right Floating Pills */}
         <div className="flex items-start justify-between gap-1.5">
-          {/* TOP-LEFT: Compact Broadcast Scorebug + Clock + Docked Score/Event Chyron */}
+          {/* TOP-LEFT: Compact Broadcast Scorebug + Clock + Docked Score/Card Chyrons */}
           <div className="pointer-events-none flex min-w-0 max-w-[54vw] flex-col items-start gap-1.5">
             <div className="pointer-events-auto flex min-w-0 max-w-[48vw] items-center gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#0a1222]/92 px-2 py-1 shadow-xl">
@@ -970,7 +982,7 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
             </div>
 
             {/* TV Broadcast Score / Save / Tactical Chyron (tucked beneath scorebug — never blocks the pitch!) */}
-            {bannerAlert && !activePenaltyEvent && !isFinished && (() => {
+            {bannerAlert && !isFinished && (() => {
               const isScoreEv = latestEvent?.type === 'score';
               const isDefEv = latestEvent?.type === 'defense';
               const stripeColor = isScoreEv
@@ -1011,6 +1023,20 @@ export const MatchCenterModal: React.FC<MatchCenterModalProps> = ({
                 </div>
               );
             })()}
+
+            {/* Off-Center Side Broadcast Card: Yellow/Red Card, Penalty, Flagrant Foul, Injury Knock */}
+            {activePenaltyEvent && !isFinished && (
+              <MatchPenaltyOverlay
+                sportId={config.id}
+                event={activePenaltyEvent}
+                teamName={
+                  activePenaltyEvent.team === 'home' ? match.homeTeamName : match.awayTeamName
+                }
+                teamColor={
+                  activePenaltyEvent.team === 'home' ? effectiveHomeColor : effectiveAwayColor
+                }
+              />
+            )}
           </div>
 
           {/* TOP-RIGHT: Single Unclipped Horizontal Row (3D|2D, Broadcast ▾, 1x ▾, [swap] 5, Stats, Pause) */}

@@ -240,131 +240,133 @@ export const MatchPenaltyOverlay: React.FC<MatchPenaltyOverlayProps> = ({
   return (
     <div
       key={event.id}
-      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-4"
+      className={`animate-penalty-banner pointer-events-none relative flex w-fit max-w-[270px] items-center gap-2.5 overflow-hidden rounded-xl border bg-gradient-to-r px-3 py-2 shadow-[0_12px_30px_rgba(0,0,0,0.78)] sm:max-w-[330px] ${spec.accentBg} ${spec.accentBorder} ${
+        isSevere ? 'ring-1 ring-rose-400/55' : ''
+      }`}
     >
-      {/* Dramatic subtle edge strobe for severe calls */}
+      {/* Subtle pulsing edge accent for severe calls (never covers pitch) */}
       {isSevere && (
-        <div className="animate-siren-flash absolute inset-0 rounded-xl border-4 border-rose-500/60 bg-rose-600/10" />
+        <div className="animate-siren-flash pointer-events-none absolute inset-0 rounded-xl border-2 border-rose-400/70" />
       )}
 
-      <div
-        className={`animate-penalty-banner relative flex max-w-md items-center gap-4 overflow-hidden rounded-2xl border-2 bg-gradient-to-r px-5 py-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] ${spec.accentBg} ${spec.accentBorder}`}
-      >
-        {/* Left: Sport-Specific Animated Visual Graphic */}
-        <div className="relative flex h-16 w-14 shrink-0 items-center justify-center">
-          <span
-            className={`animate-whistle-ripple absolute h-12 w-12 rounded-full border-2 ${
-              isSevere ? 'border-rose-400/70' : 'border-amber-300/70'
+      {/* Left: Compact Sport-Specific Animated Visual Graphic */}
+      <div className="relative flex h-10 w-9 shrink-0 items-center justify-center">
+        <span
+          className={`animate-whistle-ripple absolute h-8 w-8 rounded-full border-2 ${
+            isSevere ? 'border-rose-400/70' : 'border-amber-300/70'
+          }`}
+        />
+
+        {spec.visualType === 'yellow_card' && (
+          <div className="animate-penalty-card relative h-9 w-6 rounded border border-yellow-100/90 bg-gradient-to-br from-yellow-300 via-yellow-400 to-amber-500 shadow-[0_0_16px_rgba(250,204,21,0.75)]">
+            <div className="absolute inset-x-1 top-1 h-0.5 rounded-full bg-white/50" />
+          </div>
+        )}
+
+        {spec.visualType === 'red_card' && (
+          <div className="animate-penalty-card relative h-9 w-6 rounded border border-rose-200/90 bg-gradient-to-br from-rose-500 via-red-600 to-rose-800 shadow-[0_0_18px_rgba(244,63,94,0.85)]">
+            <div className="absolute inset-x-1 top-1 h-0.5 rounded-full bg-white/45" />
+          </div>
+        )}
+
+        {(spec.visualType === 'flagrant_foul' || spec.visualType === 'technical_foul') && (
+          <div
+            className={`animate-penalty-card flex h-9 w-9 flex-col items-center justify-center rounded-lg border shadow-lg ${
+              spec.visualType === 'flagrant_foul'
+                ? 'border-red-300 bg-gradient-to-br from-red-600 to-orange-600 text-white shadow-[0_0_16px_rgba(239,68,68,0.8)]'
+                : 'border-amber-200 bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.75)]'
             }`}
-          />
+          >
+            {spec.visualType === 'flagrant_foul' ? (
+              <>
+                <ShieldAlert className="h-4 w-4" />
+                <span className="font-mono-num text-[7.5px] font-black leading-none">F2</span>
+              </>
+            ) : (
+              <span className="font-display text-xl font-black leading-none">T</span>
+            )}
+          </div>
+        )}
 
-          {spec.visualType === 'yellow_card' && (
-            <div className="animate-penalty-card relative h-14 w-10 rounded-md border-2 border-yellow-100/90 bg-gradient-to-br from-yellow-300 via-yellow-400 to-amber-500 shadow-[0_0_24px_rgba(250,204,21,0.75)]">
-              <div className="absolute inset-x-1.5 top-1.5 h-1 rounded-full bg-white/45" />
-            </div>
-          )}
-
-          {spec.visualType === 'red_card' && (
-            <div className="animate-penalty-card relative h-14 w-10 rounded-md border-2 border-rose-200/90 bg-gradient-to-br from-rose-500 via-red-600 to-rose-800 shadow-[0_0_28px_rgba(244,63,94,0.85)]">
-              <div className="absolute inset-x-1.5 top-1.5 h-1 rounded-full bg-white/40" />
-            </div>
-          )}
-
-          {(spec.visualType === 'flagrant_foul' || spec.visualType === 'technical_foul') && (
-            <div
-              className={`animate-penalty-card flex h-14 w-14 flex-col items-center justify-center rounded-xl border-2 shadow-xl ${
-                spec.visualType === 'flagrant_foul'
-                  ? 'border-red-300 bg-gradient-to-br from-red-600 to-orange-600 text-white shadow-[0_0_26px_rgba(239,68,68,0.8)]'
-                  : 'border-amber-200 bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-[0_0_22px_rgba(251,191,36,0.75)]'
-              }`}
-            >
-              {spec.visualType === 'flagrant_foul' ? (
-                <>
-                  <ShieldAlert className="h-6 w-6" />
-                  <span className="font-mono-num text-[9px] font-black leading-none">F2</span>
-                </>
-              ) : (
-                <span className="font-display text-3xl font-black leading-none">T</span>
-              )}
-            </div>
-          )}
-
-          {(spec.visualType === 'hockey_minor' || spec.visualType === 'hockey_major') && (
-            <div
-              className={`animate-penalty-card flex h-14 w-14 flex-col items-center justify-center rounded-xl border-2 font-mono-num font-black shadow-xl ${
-                spec.visualType === 'hockey_major'
-                  ? 'border-rose-300 bg-gradient-to-br from-rose-600 to-red-800 text-white shadow-[0_0_26px_rgba(244,63,94,0.8)]'
-                  : 'border-amber-200 bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.7)]'
-              }`}
-            >
-              <Clock className="h-4 w-4" />
-              <span className="text-xs leading-tight">
-                {spec.visualType === 'hockey_major' ? '5:00' : '2:00'}
-              </span>
-            </div>
-          )}
-
-          {spec.visualType === 'handball_2min' && (
-            <div className="animate-penalty-card flex h-14 w-14 flex-col items-center justify-center rounded-xl border-2 border-amber-200 bg-gradient-to-br from-amber-400 to-orange-500 font-display text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.75)]">
-              <span className="text-2xl font-black leading-none">2&apos;</span>
-              <span className="text-[8px] font-extrabold uppercase tracking-wider">SUSP</span>
-            </div>
-          )}
-
-          {spec.visualType === 'water_polo_excl' && (
-            <div className="animate-penalty-card flex h-14 w-14 flex-col items-center justify-center rounded-xl border-2 border-cyan-200 bg-gradient-to-br from-cyan-400 to-sky-600 text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.75)]">
-              <Waves className="h-5 w-5" />
-              <span className="font-mono-num text-[10px] font-black leading-none">20s</span>
-            </div>
-          )}
-
-          {spec.visualType === 'tennis_code' && (
-            <div
-              className={`animate-penalty-card flex h-14 w-14 flex-col items-center justify-center rounded-xl border-2 shadow-xl ${
-                event.dramaKind === 'red_card'
-                  ? 'border-rose-200 bg-gradient-to-br from-rose-600 to-red-800 text-white'
-                  : 'border-amber-200 bg-gradient-to-br from-yellow-400 to-amber-500 text-slate-950'
-              }`}
-            >
-              <AlertTriangle className="h-6 w-6" />
-              <span className="text-[8px] font-black uppercase">CODE</span>
-            </div>
-          )}
-
-          {spec.visualType === 'medical_knock' && (
-            <div className="animate-penalty-card flex h-14 w-14 items-center justify-center rounded-xl border-2 border-rose-200 bg-gradient-to-br from-rose-500 to-red-700 text-white shadow-[0_0_26px_rgba(244,63,94,0.85)]">
-              <HeartPulse className="h-7 w-7 animate-pulse" />
-            </div>
-          )}
-
-          {spec.visualType === 'derby_hype' && (
-            <div className="animate-penalty-card flex h-14 w-14 items-center justify-center rounded-xl border-2 border-amber-200 bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.85)]">
-              <Flame className="h-7 w-7" />
-            </div>
-          )}
-        </div>
-
-        {/* Right: Broadcast Text Stack */}
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/40"
-              style={{ backgroundColor: teamColor }}
-            />
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-300">
-              {`${spec.badge} · ${event.clock}`}
+        {(spec.visualType === 'hockey_minor' || spec.visualType === 'hockey_major') && (
+          <div
+            className={`animate-penalty-card flex h-9 w-9 flex-col items-center justify-center rounded-lg border font-mono-num font-black shadow-lg ${
+              spec.visualType === 'hockey_major'
+                ? 'border-rose-300 bg-gradient-to-br from-rose-600 to-red-800 text-white shadow-[0_0_16px_rgba(244,63,94,0.8)]'
+                : 'border-amber-200 bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.7)]'
+            }`}
+          >
+            <Clock className="h-3 w-3" />
+            <span className="text-[9px] leading-tight">
+              {spec.visualType === 'hockey_major' ? '5:00' : '2:00'}
             </span>
           </div>
-          <h4 className={`font-display text-2xl font-black uppercase leading-tight tracking-wide ${spec.accentText}`}>
-            {spec.title}
-          </h4>
-          {event.actorName && (
-            <p className="truncate text-xs font-extrabold text-white">
-              {`${event.actorName} (${teamName})`}
-            </p>
-          )}
-          <p className="mt-0.5 text-[10px] font-medium text-slate-300">{spec.subtitle}</p>
+        )}
+
+        {spec.visualType === 'handball_2min' && (
+          <div className="animate-penalty-card flex h-9 w-9 flex-col items-center justify-center rounded-lg border border-amber-200 bg-gradient-to-br from-amber-400 to-orange-500 font-display text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.75)]">
+            <span className="text-base font-black leading-none">2&apos;</span>
+            <span className="text-[6.5px] font-extrabold uppercase tracking-wider">SUSP</span>
+          </div>
+        )}
+
+        {spec.visualType === 'water_polo_excl' && (
+          <div className="animate-penalty-card flex h-9 w-9 flex-col items-center justify-center rounded-lg border border-cyan-200 bg-gradient-to-br from-cyan-400 to-sky-600 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.75)]">
+            <Waves className="h-3.5 w-3.5" />
+            <span className="font-mono-num text-[8.5px] font-black leading-none">20s</span>
+          </div>
+        )}
+
+        {spec.visualType === 'tennis_code' && (
+          <div
+            className={`animate-penalty-card flex h-9 w-9 flex-col items-center justify-center rounded-lg border shadow-lg ${
+              event.dramaKind === 'red_card'
+                ? 'border-rose-200 bg-gradient-to-br from-rose-600 to-red-800 text-white'
+                : 'border-amber-200 bg-gradient-to-br from-yellow-400 to-amber-500 text-slate-950'
+            }`}
+          >
+            <AlertTriangle className="h-4 w-4" />
+            <span className="text-[6.5px] font-black uppercase">CODE</span>
+          </div>
+        )}
+
+        {spec.visualType === 'medical_knock' && (
+          <div className="animate-penalty-card flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 bg-gradient-to-br from-rose-500 to-red-700 text-white shadow-[0_0_16px_rgba(244,63,94,0.85)]">
+            <HeartPulse className="h-5 w-5 animate-pulse" />
+          </div>
+        )}
+
+        {spec.visualType === 'derby_hype' && (
+          <div className="animate-penalty-card flex h-9 w-9 items-center justify-center rounded-lg border border-amber-200 bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.85)]">
+            <Flame className="h-5 w-5" />
+          </div>
+        )}
+      </div>
+
+      {/* Right: Broadcast Text Stack */}
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span
+            className="h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40"
+            style={{ backgroundColor: teamColor }}
+          />
+          <span className="truncate text-[8.5px] font-extrabold uppercase tracking-wider text-slate-300 sm:text-[9px]">
+            {`${spec.badge} · ${event.clock}`}
+          </span>
         </div>
+        <h4
+          className={`truncate font-display text-sm font-black uppercase leading-tight tracking-wide sm:text-base ${spec.accentText}`}
+        >
+          {spec.title}
+        </h4>
+        {event.actorName && (
+          <p className="truncate text-[10.5px] font-extrabold leading-tight text-white sm:text-[11px]">
+            {`${event.actorName} (${teamName})`}
+          </p>
+        )}
+        <p className="truncate text-[9px] font-medium leading-tight text-slate-300">
+          {spec.subtitle}
+        </p>
       </div>
     </div>
   );
